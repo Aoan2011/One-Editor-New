@@ -35,6 +35,7 @@ func newTestApp(t *testing.T) (*App, string) {
 		}
 	}
 	a := New(nil, config.Default(), root)
+	t.Cleanup(a.CloseLSP)
 	now := time.Unix(1700000000, 0)
 	a.now = func() time.Time {
 		now = now.Add(10 * time.Millisecond)

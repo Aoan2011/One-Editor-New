@@ -63,8 +63,10 @@ type Tab struct {
 	GitDiff git.LineDiff
 	HasGit  bool
 
-	lspVersion int
-	hoverFor   int
+	lspVersion   int
+	hoverFor     int
+	editSeq      int
+	suppressAuto bool
 }
 
 // Rect is a screen rectangle.
@@ -197,6 +199,7 @@ func (a *App) Run() error {
 		defer ticker.Stop()
 		tick = ticker.C
 	}
+	defer a.CloseLSP()
 	for !a.quit {
 		a.draw()
 		var timer <-chan time.Time

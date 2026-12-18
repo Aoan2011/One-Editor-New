@@ -36,6 +36,8 @@ func (a *App) handleCompletionKey(ev *tcell.EventKey) bool {
 		a.comp = nil
 		return true
 	}
+	// Any other key dismisses the popup and is handled by the editor.
+	a.comp = nil
 	return false
 }
 
@@ -69,6 +71,7 @@ func (a *App) acceptCompletion(idx int) {
 		// completion in one undo step.
 		b.MoveTo(cur.Line, cur.Col, true)
 	}
+	t.suppressAuto = true
 	b.InsertText(ins)
 	a.afterEdit(t)
 }

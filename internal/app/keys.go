@@ -171,6 +171,10 @@ func (a *App) handleEditorKey(ev *tcell.EventKey) {
 	b := t.Buf
 	extend := ev.Modifiers()&tcell.ModShift != 0
 	switch ev.Key() {
+	case tcell.KeyRune, tcell.KeyEnter, tcell.KeyTab, tcell.KeyBackspace, tcell.KeyBackspace2, tcell.KeyDelete:
+		t.suppressAuto = false
+	}
+	switch ev.Key() {
 	case tcell.KeyRune:
 		if ev.Modifiers()&(tcell.ModCtrl|tcell.ModAlt|tcell.ModMeta) != 0 {
 			return
@@ -179,6 +183,7 @@ func (a *App) handleEditorKey(ev *tcell.EventKey) {
 		if len(runes) == 0 {
 			return
 		}
+		a.hover = nil
 		if len(runes) == 1 {
 			b.InsertRune(runes[0])
 		} else {
@@ -307,6 +312,8 @@ func (a *App) leaderEntries() []LeaderEntry {
 	return []LeaderEntry{
 		{Key: 'f', Label: "Find File", Run: a.openFilePalette},
 		{Key: 'e', Label: "Explorer", Run: a.toggleSidebar},
+		{Key: 'k', Label: "Hover Docs", Run: a.requestHover},
+		{Key: 'd', Label: "Definition", Run: a.gotoDefinition},
 		{Key: 'b', Label: "Buffers", Run: a.openBufferPalette},
 		{Key: 'c', Label: "Commands", Run: a.openCommandPalette},
 		{Key: 'w', Label: "Save", Run: a.SaveActive},
