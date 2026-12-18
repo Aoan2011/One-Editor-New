@@ -35,7 +35,9 @@ func newTestApp(t *testing.T) (*App, string) {
 			t.Fatal(err)
 		}
 	}
-	a := New(nil, config.Default(), root)
+	cfg := config.Default()
+	cfg.LSP = map[string]string{} // keep language servers out of the UI fixture tests
+	a := New(nil, cfg, root)
 	t.Cleanup(a.CloseLSP)
 	now := time.Unix(1700000000, 0)
 	a.now = func() time.Time {

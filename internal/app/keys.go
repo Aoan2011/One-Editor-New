@@ -311,6 +311,7 @@ func (a *App) handleDashboardKey(ev *tcell.EventKey) {
 func (a *App) leaderEntries() []LeaderEntry {
 	return []LeaderEntry{
 		{Key: 'f', Label: "Find File", Run: a.openFilePalette},
+		{Key: '/', Label: "Grep Workspace", Run: a.openGrepPalette},
 		{Key: 'e', Label: "Explorer", Run: a.toggleSidebar},
 		{Key: 'k', Label: "Hover Docs", Run: a.requestHover},
 		{Key: 'd', Label: "Definition", Run: a.gotoDefinition},

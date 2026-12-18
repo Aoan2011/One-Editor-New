@@ -7,7 +7,9 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 
+	"github.com/one-editor-new/one-editor-new/internal/fileicons"
 	"github.com/one-editor-new/one-editor-new/internal/finder"
+	"github.com/one-editor-new/one-editor-new/internal/search"
 	"github.com/one-editor-new/one-editor-new/internal/theme"
 	"github.com/one-editor-new/one-editor-new/internal/ui"
 )
@@ -182,13 +184,32 @@ type Palette struct {
 	Scroll int
 }
 
+// openPalette shows the fuzzy quick-open / command / buffer picker.
 func (a *App) openPalette(title, kind string, items []PaletteItem) {
 	p := &Palette{Title: title, Kind: kind, All: items}
 	a.filterPalette(p)
+	a.setPalette(p)
+}
+
+// setPalette replaces the active palette and drops any other overlay.
+func (a *App) setPalette(p *Palette) {
+	a.cancelSearch()
 	a.palette = p
 	a.whichKey = nil
 	a.comp = nil
 	a.hover = nil
+}
+
+// closePalette dismisses the palette and invalidates in-flight grep results.
+func (a *App) closePalette() {
+	a.palette = nil
+	a.cancelSearch()
+}
+
+// cancelSearch bumps the generation so stale async grep results are ignored.
+func (a *App) cancelSearch() {
+	a.searchSeq++
+	a.searching = false
 }
 
 func (a *App) filterPalette(p *Palette) {
@@ -211,11 +232,91 @@ func (a *App) filterPalette(p *Palette) {
 	}
 }
 
+// queryChanged re-filters a fuzzy palette or starts a new workspace grep.
+func (a *App) queryChanged(p *Palette) {
+	if p.Kind == "grep" {
+		a.scheduleGrep()
+		return
+	}
+	a.filterPalette(p)
+}
+
+// grepLimit is how many line matches the live grep palette keeps.
+const grepLimit = search.DefaultMax
+
+// openGrepPalette opens the live workspace grep palette (Ctrl+K /).
+func (a *App) openGrepPalette() {
+	if a.root == "" {
+		a.toast("No workspace folder to search", toastWarn)
+		return
+	}
+	a.setPalette(&Palette{Title: "Live Grep", Kind: "grep"})
+}
+
+// scheduleGrep starts an async search for the palette query. Older in-flight
+// searches are ignored through the sequence counter.
+func (a *App) scheduleGrep() {
+	p := a.palette
+	if p == nil || p.Kind != "grep" {
+		return
+	}
+	query := string(p.Query)
+	a.searchSeq++
+	seq := a.searchSeq
+	p.All, p.Items = nil, nil
+	p.Sel, p.Scroll = 0, 0
+	if strings.TrimSpace(query) == "" || a.root == "" {
+		a.searching = false
+		return
+	}
+	fn := a.searchFn
+	if fn == nil {
+		fn = search.Find
+	}
+	root := a.root
+	a.searching = true
+	go func() {
+		matches := fn(root, query, grepLimit)
+		a.Post(func() {
+			if seq != a.searchSeq || a.palette != p || a.palette.Kind != "grep" || string(a.palette.Query) != query {
+				return
+			}
+			a.applyGrepMatches(matches)
+		})
+	}()
+}
+
+// applyGrepMatches fills the grep palette with search hits.
+func (a *App) applyGrepMatches(matches []search.Match) {
+	p := a.palette
+	if p == nil {
+		return
+	}
+	items := make([]PaletteItem, 0, len(matches))
+	for _, m := range matches {
+		hit := m
+		ic := fileicons.ForFile(hit.Path)
+		items = append(items, PaletteItem{
+			Label:     hit.Text,
+			Detail:    hit.Path + ":" + itoa(hit.Line),
+			Icon:      ic.Glyph,
+			IconColor: ic.Color,
+			Positions: hit.Positions,
+			Run:       func() { a.openLocation(hit.Path, hit.Line, hit.Col) },
+		})
+	}
+	p.All = items
+	p.Items = items
+	p.Sel = 0
+	p.Scroll = 0
+	a.searching = false
+}
+
 func (a *App) handlePaletteKey(ev *tcell.EventKey) {
 	p := a.palette
 	switch ev.Key() {
 	case tcell.KeyEscape:
-		a.palette = nil
+		a.closePalette()
 	case tcell.KeyUp:
 		p.move(-1)
 	case tcell.KeyDown:
@@ -231,7 +332,7 @@ func (a *App) handlePaletteKey(ev *tcell.EventKey) {
 	case tcell.KeyEnter:
 		if p.Sel >= 0 && p.Sel < len(p.Items) {
 			run := p.Items[p.Sel].Run
-			a.palette = nil
+			a.closePalette()
 			if run != nil {
 				run()
 			}
@@ -240,12 +341,16 @@ func (a *App) handlePaletteKey(ev *tcell.EventKey) {
 		if len(p.Query) > 0 {
 			p.Query = p.Query[:len(p.Query)-1]
 			p.Sel = 0
-			a.filterPalette(p)
+			p.Scroll = 0
+			a.queryChanged(p)
+		} else if p.Kind == "grep" {
+			a.closePalette()
 		}
 	case tcell.KeyRune:
 		p.Query = append(p.Query, []rune(ev.Str())...)
 		p.Sel = 0
-		a.filterPalette(p)
+		p.Scroll = 0
+		a.queryChanged(p)
 	}
 }
 
@@ -296,9 +401,22 @@ func (a *App) drawPalette(c *ui.Canvas) {
 	query := string(p.Query)
 	qEnd := c.Put(ix, y+1, boxW-3-(ix-x)-4, query, th.PopupText)
 	c.Set(qEnd, y+1, "▏", th.Prompt)
+	if p.Kind == "grep" && query == "" && qEnd+2 < x+boxW-2 {
+		c.Put(qEnd+1, y+1, x+boxW-2-qEnd-2, "Search workspace…", th.PopupMuted)
+	}
 	// Match count on the right of the input row.
 	count := ui.Fit(itoa(len(p.Items))+" results", boxW/3)
-	c.PutRight(y+1, x+boxW-2, count, th.PopupMuted)
+	switch {
+	case p.Kind == "grep" && a.searching:
+		count = ui.Fit("searching…", boxW/3)
+	case p.Kind == "grep" && strings.TrimSpace(query) == "":
+		count = ""
+	case p.Kind == "grep":
+		count = ui.Fit(itoa(len(p.Items))+" matches", boxW/3)
+	}
+	if count != "" {
+		c.PutRight(y+1, x+boxW-2, count, th.PopupMuted)
+	}
 
 	// Divider.
 	for dx := 1; dx < boxW-1; dx++ {
@@ -374,6 +492,17 @@ func (a *App) drawPalette(c *ui.Canvas) {
 			c.Set(rx, row, string(r), st)
 			rx++
 		}
+	}
+	if len(p.Items) == 0 && p.Kind == "grep" {
+		msg, st := "Type to search across the workspace", th.PopupMuted
+		switch {
+		case a.searching:
+			msg = "Searching…"
+		case strings.TrimSpace(query) != "":
+			msg = "No matches for \"" + query + "\""
+			st = th.PopupGroup
+		}
+		c.Put(x+2, y+3, boxW-4, msg, st)
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"github.com/one-editor-new/one-editor-new/internal/editor"
 	"github.com/one-editor-new/one-editor-new/internal/fileicons"
 	"github.com/one-editor-new/one-editor-new/internal/git"
+	"github.com/one-editor-new/one-editor-new/internal/search"
 	"github.com/one-editor-new/one-editor-new/internal/syntax"
 	"github.com/one-editor-new/one-editor-new/internal/term"
 	"github.com/one-editor-new/one-editor-new/internal/theme"
@@ -125,6 +126,11 @@ type App struct {
 	hover  *Hover
 	lspMgr LSPManager
 
+	// Workspace live grep (Ctrl+K /).
+	searchFn  func(root, query string, max int) []search.Match
+	searchSeq int
+	searching bool
+
 	clipboard string
 
 	// Confirmation windows.
@@ -181,6 +187,7 @@ func New(scr *term.Screen, cfg config.Settings, root string) *App {
 		sidebarWidth:   cfg.ExplorerWidth,
 		expanded:       map[string]bool{"": true},
 		gitEntries:     map[string]git.Entry{},
+		searchFn:       search.Find,
 		updates:        make(chan func(), 64),
 		now:            time.Now,
 	}
@@ -300,7 +307,7 @@ func (a *App) addTab(t *Tab) {
 	a.tabs = append(a.tabs, t)
 	a.active = len(a.tabs) - 1
 	a.focus = focusEditor
-	a.palette = nil
+	a.closePalette()
 	a.whichKey = nil
 	a.hover = nil
 	a.comp = nil

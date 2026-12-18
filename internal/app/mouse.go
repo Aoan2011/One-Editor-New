@@ -159,7 +159,7 @@ func (a *App) mousePalette(mx, my int, btn tcell.ButtonMask) {
 	}
 	r := a.geom.paletteRect
 	if !r.Contains(mx, my) {
-		a.palette = nil
+		a.closePalette()
 		return
 	}
 	row := my - (r.Y + 3)
@@ -172,7 +172,7 @@ func (a *App) mousePalette(mx, my int, btn tcell.ButtonMask) {
 	}
 	p.Sel = idx
 	run := p.Items[idx].Run
-	a.palette = nil
+	a.closePalette()
 	if run != nil {
 		run()
 	}

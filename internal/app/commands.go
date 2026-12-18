@@ -37,6 +37,19 @@ func (a *App) openFilePalette() {
 	a.openPalette("Find File", "files", items)
 }
 
+// openLocation opens a workspace-relative path and moves the caret to the
+// 1-based line and rune column.
+func (a *App) openLocation(rel string, line, col int) {
+	path := filepath.Join(a.root, filepath.FromSlash(rel))
+	if err := a.OpenPath(path); err != nil {
+		a.toast("Cannot open "+rel+": "+err.Error(), toastError)
+		return
+	}
+	if t := a.ActiveTab(); t != nil {
+		t.Buf.MoveTo(max(0, line-1), max(0, col-1), false)
+	}
+}
+
 // openBufferPalette lists open tabs.
 func (a *App) openBufferPalette() {
 	items := make([]PaletteItem, 0, len(a.tabs))
@@ -72,6 +85,7 @@ func (a *App) openCommandPalette() {
 	}
 	cmds := []cmd{
 		{"Find File", "Ctrl+P", "\uf002", "blue", a.openFilePalette},
+		{"Grep Workspace", "Ctrl+K /", "\uf002", "blue", a.openGrepPalette},
 		{"New File", "Ctrl+N", "\uf15b", "green", func() { a.NewScratch() }},
 		{"Save File", "Ctrl+S", "\uf0c7", "green", a.SaveActive},
 		{"Close Buffer", "Ctrl+W", glyphClose, "red", a.closeActiveTab},

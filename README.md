@@ -30,6 +30,9 @@ $ make build && ./bin/oen .
   computed against `HEAD`.
 - **Quick open & palettes** — fuzzy file finder, buffer switcher, command
   palette and keymap browser in one rounded floating palette.
+- **Live grep** — `Ctrl+K /` streams workspace matches as you type (ripgrep
+  when it is on `PATH`, a built-in Go walker otherwise), with smart-case and
+  highlighted hits; `Enter` jumps to the file, line and column.
 - **Which-key** — press the leader (`Ctrl+K`) to see every continuation, then
   press the shown key.
 - **Themes** — palette-override JSON files; drop a file in
@@ -45,6 +48,7 @@ the Keymaps palette (`Ctrl+K ?`).
 | Key | Action |
 | --- | --- |
 | `Ctrl+K` then `f` | Find File (quick open) |
+| `Ctrl+K` then `/` | Grep workspace (live search) |
 | `Ctrl+K` then `e` | Focus / hide explorer |
 | `Ctrl+K` then `k` | Hover documentation (LSP) |
 | `Ctrl+K` then `d` | Go to definition (LSP) |
@@ -145,13 +149,15 @@ internal/syntax  TextMate highlighter with per-line span cache
 internal/lsp     JSON-RPC over stdio, LSP client (completion, hover, definition, diagnostics)
 internal/git     branch, porcelain status, HEAD baseline line diffs
 internal/finder  workspace walk and fuzzy matcher with match positions
+internal/search  workspace text search (ripgrep when available, Go fallback)
 internal/fileicons devicon glyph table
 internal/config  JSONC settings
 ```
 
 ## Roadmap
 
-- Terminal panel and workspace search (grep)
+- Terminal panel
+- In-buffer find and replace
 - Diagnostics floating window (`Ctrl+K` diagnostics list)
 - Bufferline overflow chevrons and tab reordering by drag
 - Theme picker palette and user icon overrides
