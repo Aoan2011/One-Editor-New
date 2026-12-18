@@ -16,6 +16,13 @@ var skipDirs = map[string]bool{
 	".workbuddy": true, "bin": true,
 }
 
+// SkipDir reports whether a directory with the given base name should be
+// ignored by workspace walkers: VCS metadata, dependencies, build output and
+// hidden tool folders, except .github and .env which users search on purpose.
+func SkipDir(name string) bool {
+	return skipDirs[name] || (strings.HasPrefix(name, ".") && name != ".github" && name != ".env")
+}
+
 // Walk lists files under root as slash-separated relative paths, skipping VCS
 // metadata, dependency and build folders. The result is capped at max entries.
 func Walk(root string, max int) []string {
@@ -31,8 +38,7 @@ func Walk(root string, max int) []string {
 			return filepath.SkipAll
 		}
 		if d.IsDir() {
-			name := d.Name()
-			if path != root && (skipDirs[name] || (strings.HasPrefix(name, ".") && name != ".github" && name != ".env")) {
+			if path != root && SkipDir(d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil
