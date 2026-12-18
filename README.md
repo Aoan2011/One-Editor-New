@@ -103,6 +103,10 @@ make build      # bin/oen
 make run        # build and start in the current folder
 make test       # go test ./...
 make lint       # gofmt check + go vet
+
+# without make:
+go build -ldflags="-s -w -X main.version=0.1.0" -o bin/oen ./cmd/oen
+go test ./...
 ```
 
 Requires Go 1.26+. A Nerd Font is assumed for icons.
