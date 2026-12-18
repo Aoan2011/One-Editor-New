@@ -49,6 +49,10 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 		return
 	}
 
+	// Clicking outside the completion popup dismisses it first.
+	if a.comp != nil && !a.geom.compRect.Contains(mx, my) {
+		a.comp = nil
+	}
 	// Completion popup clicks win over the editor underneath.
 	if a.comp != nil && a.geom.compRect.Contains(mx, my) {
 		for i, r := range a.geom.completionRowRects {

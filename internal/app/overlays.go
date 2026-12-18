@@ -211,14 +211,6 @@ func (a *App) filterPalette(p *Palette) {
 	}
 }
 
-func (a *App) paletteIndex() []int {
-	idx := make([]int, len(a.palette.All))
-	for i := range idx {
-		idx[i] = i
-	}
-	return idx
-}
-
 func (a *App) handlePaletteKey(ev *tcell.EventKey) {
 	p := a.palette
 	switch ev.Key() {

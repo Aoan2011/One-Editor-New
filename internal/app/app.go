@@ -64,7 +64,6 @@ type Tab struct {
 	HasGit  bool
 
 	lspVersion   int
-	hoverFor     int
 	editSeq      int
 	suppressAuto bool
 }

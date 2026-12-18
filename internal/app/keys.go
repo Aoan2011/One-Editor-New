@@ -185,7 +185,7 @@ func (a *App) handleEditorKey(ev *tcell.EventKey) {
 		}
 		a.hover = nil
 		if len(runes) == 1 {
-			b.InsertRune(runes[0])
+			b.InsertSmart(runes[0])
 		} else {
 			b.InsertText(string(runes))
 		}
@@ -197,7 +197,7 @@ func (a *App) handleEditorKey(ev *tcell.EventKey) {
 		b.InsertTab()
 		a.afterEdit(t)
 	case tcell.KeyBackspace, tcell.KeyBackspace2:
-		b.Backspace()
+		b.BackspaceSmart()
 		a.afterEdit(t)
 	case tcell.KeyDelete:
 		b.Delete()
