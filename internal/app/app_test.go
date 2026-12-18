@@ -2,6 +2,7 @@ package app
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -198,5 +199,72 @@ func TestCtrlNNewScratchAndCloseReturnsToDashboard(t *testing.T) {
 	rows := renderRows(a, 100, 30)
 	if !strings.Contains(dump(rows), "Find File") {
 		t.Errorf("expected dashboard after closing last tab\n%s", dump(rows))
+	}
+}
+
+func TestGitRepoShowsBranchPillBadgesAndGutterMarks(t *testing.T) {
+	t.Setenv("OEN_CONFIG_DIR", t.TempDir())
+	root := t.TempDir()
+	runGit := func(args ...string) {
+		t.Helper()
+		full := append([]string{"-C", root, "-c", "user.name=Test", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)
+		cmd := exec.Command("git", full...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	runGit("init", "-q", "-b", "main")
+	if err := os.WriteFile(filepath.Join(root, "app.go"), []byte("package main\n\nfunc main() {\n\tprintln(\"hi\")\n}\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(root, "sub"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "sub", "new.txt"), []byte("x\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "app.go")
+	runGit("commit", "-q", "-m", "init")
+
+	// Modify app.go: replace line 3 and append a line.
+	edited := "package main\n\nfunc main() {\n\tprintln(\"hello\")\n\tprintln(\"again\")\n}\n"
+	if err := os.WriteFile(filepath.Join(root, "app.go"), []byte(edited), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := config.Default()
+	cfg.LSP = map[string]string{} // keep gopls out of this git-fixture test
+	a := New(nil, cfg, root)
+	t.Cleanup(a.CloseLSP)
+	if err := a.OpenPath(filepath.Join(root, "app.go")); err != nil {
+		t.Fatal(err)
+	}
+	rows := renderRows(a, 120, 28)
+	out := dump(rows)
+	if !strings.Contains(rows[27], glyphBranch+" main") {
+		t.Errorf("status line missing branch pill: %q", rows[27])
+	}
+	// Sidebar badges: M for modified app.go, ? for untracked new.txt inside sub dir.
+	sidebar := ""
+	for y := 1; y < 26; y++ {
+		runes := []rune(rows[y])
+		if len(runes) > a.geom.sidebar.W {
+			runes = runes[:a.geom.sidebar.W]
+		}
+		sidebar += string(runes) + "\n"
+	}
+	if !strings.Contains(sidebar, "M") {
+		t.Errorf("sidebar missing modified badge\n%s", sidebar)
+	}
+	// Gutter marks: added/modified line shows the bar glyph somewhere left of text.
+	found := false
+	for y := 1; y < 26; y++ {
+		runes := []rune(rows[y])
+		if len(runes) > a.geom.sidebar.W+4 && strings.Contains(string(runes[a.geom.sidebar.W:a.geom.sidebar.W+4]), glyphGitBar) {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("gutter missing git change bar\n%s", out)
 	}
 }
