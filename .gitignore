@@ -1,0 +1,12 @@
+# Reference checkout kept for reading only
+/ttt/
+
+# Build artifacts
+/bin/
+*.exe
+*.test
+*.out
+
+# Local
+/.workbuddy/
+*.log
