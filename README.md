@@ -1,19 +1,135 @@
 # one-editor-new
 
 A lightweight, LazyVim-inspired terminal editor written from scratch in Go.
+Single static binary, no runtime dependencies, Catppuccin Mocha out of the box.
 
-- Single static binary (`oen`), no runtime dependencies.
-- Catppuccin Mocha palette, rounded floating surfaces, Nerd Font icons.
-- Bufferline tabs, full-height explorer, hybrid line numbers, pill status line,
-  leader-key which-key hints, fuzzy finder and a LazyVim-style dashboard.
+```
+$ make build && ./bin/oen .
+```
 
 > The `ttt/` folder is an unrelated reference checkout kept read-only; it is
 > ignored by git and not part of this module.
 
-## Build
+## Highlights
+
+- **Dashboard** — gradient block logo, centred action menu, workspace and
+  branch footer. Opens when no file is open.
+- **Bufferline** — one-row tab strip with Nerd Font file icons, dirty dots,
+  active accent bar, close buttons and a directory pill on the right.
+- **Explorer** — full-height sidebar with folder chevrons, devicons, git status
+  badges (`M A D R ?`), a selected-row pill and keyboard/mouse navigation.
+- **Editor** — hybrid line numbers (absolute on the caret line, relative
+  elsewhere), cursorline, indent guides, selection, smart bracket/quote pairing
+  and horizontal scroll.
+- **Syntax** — TextMate grammars via `textmate-go` (Go, Lua, TS/TSX, JS, Python,
+  Markdown, JSON, YAML and more) mapped onto the theme's semantic palette.
+- **LSP** — lazily launched per language (`gopls` by default for Go):
+  auto-completion popup with kind icons and a documentation pane, hover
+  popups, go-to-definition, and pushed diagnostics in the gutter and status line.
+- **Git** — branch pill, per-file badges and added/modified/deleted gutter bars
+  computed against `HEAD`.
+- **Quick open & palettes** — fuzzy file finder, buffer switcher, command
+  palette and keymap browser in one rounded floating palette.
+- **Which-key** — press the leader (`Ctrl+K`) to see every continuation, then
+  press the shown key.
+- **Themes** — palette-override JSON files; drop a file in
+  `~/.config/one-editor-new/themes/<name>.json` and set `"theme": "<name>"`.
+- **Mouse** — click tabs to switch/close, double-click files in the explorer,
+  drag to select text, wheel to scroll.
+
+## Keybindings
+
+Leader = `Ctrl+K`. Everything below is also listed in the which-key popup and
+the Keymaps palette (`Ctrl+K ?`).
+
+| Key | Action |
+| --- | --- |
+| `Ctrl+K` then `f` | Find File (quick open) |
+| `Ctrl+K` then `e` | Focus / hide explorer |
+| `Ctrl+K` then `k` | Hover documentation (LSP) |
+| `Ctrl+K` then `d` | Go to definition (LSP) |
+| `Ctrl+K` then `b` | Buffers palette |
+| `Ctrl+K` then `c` | Commands palette |
+| `Ctrl+K` then `w` | Save |
+| `Ctrl+K` then `x` | Close buffer |
+| `Ctrl+K` then `?` | Keymaps palette |
+| `Ctrl+K` then `q` | Quit |
+| `Ctrl+P` | Find File |
+| `Ctrl+N` | New untitled buffer |
+| `Ctrl+S` | Save (prompts for a path on untitled buffers) |
+| `Ctrl+W` | Close buffer (press twice to discard unsaved changes) |
+| `Ctrl+B` | Show / focus / hide explorer |
+| `Ctrl+Q` | Quit (press twice when there are unsaved changes) |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
+| `Ctrl+C` / `Ctrl+V` | Copy selection / paste |
+| `Ctrl+A` | Select all |
+| `Ctrl+Space` | Trigger completion |
+| `Shift+Arrows`, `Shift+Home/End` | Extend selection |
+| `Enter` / `Tab` | Accept completion while the popup is open |
+| `Esc` | Close popup, clear selection, leave explorer |
+
+Explorer focus: `↑/↓` or `j/k` move, `→/l` expand, `←/h` collapse or jump to
+parent, `Enter`/`Space` open, `Esc` back to the editor.
+
+## Settings
+
+`~/.config/one-editor-new/settings.json` (JSONC: comments and trailing commas
+are accepted). Every key is optional.
+
+```jsonc
+{
+  "theme": "lazyvim",       // bundled theme or a file in ~/.config/one-editor-new/themes/
+  "tabSize": 4,
+  "useTabs": false,
+  "showExplorer": true,
+  "explorerWidth": 28,
+  "lsp": {
+    "go": "gopls",
+    "typescript": "typescript-language-server --stdio",
+    "tsx": "typescript-language-server --stdio",
+    "python": "pyright-langserver --stdio"
+  }
+}
+```
+
+Set `OEN_CONFIG_DIR` to relocate the configuration directory. Language servers
+are only started when a file of that language is opened and the binary is found
+on `PATH`; missing servers are skipped silently.
+
+## Build and test
 
 ```sh
-make build      # produces bin/oen
-make run
-make test
+make build      # bin/oen
+make run        # build and start in the current folder
+make test       # go test ./...
+make lint       # gofmt check + go vet
 ```
+
+Requires Go 1.26+. A Nerd Font is assumed for icons.
+
+## Architecture
+
+```
+cmd/oen          CLI entry: flags, workspace root, open files, run loop
+internal/app     App shell: state, keymaps, leader/which-key, palettes, LSP wiring,
+                 git refresh, mouse, frame rendering (render.go, overlays.go, ...)
+internal/term    tcell screen wrapper
+internal/ui      cell canvas, grapheme-aware Put/Text/Fit, rounded boxes
+internal/theme   palette-override themes, semantic tcell styles
+internal/core    document model (rune positions, CRLF/BOM-safe save), undo history
+internal/editor  buffer: cursor, selection, goal column, smart pairs, undo/redo
+internal/syntax  TextMate highlighter with per-line span cache
+internal/lsp     JSON-RPC over stdio, LSP client (completion, hover, definition, diagnostics)
+internal/git     branch, porcelain status, HEAD baseline line diffs
+internal/finder  workspace walk and fuzzy matcher with match positions
+internal/fileicons devicon glyph table
+internal/config  JSONC settings
+```
+
+## Roadmap
+
+- Terminal panel and workspace search (grep)
+- Diagnostics floating window (`Ctrl+K` diagnostics list)
+- Bufferline overflow chevrons and tab reordering by drag
+- Theme picker palette and user icon overrides
+- Soft wrap toggle and multi-cursor
