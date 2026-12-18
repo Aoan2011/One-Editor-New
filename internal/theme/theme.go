@@ -56,17 +56,18 @@ type Theme struct {
 	Surface tcell.Color
 
 	// Sidebar / explorer.
-	SidebarBg       tcell.Style
-	SidebarHeader   tcell.Style
-	SidebarText     tcell.Style
-	SidebarSelected tcell.Style
-	SidebarGuide    tcell.Style
-	SidebarMuted    tcell.Style
-	GitAdded        tcell.Style
-	GitModified     tcell.Style
-	GitDeleted      tcell.Style
-	GitUntracked    tcell.Style
-	GitRenamed      tcell.Style
+	SidebarBg           tcell.Style
+	SidebarHeader       tcell.Style
+	SidebarText         tcell.Style
+	SidebarSelected     tcell.Style
+	SidebarSelectedMute tcell.Style
+	SidebarGuide        tcell.Style
+	SidebarMuted        tcell.Style
+	GitAdded            tcell.Style
+	GitModified         tcell.Style
+	GitDeleted          tcell.Style
+	GitUntracked        tcell.Style
+	GitRenamed          tcell.Style
 
 	// Bufferline tabs.
 	TabBar       tcell.Style
@@ -168,6 +169,7 @@ func Build(name string, p Palette) *Theme {
 	t.SidebarHeader = fgbg(p.Blue, p.Mantle).Bold(true)
 	t.SidebarText = fgbg(p.Subtext1, p.Mantle)
 	t.SidebarSelected = fgbg(p.Text, p.Surface0).Bold(true)
+	t.SidebarSelectedMute = fgbg(p.Subtext0, p.Surface0)
 	t.SidebarGuide = fgbg(p.Surface1, p.Mantle)
 	t.SidebarMuted = fgbg(p.Overlay0, p.Mantle)
 	t.GitAdded = fg(p.Green)

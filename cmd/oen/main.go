@@ -2,18 +2,49 @@
 package main
 
 import (
+	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
 
-	"github.com/gdamore/tcell/v3"
-
+	"github.com/one-editor-new/one-editor-new/internal/app"
+	"github.com/one-editor-new/one-editor-new/internal/config"
 	"github.com/one-editor-new/one-editor-new/internal/term"
-	"github.com/one-editor-new/one-editor-new/internal/ui"
 )
 
-const version = "0.1.0-dev"
-
 func main() {
+	fs := flag.NewFlagSet("oen", flag.ExitOnError)
+	showVersion := fs.Bool("version", false, "print version and exit")
+	flag.Usage = func() {
+		fmt.Fprintln(os.Stderr, "usage: oen [flags] [folder | file ...]")
+		fs.PrintDefaults()
+	}
+	_ = fs.Parse(os.Args[1:])
+	if *showVersion {
+		fmt.Println("one-editor-new", app.Version)
+		return
+	}
+
+	cfg := config.Load()
+	cwd, err := os.Getwd()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "oen:", err)
+		os.Exit(1)
+	}
+	root := cwd
+	var files []string
+	for _, arg := range fs.Args() {
+		abs, aerr := filepath.Abs(arg)
+		if aerr != nil {
+			continue
+		}
+		if info, serr := os.Stat(abs); serr == nil && info.IsDir() {
+			root = abs
+			continue
+		}
+		files = append(files, abs)
+	}
+
 	scr, err := term.Open()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "oen:", err)
@@ -21,38 +52,14 @@ func main() {
 	}
 	defer scr.Close()
 
-	if err := run(scr); err != nil {
+	a := app.New(scr, cfg, root)
+	for _, f := range files {
+		if err := a.OpenNewFile(f); err != nil {
+			fmt.Fprintln(os.Stderr, "oen:", err)
+		}
+	}
+	if err := a.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "oen:", err)
 		os.Exit(1)
 	}
-}
-
-func run(scr *term.Screen) error {
-	draw := func() {
-		w, h := scr.Size()
-		c := ui.NewCanvas(w, h)
-		st := tcell.StyleDefault.Foreground(tcell.GetColor("#cdd6f4")).Background(tcell.GetColor("#1e1e2e"))
-		accent := st.Foreground(tcell.GetColor("#89b4fa")).Bold(true)
-		muted := st.Foreground(tcell.GetColor("#6c7086"))
-		c.Fill(0, 0, w, h, st)
-		title := "one-editor-new"
-		c.Put((w-ui.Width(title))/2, h/2-1, ui.Width(title), title, accent)
-		sub := "lightweight terminal editor · press q to quit"
-		c.Put((w-ui.Width(sub))/2, h/2+1, ui.Width(sub), sub, muted)
-		c.Flush(scr)
-		scr.Show()
-	}
-	draw()
-	for ev := range scr.Events() {
-		switch e := ev.(type) {
-		case *tcell.EventResize:
-			scr.Sync()
-			draw()
-		case *tcell.EventKey:
-			if e.Key() == tcell.KeyCtrlC || e.Str() == "q" || e.Key() == tcell.KeyEscape {
-				return nil
-			}
-		}
-	}
-	return nil
 }

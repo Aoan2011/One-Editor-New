@@ -1,0 +1,650 @@
+// Package app wires the editor model to the screen: tabs, explorer, keymaps,
+// overlays and the frame loop.
+package app
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/gdamore/tcell/v3"
+
+	"github.com/one-editor-new/one-editor-new/internal/config"
+	"github.com/one-editor-new/one-editor-new/internal/core"
+	"github.com/one-editor-new/one-editor-new/internal/editor"
+	"github.com/one-editor-new/one-editor-new/internal/fileicons"
+	"github.com/one-editor-new/one-editor-new/internal/git"
+	"github.com/one-editor-new/one-editor-new/internal/syntax"
+	"github.com/one-editor-new/one-editor-new/internal/term"
+	"github.com/one-editor-new/one-editor-new/internal/theme"
+	"github.com/one-editor-new/one-editor-new/internal/ui"
+)
+
+// Version is shown on the dashboard and by --version.
+var Version = "0.1.0-dev"
+
+// Nerd Font glyphs used across the chrome.
+const (
+	glyphBranch     = "\ue0a0"
+	glyphDirty      = "●"
+	glyphClose      = "✕"
+	glyphChevDown   = "▾"
+	glyphChevRight  = "▸"
+	glyphDiagError  = "\uf057"
+	glyphDiagWarn   = "\uf071"
+	glyphDiagInfo   = "\uf05a"
+	glyphArrowUp    = "↑"
+	glyphArrowDown  = "↓"
+	glyphSep        = "│"
+	glyphPrompt     = "❯"
+	glyphTabAccent  = "▌"
+	glyphGitBar     = "▎"
+	glyphGitDeleted = "▏"
+)
+
+// Diagnostic mirrors one LSP diagnostic for display.
+type Diagnostic struct {
+	Line, Col       int
+	EndLine, EndCol int
+	Severity        int // 1 error, 2 warning, 3 info, 4 hint
+	Message         string
+	Source          string
+}
+
+// Tab is one open buffer with its view state.
+type Tab struct {
+	Buf     *editor.Buffer
+	Syn     *syntax.Highlighter
+	Lang    string
+	Top     int
+	Left    int
+	Diags   []Diagnostic
+	GitDiff git.LineDiff
+	HasGit  bool
+
+	lspVersion int
+	hoverFor   int
+}
+
+// Rect is a screen rectangle.
+type Rect struct{ X, Y, W, H int }
+
+// Contains reports whether (x, y) lies inside r.
+func (r Rect) Contains(x, y int) bool {
+	return x >= r.X && y >= r.Y && x < r.X+r.W && y < r.Y+r.H
+}
+
+// focus values.
+const (
+	focusEditor = iota
+	focusExplorer
+)
+
+// App is the running editor.
+type App struct {
+	scr *term.Screen
+	th  *theme.Theme
+	cfg config.Settings
+
+	root string // absolute workspace folder
+	w, h int
+
+	tabs   []*Tab
+	active int
+
+	// Sidebar / explorer.
+	sidebarVisible bool
+	sidebarWidth   int
+	focus          int
+	tree           []TreeRow
+	treeSel        int
+	treeScroll     int
+	expanded       map[string]bool
+	files          []string
+	filesLoaded    bool
+
+	// Repository state.
+	branch        string
+	gitEntries    map[string]git.Entry
+	isGit         bool
+	gitRefreshAt  time.Time
+	serverStarted map[string]bool
+
+	// Overlays.
+	palette   *Palette
+	whichKey  *WhichKey
+	input     *InputBox
+	toastText string
+	toastKind int
+	toastTill time.Time
+
+	// Completion / hover from LSP.
+	comp   *Completion
+	hover  *Hover
+	lspMgr LSPManager
+
+	clipboard string
+
+	// Confirmation windows.
+	pendingClose *Tab
+	pendingAt    time.Time
+	pendingQuit  time.Time
+
+	// Mouse state.
+	dragging   bool
+	lastClick  time.Time
+	lastClickX int
+	lastClickY int
+
+	// Dashboard menu selection.
+	dashSel int
+
+	// Geometry recorded by the last Render for hit testing.
+	geom geometry
+
+	updates chan func()
+	quit    bool
+	now     func() time.Time
+}
+
+type geometry struct {
+	bodyY, bodyH       int
+	sidebar            Rect
+	editorX, editorY   int
+	editorW, editorH   int
+	gutterW            int
+	tabRects           []Rect
+	treeRowRects       []Rect
+	dashItemRects      []Rect
+	paletteRect        Rect
+	whichRect          Rect
+	compRect           Rect
+	hoverRect          Rect
+	completionRowRects []Rect
+}
+
+// New builds an App for root (absolute path). The screen may be nil for
+// headless rendering in tests.
+func New(scr *term.Screen, cfg config.Settings, root string) *App {
+	if root == "" {
+		root, _ = os.Getwd()
+	}
+	root, _ = filepath.Abs(root)
+	a := &App{
+		scr:            scr,
+		cfg:            cfg,
+		root:           root,
+		th:             theme.Load(cfg.Theme),
+		sidebarVisible: cfg.ShowExplorer,
+		sidebarWidth:   cfg.ExplorerWidth,
+		expanded:       map[string]bool{"": true},
+		gitEntries:     map[string]git.Entry{},
+		updates:        make(chan func(), 64),
+		now:            time.Now,
+	}
+	a.reloadTree()
+	a.refreshGit()
+	return a
+}
+
+// Run starts the frame loop until the user quits.
+func (a *App) Run() error {
+	events := a.scr.Events()
+	var tick <-chan time.Time
+	if a.root != "" {
+		ticker := time.NewTicker(3 * time.Second)
+		defer ticker.Stop()
+		tick = ticker.C
+	}
+	for !a.quit {
+		a.draw()
+		var timer <-chan time.Time
+		if a.needsTimer() {
+			timer = time.After(120 * time.Millisecond)
+		}
+		select {
+		case ev := <-events:
+			a.HandleEvent(ev)
+		case fn := <-a.updates:
+			fn()
+		case <-timer:
+			a.tick()
+		case <-tick:
+			a.refreshGitAsync()
+		}
+	}
+	return nil
+}
+
+func (a *App) needsTimer() bool {
+	return a.toastText != "" || a.comp != nil || a.hover != nil || a.palette != nil
+}
+
+// tick expires transient state and asks the LSP layer for pending work.
+func (a *App) tick() {
+	now := a.now()
+	if a.toastText != "" && now.After(a.toastTill) {
+		a.toastText = ""
+	}
+	if a.pendingClose != nil && now.Sub(a.pendingAt) > 2*time.Second {
+		a.pendingClose = nil
+	}
+	if now.After(a.pendingQuit) && !a.pendingQuit.IsZero() {
+		a.pendingQuit = time.Time{}
+	}
+}
+
+func (a *App) draw() {
+	w, h := a.scr.Size()
+	if a.w != w || a.h != h {
+		a.w, a.h = w, h
+	}
+	c := ui.NewCanvas(w, h)
+	a.Render(c)
+	c.Flush(a.scr)
+	a.positionCursor()
+	a.scr.Show()
+}
+
+// positionCursor shows the terminal cursor on the editor caret, or hides it
+// while an overlay owns the keyboard.
+func (a *App) positionCursor() {
+	if a.palette != nil || a.input != nil || len(a.tabs) == 0 || a.active >= len(a.tabs) || a.focus != focusEditor {
+		a.scr.ShowCursor(-1, -1)
+		return
+	}
+	t := a.tabs[a.active]
+	x := a.geom.editorX + a.geom.gutterW + t.Buf.Cursor.Col - t.Left
+	y := a.geom.editorY + t.Buf.Cursor.Line - t.Top
+	if x < a.geom.editorX+a.geom.gutterW || x >= a.geom.editorX+a.geom.editorW || y < a.geom.editorY || y >= a.geom.editorY+a.geom.editorH {
+		a.scr.ShowCursor(-1, -1)
+		return
+	}
+	a.scr.ShowCursor(x, y)
+}
+
+// Post queues a function to run on the UI goroutine.
+func (a *App) Post(fn func()) {
+	select {
+	case a.updates <- fn:
+	default:
+	}
+}
+
+// Quit asks the loop to exit.
+func (a *App) Quit() { a.quit = true }
+
+// --- tabs ---
+
+// ActiveTab returns the focused tab, or nil on the dashboard.
+func (a *App) ActiveTab() *Tab {
+	if a.active < 0 || a.active >= len(a.tabs) {
+		return nil
+	}
+	return a.tabs[a.active]
+}
+
+func (a *App) newTab(buf *editor.Buffer) *Tab {
+	buf.TabSize = a.cfg.TabSize
+	buf.UseTabs = a.cfg.UseTabs
+	path := buf.Doc.Path
+	t := &Tab{Buf: buf, Syn: syntax.ForPath(path), Lang: syntax.LanguageForPath(path), lspVersion: -1}
+	a.updateGitDiff(t)
+	return t
+}
+
+func (a *App) addTab(t *Tab) {
+	a.tabs = append(a.tabs, t)
+	a.active = len(a.tabs) - 1
+	a.focus = focusEditor
+	a.palette = nil
+	a.whichKey = nil
+	a.hover = nil
+	a.comp = nil
+	a.lspOpen(t)
+}
+
+// OpenPath opens path in a tab, switching to it when already open.
+func (a *App) OpenPath(path string) error {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	for i, t := range a.tabs {
+		if t.Buf.Doc.Path == abs {
+			a.active = i
+			a.focus = focusEditor
+			return nil
+		}
+	}
+	buf, err := editor.Load(abs)
+	if err != nil {
+		return err
+	}
+	a.addTab(a.newTab(buf))
+	a.revealInTree(abs)
+	return nil
+}
+
+// NewScratch opens an empty untitled tab.
+func (a *App) NewScratch() {
+	buf := editor.Scratch()
+	a.addTab(a.newTab(buf))
+}
+
+// OpenNewFile opens path, creating an empty buffer when it does not exist yet.
+func (a *App) OpenNewFile(path string) error {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return err
+	}
+	if _, statErr := os.Stat(abs); statErr == nil {
+		return a.OpenPath(abs)
+	}
+	buf := editor.NewBuffer(core.NewDoc(abs, []string{""}))
+	a.addTab(a.newTab(buf))
+	return nil
+}
+
+func (a *App) closeActiveTab() {
+	t := a.ActiveTab()
+	if t == nil {
+		return
+	}
+	if t.Buf.Doc.Dirty && a.pendingClose != t {
+		a.pendingClose = t
+		a.pendingAt = a.now()
+		a.toast("Unsaved changes — press Ctrl+W again to discard", toastWarn)
+		return
+	}
+	a.pendingClose = nil
+	a.lspClose(t)
+	idx := a.active
+	a.tabs = append(a.tabs[:idx], a.tabs[idx+1:]...)
+	if a.active >= len(a.tabs) {
+		a.active = len(a.tabs) - 1
+	}
+	if a.active < 0 {
+		a.active = 0
+	}
+	a.comp = nil
+	a.hover = nil
+}
+
+// SaveActive writes the active tab, opening a path prompt for untitled ones.
+func (a *App) SaveActive() {
+	t := a.ActiveTab()
+	if t == nil {
+		return
+	}
+	if t.Buf.Doc.Path == "" {
+		a.openInput("Save as", filepath.Join(a.root, "untitled.txt"), func(path string) {
+			if path == "" {
+				return
+			}
+			if !filepath.IsAbs(path) {
+				path = filepath.Join(a.root, path)
+			}
+			path, _ = filepath.Abs(path)
+			t.Buf.Doc.Path = path
+			if err := t.Buf.Doc.Save(); err != nil {
+				a.toast("Save failed: "+err.Error(), toastError)
+				t.Buf.Doc.Path = ""
+				return
+			}
+			a.afterSave(t)
+		})
+		return
+	}
+	if err := t.Buf.Doc.Save(); err != nil {
+		a.toast("Save failed: "+err.Error(), toastError)
+		return
+	}
+	a.afterSave(t)
+}
+
+func (a *App) afterSave(t *Tab) {
+	t.Syn = syntax.ForPath(t.Buf.Doc.Path)
+	t.Lang = syntax.LanguageForPath(t.Buf.Doc.Path)
+	a.toast("Saved "+filepath.Base(t.Buf.Doc.Path), toastInfo)
+	a.lspDidSave(t)
+	a.refreshGit()
+	a.refreshTree()
+}
+
+// nextTab switches tabs cyclically.
+func (a *App) nextTab(delta int) {
+	if len(a.tabs) < 2 {
+		return
+	}
+	n := len(a.tabs)
+	a.active = ((a.active+delta)%n + n) % n
+	a.comp = nil
+	a.hover = nil
+}
+
+// closeAllTabs is used by tests.
+func (a *App) closeAllTabs() { a.tabs = nil; a.active = 0 }
+
+// tabName is the label shown in the bufferline and status line.
+func tabName(t *Tab) string {
+	if t == nil {
+		return ""
+	}
+	if t.Buf.Doc.Path == "" {
+		if t.Buf.Doc.Dirty {
+			return "untitled*"
+		}
+		return "untitled"
+	}
+	return filepath.Base(t.Buf.Doc.Path)
+}
+
+// tabRel is the slash path relative to the workspace, or the base name.
+func (a *App) tabRel(t *Tab) string {
+	if t == nil {
+		return ""
+	}
+	if t.Buf.Doc.Path == "" {
+		return "untitled"
+	}
+	if rel, err := filepath.Rel(a.root, t.Buf.Doc.Path); err == nil && !strings.HasPrefix(rel, "..") {
+		return filepath.ToSlash(rel)
+	}
+	return filepath.Base(t.Buf.Doc.Path)
+}
+
+// cursorPos describes the caret for tests.
+func (a *App) cursorPos() (int, int) {
+	if t := a.ActiveTab(); t != nil {
+		return t.Buf.Cursor.Line, t.Buf.Cursor.Col
+	}
+	return 0, 0
+}
+
+// scrollPercent is the top-line percentage shown in the status line.
+func (a *App) scrollPercent(t *Tab) int {
+	if t == nil {
+		return 100
+	}
+	total := t.Buf.LineCount()
+	if total <= 1 || (a.geom.editorH > 0 && total <= a.geom.editorH) {
+		return 100
+	}
+	last := total - 1
+	p := t.Top * 100 / last
+	if p > 100 {
+		p = 100
+	}
+	if p < 0 {
+		p = 0
+	}
+	return p
+}
+
+// diagCounts counts errors and warnings on the active tab.
+func (a *App) diagCounts(t *Tab) (errs, warns int) {
+	if t == nil {
+		return 0, 0
+	}
+	for _, d := range t.Diags {
+		switch d.Severity {
+		case 1:
+			errs++
+		case 2:
+			warns++
+		}
+	}
+	return errs, warns
+}
+
+// refreshGit reloads branch and status synchronously.
+func (a *App) refreshGit() {
+	if a.root == "" || !git.Available() {
+		return
+	}
+	branch := git.Branch(a.root)
+	a.isGit = branch != ""
+	a.branch = branch
+	if !a.isGit {
+		a.gitEntries = map[string]git.Entry{}
+	} else {
+		a.gitEntries = git.Status(a.root)
+	}
+	a.gitRefreshAt = a.now()
+	for _, t := range a.tabs {
+		a.updateGitDiff(t)
+	}
+}
+
+// refreshGitAsync runs the git commands off the UI goroutine.
+func (a *App) refreshGitAsync() {
+	if a.root == "" || !git.Available() {
+		return
+	}
+	root := a.root
+	go func() {
+		branch := git.Branch(root)
+		var entries map[string]git.Entry
+		if branch != "" {
+			entries = git.Status(root)
+		}
+		a.Post(func() {
+			wasGit := a.isGit
+			a.branch = branch
+			a.isGit = branch != ""
+			if entries == nil {
+				entries = map[string]git.Entry{}
+			}
+			changed := !wasGit && a.isGit
+			if !sameEntries(a.gitEntries, entries) {
+				changed = true
+			}
+			a.gitEntries = entries
+			a.gitRefreshAt = a.now()
+			if changed {
+				for _, t := range a.tabs {
+					a.updateGitDiff(t)
+				}
+			}
+		})
+	}()
+}
+
+func sameEntries(a, b map[string]git.Entry) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if b[k] != v {
+			return false
+		}
+	}
+	return true
+}
+
+// updateGitDiff recomputes the gutter diff of t against HEAD.
+func (a *App) updateGitDiff(t *Tab) {
+	t.HasGit = false
+	t.GitDiff = git.LineDiff{}
+	if !a.isGit || t.Buf.Doc.Path == "" {
+		return
+	}
+	rel, err := filepath.Rel(a.root, t.Buf.Doc.Path)
+	if err != nil || strings.HasPrefix(rel, "..") {
+		return
+	}
+	rel = filepath.ToSlash(rel)
+	old, ok := git.Show(a.root, rel)
+	if !ok {
+		return
+	}
+	lines := t.Buf.Doc.Lines
+	if n := len(lines); n > 1 && lines[n-1] == "" {
+		lines = lines[:n-1]
+	}
+	t.GitDiff = git.DiffLines(old, lines)
+	t.HasGit = true
+}
+
+func (a *App) workspaceName() string {
+	if a.root == "" {
+		return "workspace"
+	}
+	return filepath.Base(a.root)
+}
+
+// fileIcon resolves the icon glyph and color for a path.
+func (a *App) fileIcon(path string) (string, string) {
+	ic := fileicons.ForFile(path)
+	return ic.Glyph, ic.Color
+}
+
+// iconStyle returns the foreground style for an icon color name.
+func (a *App) iconStyle(color string) tcell.Style {
+	if s, ok := a.th.Icons[color]; ok {
+		return s
+	}
+	return a.th.Icons["default"]
+}
+
+// ensureVisible scrolls the active tab so the cursor stays on screen.
+func (a *App) ensureVisible(t *Tab, h int) {
+	if h < 1 {
+		return
+	}
+	cur := t.Buf.Cursor
+	if cur.Line < t.Top {
+		t.Top = cur.Line
+	}
+	if cur.Line >= t.Top+h {
+		t.Top = cur.Line - h + 1
+	}
+	maxTop := max(0, t.Buf.LineCount()-1)
+	if t.Top > maxTop {
+		t.Top = maxTop
+	}
+	if t.Top < 0 {
+		t.Top = 0
+	}
+}
+
+// setCursorFromMouse maps a text-area cell to a buffer position.
+func (a *App) setCursorFromMouse(t *Tab, mx, my int, extend bool) {
+	line := t.Top + (my - a.geom.editorY)
+	if line < 0 {
+		line = 0
+	}
+	if line >= t.Buf.LineCount() {
+		line = t.Buf.LineCount() - 1
+	}
+	col := t.Left + (mx - a.geom.editorX - a.geom.gutterW)
+	if col < 0 {
+		col = 0
+	}
+	if n := t.Buf.RuneLen(line); col > n {
+		col = n
+	}
+	t.Buf.MoveTo(line, col, extend)
+}

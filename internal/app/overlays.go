@@ -1,0 +1,730 @@
+package app
+
+import (
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/gdamore/tcell/v3"
+
+	"github.com/one-editor-new/one-editor-new/internal/finder"
+	"github.com/one-editor-new/one-editor-new/internal/theme"
+	"github.com/one-editor-new/one-editor-new/internal/ui"
+)
+
+const (
+	toastInfo = iota
+	toastWarn
+	toastError
+)
+
+// --- toast ---
+
+func (a *App) toast(text string, kind int) {
+	a.toastText = text
+	a.toastKind = kind
+	a.toastTill = a.now().Add(3 * time.Second)
+}
+
+func (a *App) drawToast(c *ui.Canvas) {
+	if a.toastText == "" {
+		return
+	}
+	st := a.th.Toast
+	prefix := " "
+	switch a.toastKind {
+	case toastError:
+		st = a.th.ToastError
+		prefix = " " + glyphDiagError + " "
+	case toastWarn:
+		st = a.th.ToastWarning
+		prefix = " " + glyphDiagWarn + " "
+	}
+	text := prefix + a.toastText + " "
+	w := ui.Width(text) + 2
+	x := (c.W - w) / 2
+	y := c.H - 3
+	if len(a.tabs) == 0 {
+		y = c.H - 4
+	}
+	if x < 0 {
+		x = 0
+	}
+	if y < 0 {
+		y = 0
+	}
+	c.Fill(x, y, w, 1, st)
+	c.Put(x+1, y, w-2, text, st)
+}
+
+// --- input box ---
+
+// InputBox is a single-line prompt overlay.
+type InputBox struct {
+	Title    string
+	Text     []rune
+	Cursor   int
+	OnSubmit func(string)
+}
+
+func (a *App) openInput(title, initial string, onSubmit func(string)) {
+	t := []rune(initial)
+	a.input = &InputBox{Title: title, Text: t, Cursor: len(t), OnSubmit: onSubmit}
+	a.whichKey = nil
+}
+
+func (a *App) handleInputKey(ev *tcell.EventKey) {
+	in := a.input
+	switch ev.Key() {
+	case tcell.KeyEscape:
+		a.input = nil
+	case tcell.KeyEnter:
+		a.input = nil
+		if in.OnSubmit != nil {
+			in.OnSubmit(string(in.Text))
+		}
+	case tcell.KeyLeft:
+		if in.Cursor > 0 {
+			in.Cursor--
+		}
+	case tcell.KeyRight:
+		if in.Cursor < len(in.Text) {
+			in.Cursor++
+		}
+	case tcell.KeyHome:
+		in.Cursor = 0
+	case tcell.KeyEnd:
+		in.Cursor = len(in.Text)
+	case tcell.KeyBackspace, tcell.KeyBackspace2:
+		if in.Cursor > 0 {
+			in.Text = append(in.Text[:in.Cursor-1], in.Text[in.Cursor:]...)
+			in.Cursor--
+		}
+	case tcell.KeyDelete:
+		if in.Cursor < len(in.Text) {
+			in.Text = append(in.Text[:in.Cursor], in.Text[in.Cursor+1:]...)
+		}
+	default:
+		if ev.Key() == tcell.KeyRune {
+			s := ev.Str()
+			r := []rune(s)
+			if len(r) > 0 {
+				out := make([]rune, 0, len(in.Text)+len(r))
+				out = append(out, in.Text[:in.Cursor]...)
+				out = append(out, r...)
+				out = append(out, in.Text[in.Cursor:]...)
+				in.Text = out
+				in.Cursor += len(r)
+			}
+		}
+	}
+}
+
+func (a *App) drawInput(c *ui.Canvas) {
+	in := a.input
+	if in == nil {
+		return
+	}
+	boxW := min(64, c.W-8)
+	if boxW < 24 {
+		boxW = min(24, c.W-2)
+	}
+	x := (c.W - boxW) / 2
+	y := max(1, c.H/4)
+	drawPopupBox(c, x, y, boxW, 3, in.Title, a.th)
+	ix := x + 2
+	ix = c.Put(ix, y+1, 2, glyphPrompt+" ", a.th.Prompt)
+	// Show the tail of the text so the cursor stays visible.
+	avail := boxW - (ix - x) - 2
+	text := in.Text
+	cur := in.Cursor
+	for cur > avail-1 && avail > 1 {
+		text = text[1:]
+		cur--
+	}
+	end := c.Put(ix, y+1, avail, string(text), a.th.PopupText)
+	curX := ix + ui.Width(string(text[:cur]))
+	_ = end
+	if curX >= ix+avail {
+		curX = ix + avail - 1
+	}
+	c.Fill(curX, y+1, 1, 1, a.th.PopupMatch)
+}
+
+// --- palette ---
+
+// PaletteItem is one row of a palette overlay.
+type PaletteItem struct {
+	Label     string
+	Detail    string
+	Icon      string
+	IconColor string
+	Run       func()
+	Positions []int
+	SelBg     bool
+}
+
+func (it PaletteItem) matchText() string {
+	if it.Detail == "" {
+		return it.Label
+	}
+	return it.Label + " " + it.Detail
+}
+
+// Palette is the quick-open / command / buffer picker.
+type Palette struct {
+	Title  string
+	Kind   string
+	Query  []rune
+	All    []PaletteItem
+	Items  []PaletteItem
+	Sel    int
+	Scroll int
+}
+
+func (a *App) openPalette(title, kind string, items []PaletteItem) {
+	p := &Palette{Title: title, Kind: kind, All: items}
+	a.filterPalette(p)
+	a.palette = p
+	a.whichKey = nil
+	a.comp = nil
+	a.hover = nil
+}
+
+func (a *App) filterPalette(p *Palette) {
+	keys := make([]string, len(p.All))
+	for i, it := range p.All {
+		keys[i] = it.matchText()
+	}
+	matches := finder.Fuzzy(string(p.Query), keys, 200)
+	p.Items = p.Items[:0]
+	for _, m := range matches {
+		it := p.All[m.Index]
+		it.Positions = m.Positions
+		p.Items = append(p.Items, it)
+	}
+	if p.Sel >= len(p.Items) {
+		p.Sel = max(0, len(p.Items)-1)
+	}
+	if p.Sel < 0 {
+		p.Sel = 0
+	}
+}
+
+func (a *App) paletteIndex() []int {
+	idx := make([]int, len(a.palette.All))
+	for i := range idx {
+		idx[i] = i
+	}
+	return idx
+}
+
+func (a *App) handlePaletteKey(ev *tcell.EventKey) {
+	p := a.palette
+	switch ev.Key() {
+	case tcell.KeyEscape:
+		a.palette = nil
+	case tcell.KeyUp:
+		p.move(-1)
+	case tcell.KeyDown:
+		p.move(1)
+	case tcell.KeyPgUp:
+		p.move(-8)
+	case tcell.KeyPgDn:
+		p.move(8)
+	case tcell.KeyCtrlP:
+		p.move(-1)
+	case tcell.KeyCtrlN:
+		p.move(1)
+	case tcell.KeyEnter:
+		if p.Sel >= 0 && p.Sel < len(p.Items) {
+			run := p.Items[p.Sel].Run
+			a.palette = nil
+			if run != nil {
+				run()
+			}
+		}
+	case tcell.KeyBackspace, tcell.KeyBackspace2:
+		if len(p.Query) > 0 {
+			p.Query = p.Query[:len(p.Query)-1]
+			p.Sel = 0
+			a.filterPalette(p)
+		}
+	case tcell.KeyRune:
+		p.Query = append(p.Query, []rune(ev.Str())...)
+		p.Sel = 0
+		a.filterPalette(p)
+	}
+}
+
+func (p *Palette) move(delta int) {
+	if len(p.Items) == 0 {
+		p.Sel = 0
+		return
+	}
+	p.Sel += delta
+	if p.Sel < 0 {
+		p.Sel = 0
+	}
+	if p.Sel >= len(p.Items) {
+		p.Sel = len(p.Items) - 1
+	}
+}
+
+func (a *App) drawPalette(c *ui.Canvas) {
+	p := a.palette
+	if p == nil {
+		return
+	}
+	th := a.th
+	boxW := min(76, c.W-6)
+	if boxW < 24 {
+		boxW = max(10, c.W-2)
+	}
+	maxRows := 10
+	if c.H < 16 {
+		maxRows = max(3, c.H-8)
+	}
+	visible := min(len(p.Items), maxRows)
+	if visible == 0 {
+		visible = 1
+	}
+	boxH := 3 + visible + 1
+	if boxH > c.H-2 {
+		boxH = c.H - 2
+	}
+	x := (c.W - boxW) / 2
+	y := min(max(1, c.H/6), max(1, c.H-boxH-1))
+	a.geom.paletteRect = Rect{X: x, Y: y, W: boxW, H: boxH}
+	drawPopupBox(c, x, y, boxW, boxH, p.Title, th)
+
+	// Input row.
+	ix := x + 2
+	ix = c.Put(ix, y+1, 2, glyphPrompt+" ", th.Prompt)
+	query := string(p.Query)
+	qEnd := c.Put(ix, y+1, boxW-3-(ix-x)-4, query, th.PopupText)
+	c.Set(qEnd, y+1, "▏", th.Prompt)
+	// Match count on the right of the input row.
+	count := ui.Fit(itoa(len(p.Items))+" results", boxW/3)
+	c.PutRight(y+1, x+boxW-2, count, th.PopupMuted)
+
+	// Divider.
+	for dx := 1; dx < boxW-1; dx++ {
+		c.Set(x+dx, y+2, "─", th.PopupMuted)
+	}
+
+	listH := boxH - 4
+	if p.Sel < p.Scroll {
+		p.Scroll = p.Sel
+	}
+	if p.Sel >= p.Scroll+listH {
+		p.Scroll = p.Sel - listH + 1
+	}
+	if p.Scroll < 0 {
+		p.Scroll = 0
+	}
+	for i := 0; i < listH; i++ {
+		idx := p.Scroll + i
+		if idx >= len(p.Items) {
+			break
+		}
+		it := p.Items[idx]
+		row := y + 3 + i
+		selected := idx == p.Sel
+		base := th.PopupText
+		muted := th.PopupMuted
+		match := th.PopupMatch
+		if selected {
+			c.Fill(x+1, row, boxW-2, 1, th.PopupSelected)
+			base = th.PopupSelected
+			muted = th.PopupSelectedMute
+			match = th.PopupMatchSel
+		}
+		bg := base.GetBackground()
+		cx := x + 2
+		if it.Icon != "" {
+			st := a.iconStyle(it.IconColor).Background(bg)
+			if selected {
+				st = st.Bold(true)
+			}
+			cx += drawStyledGlyph(c, cx, row, it.Icon, st) + 1
+		}
+		// Detail is right aligned; reserve room for it.
+		detail := it.Detail
+		maxDetail := boxW / 3
+		if ui.Width(detail) > maxDetail {
+			detail = ui.Fit(detail, maxDetail)
+		}
+		detailW := 0
+		if detail != "" {
+			detailW = ui.Width(detail) + 2
+			c.PutRight(row, x+boxW-2, detail, muted)
+		}
+		label := it.Label
+		labelMax := x + boxW - 2 - detailW - cx
+		if ui.Width(label) > labelMax {
+			label = ui.Fit(label, max(labelMax, 0))
+		}
+		posSet := map[int]bool{}
+		for _, pos := range it.Positions {
+			posSet[pos] = true
+		}
+		rx := cx
+		runes := []rune(label)
+		for ri, r := range runes {
+			st := base
+			if posSet[ri] {
+				st = match
+			}
+			if rx >= x+boxW-2 {
+				break
+			}
+			c.Set(rx, row, string(r), st)
+			rx++
+		}
+	}
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	var buf [20]byte
+	i := len(buf)
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	if neg {
+		i--
+		buf[i] = '-'
+	}
+	return string(buf[i:])
+}
+
+// --- popup box helper ---
+
+func drawPopupBox(c *ui.Canvas, x, y, w, h int, title string, th *theme.Theme) {
+	if w < 4 || h < 2 {
+		return
+	}
+	c.Fill(x, y, w, h, th.PopupBg)
+	c.Box(x, y, w, h, th.PopupBorder)
+	if title != "" {
+		label := " " + title + " "
+		c.Put(x+2, y, w-4, label, th.PopupTitle)
+	}
+}
+
+// --- which-key ---
+
+// LeaderEntry is one binding listed by the leader popup.
+type LeaderEntry struct {
+	Key   rune
+	Label string
+	Hint  string
+	Run   func()
+}
+
+// WhichKey is the pending-leader popup state.
+type WhichKey struct {
+	Entries []LeaderEntry
+}
+
+func (a *App) startLeader() {
+	if len(a.tabs) == 0 {
+		// The dashboard still offers the leader shortcuts that make sense.
+	}
+	a.whichKey = &WhichKey{Entries: a.leaderEntries()}
+	a.comp = nil
+	a.hover = nil
+}
+
+func (a *App) handleWhichKey(ev *tcell.EventKey) {
+	wk := a.whichKey
+	key := ev.Key()
+	if key == tcell.KeyEscape || key == tcell.KeyCtrlK || key == tcell.KeyCtrlC {
+		a.whichKey = nil
+		return
+	}
+	// Match the next printable key, case-insensitively like a leader map.
+	var pressed rune
+	if key == tcell.KeyRune {
+		r := []rune(ev.Str())
+		if len(r) == 0 {
+			a.whichKey = nil
+			return
+		}
+		pressed = r[0]
+	} else {
+		a.whichKey = nil
+		return
+	}
+	for _, e := range wk.Entries {
+		if e.Key == pressed {
+			a.whichKey = nil
+			if e.Run != nil {
+				e.Run()
+			}
+			return
+		}
+	}
+	a.whichKey = nil
+}
+
+func (a *App) drawWhichKey(c *ui.Canvas) {
+	wk := a.whichKey
+	if wk == nil {
+		return
+	}
+	th := a.th
+	labelW := 0
+	for _, e := range wk.Entries {
+		labelW = max(labelW, ui.Width(e.Label))
+	}
+	boxW := min(max(24, labelW+12), c.W-4)
+	boxH := len(wk.Entries) + 3
+	x := c.W - boxW - 2
+	y := c.H - 1 - boxH - 1
+	if len(a.tabs) == 0 {
+		y = c.H - boxH - 2
+	}
+	if y < 1 {
+		y = 1
+	}
+	if x < 1 {
+		x = 1
+	}
+	a.geom.whichRect = Rect{X: x, Y: y, W: boxW, H: boxH}
+	drawPopupBox(c, x, y, boxW, boxH, "Ctrl+K leader", th)
+	for i, e := range wk.Entries {
+		row := y + 1 + i
+		cx := x + 2
+		cx = c.Put(cx, row, 2, string(e.Key), th.PopupKey)
+		cx = c.Put(cx, row, 2, "  ", th.PopupTitle)
+		c.Put(cx, row, x+boxW-2-cx, e.Label, th.PopupText)
+	}
+}
+
+// --- completion popup ---
+
+// CompletionItem is one candidate in the completion menu.
+type CompletionItem struct {
+	Label      string
+	Kind       string
+	KindGlyph  string
+	KindColor  string
+	Detail     string
+	InsertText string
+	Doc        string
+}
+
+// Completion is the active completion popup.
+type Completion struct {
+	Items  []CompletionItem
+	Sel    int
+	Scroll int
+	X, Y   int // anchor cell (cursor position), popup opens below
+}
+
+func (a *App) drawCompletion(c *ui.Canvas) {
+	comp := a.comp
+	if comp == nil || len(comp.Items) == 0 {
+		return
+	}
+	th := a.th
+	listW := 36
+	if c.W < 60 {
+		listW = max(20, c.W-8)
+	}
+	sel := comp.Items[comp.Sel]
+	docLines := wrapText(sel.Doc, 34, 6)
+	showDoc := len(docLines) > 0 && c.W >= 96
+	docW := 0
+	if showDoc {
+		docW = 38
+	}
+	boxW := listW + docW + 2
+	if boxW > c.W-2 {
+		boxW = c.W - 2
+		showDoc = false
+		docW = 0
+	}
+	rows := min(len(comp.Items), 6)
+	if len(docLines)+1 > rows {
+		rows = len(docLines) + 1
+	}
+	boxH := rows + 2
+	x := comp.X
+	if x+boxW > c.W-1 {
+		x = c.W - boxW - 1
+	}
+	if x < 1 {
+		x = 1
+	}
+	y := comp.Y + 1
+	if y+boxH > c.H-2 {
+		y = comp.Y - boxH
+	}
+	if y < 1 {
+		y = 1
+	}
+	a.geom.compRect = Rect{X: x, Y: y, W: boxW, H: boxH}
+	drawPopupBox(c, x, y, boxW, boxH, "", th)
+
+	if comp.Sel < comp.Scroll {
+		comp.Scroll = comp.Sel
+	}
+	if comp.Sel >= comp.Scroll+rows {
+		comp.Scroll = comp.Sel - rows + 1
+	}
+	if comp.Scroll < 0 {
+		comp.Scroll = 0
+	}
+	a.geom.completionRowRects = a.geom.completionRowRects[:0]
+	for i := 0; i < rows; i++ {
+		idx := comp.Scroll + i
+		if idx >= len(comp.Items) {
+			break
+		}
+		it := comp.Items[idx]
+		row := y + 1 + i
+		selected := idx == comp.Sel
+		base := th.PopupText
+		if selected {
+			c.Fill(x+1, row, listW, 1, th.PopupSelected)
+			base = th.PopupSelected
+		}
+		a.geom.completionRowRects = append(a.geom.completionRowRects, Rect{X: x + 1, Y: row, W: listW, H: 1})
+		bg := base.GetBackground()
+		cx := x + 2
+		cx += drawStyledGlyph(c, cx, row, it.KindGlyph, a.iconStyle(it.KindColor).Background(bg)) + 1
+		labelMax := listW - (cx - x) - 1
+		c.Put(cx, row, labelMax, it.Label, base)
+	}
+	if showDoc {
+		dx := x + 1 + listW
+		for yy := y + 1; yy < y+boxH-1; yy++ {
+			c.Set(dx, yy, "│", th.PopupDivider)
+		}
+		tx := dx + 2
+		tw := boxW - (tx - x) - 2
+		c.Put(tx, y+1, tw, sel.Label, th.PopupMatch)
+		sig := wrapOneLine(sel.Detail, tw)
+		if sig != "" {
+			c.Put(tx, y+2, tw, sig, th.PopupMuted)
+		}
+		for i, line := range docLines {
+			row := y + 3 + i
+			if row >= y+boxH-1 {
+				break
+			}
+			c.Put(tx, row, tw, line, th.PopupText)
+		}
+	}
+}
+
+// --- hover popup ---
+
+// Hover is the active hover documentation popup.
+type Hover struct {
+	Lines []string
+	X, Y  int
+}
+
+func (a *App) drawHover(c *ui.Canvas) {
+	h := a.hover
+	if h == nil || len(h.Lines) == 0 {
+		return
+	}
+	th := a.th
+	w := 0
+	for _, l := range h.Lines {
+		w = max(w, ui.Width(l))
+	}
+	boxW := min(max(24, w+4), c.W-4)
+	boxH := len(h.Lines) + 2
+	x := h.X
+	if x+boxW > c.W-2 {
+		x = c.W - boxW - 2
+	}
+	if x < 1 {
+		x = 1
+	}
+	y := h.Y - boxH
+	if y < 1 {
+		y = h.Y + 2
+	}
+	if y+boxH > c.H-2 {
+		y = max(1, c.H-2-boxH)
+	}
+	a.geom.hoverRect = Rect{X: x, Y: y, W: boxW, H: boxH}
+	drawPopupBox(c, x, y, boxW, boxH, "", th)
+	for i, line := range h.Lines {
+		c.Put(x+2, y+1+i, boxW-4, line, th.PopupText)
+	}
+}
+
+// wrapOneLine trims text to one line with an ellipsis.
+func wrapOneLine(text string, width int) string {
+	text = strings.ReplaceAll(text, "\n", " ")
+	return ui.Fit(strings.TrimSpace(text), width)
+}
+
+// wrapText soft-wraps plain text to width columns and at most maxLines rows.
+func wrapText(text string, width, maxLines int) []string {
+	if text == "" || width <= 0 {
+		return nil
+	}
+	var out []string
+	for _, para := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		para = strings.TrimRight(para, " \t")
+		if para == "" {
+			if len(out) > 0 && len(out) < maxLines && out[len(out)-1] != "" {
+				out = append(out, "")
+			}
+			continue
+		}
+		line := ""
+		for _, word := range strings.Fields(para) {
+			switch {
+			case line == "":
+				line = word
+			case ui.Width(line)+1+ui.Width(word) <= width:
+				line += " " + word
+			default:
+				out = append(out, ui.Fit(line, width))
+				if len(out) >= maxLines {
+					return out
+				}
+				line = word
+			}
+		}
+		if line != "" {
+			out = append(out, ui.Fit(line, width))
+		}
+		if len(out) >= maxLines {
+			break
+		}
+	}
+	if len(out) > maxLines {
+		out = out[:maxLines]
+	}
+	return out
+}
+
+// relDir returns the directory of t relative to the workspace for the
+// bufferline breadcrumb pill.
+func (a *App) relDir(t *Tab) string {
+	rel := a.tabRel(t)
+	dir := filepath.ToSlash(filepath.Dir(rel))
+	if dir == "." {
+		return ""
+	}
+	return dir
+}

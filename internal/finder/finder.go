@@ -51,8 +51,10 @@ func Walk(root string, max int) []string {
 	return out
 }
 
-// Match is one ranked hit; Positions are rune indices in Item that matched.
+// Match is one ranked hit; Positions are rune indices in Item that matched,
+// and Index is the item's position in the input slice.
 type Match struct {
+	Index     int
 	Item      string
 	Score     int
 	Positions []int
@@ -67,12 +69,13 @@ func isBoundary(r rune) bool {
 func Fuzzy(query string, items []string, max int) []Match {
 	q := []rune(strings.ToLower(strings.TrimSpace(query)))
 	matches := make([]Match, 0, 64)
-	for _, item := range items {
+	for i, item := range items {
 		if len(q) == 0 {
-			matches = append(matches, Match{Item: item})
+			matches = append(matches, Match{Index: i, Item: item})
 			continue
 		}
 		if m, ok := fuzzyOne(q, item); ok {
+			m.Index = i
 			matches = append(matches, m)
 		}
 	}
