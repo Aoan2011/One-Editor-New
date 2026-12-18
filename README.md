@@ -96,6 +96,25 @@ Set `OEN_CONFIG_DIR` to relocate the configuration directory. Language servers
 are only started when a file of that language is opened and the binary is found
 on `PATH`; missing servers are skipped silently.
 
+## Run on Windows
+
+```powershell
+# PowerShell (note the .\ prefix)
+cd F:\one-editor-new
+.\bin\oen.exe .                    # open the folder in the explorer + editor
+.\bin\oen.exe internal\app\app.go  # open a file directly
+.\oen.cmd                          # same as bin\oen.exe . (double-click friendly)
+```
+
+- Use **Windows Terminal** (recommended): it supports 24-bit color and Nerd
+  Font glyphs. Set the profile font to a Nerd Font (e.g. JetBrainsMono Nerd
+  Font) if icons show up as boxes.
+- Inside the editor: `Ctrl+Q` quits, `Ctrl+P` finds files, `Ctrl+K` shows the
+  leader menu.
+- To run `oen` from any folder, add `F:\one-editor-new\bin` to `PATH` and use
+  `oen.exe .` there.
+- `bin\oen.exe --version` prints the version without starting the TUI.
+
 ## Build and test
 
 ```sh
@@ -105,7 +124,7 @@ make test       # go test ./...
 make lint       # gofmt check + go vet
 
 # without make:
-go build -ldflags="-s -w -X github.com/one-editor-new/one-editor-new/internal/app.Version=0.1.0" -o bin/oen ./cmd/oen
+go build -ldflags="-s -w -X github.com/one-editor-new/one-editor-new/internal/app.Version=0.1.0" -o bin/oen.exe ./cmd/oen
 go test ./...
 ```
 
