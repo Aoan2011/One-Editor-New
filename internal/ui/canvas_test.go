@@ -13,7 +13,7 @@ func TestCanvasPutClipsAndHandlesWideGraphemes(t *testing.T) {
 	if n != 6 {
 		t.Fatalf("Put returned %d, want 6 (two wide graphemes use four cells plus two letters)", n)
 	}
-	if got := c.RowText(0); got != "ab你好cd  " {
+	if got := c.RowText(0); got != "ab你好    " {
 		t.Fatalf("row = %q", got)
 	}
 }
