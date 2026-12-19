@@ -3,6 +3,17 @@
 A lightweight, LazyVim-inspired terminal editor written from scratch in Go.
 Single static binary, no runtime dependencies, Catppuccin Mocha out of the box.
 
+> **Product direction (2026-12): plugin-first.** The project is evolving from
+> this v0.1 monolith into a plugin-first editor: the core keeps only basic text
+> editing and a VS Code-like workbench (activity bar, sidebar, tabs, panel,
+> status bar, command palette, settings, plugin host). Language packs and
+> language support, AI, UI customization, themes and common extensions are
+> delivered as plugins. Interaction follows VS Code, the visual language only
+> borrows LazyVim, and bundled themes plus feature presentation reference ttt.
+> See [plan.md](plan.md) for scope, core modules, plugin categories, experience
+> goals, boundaries and phases P1–P6. The code below is the v0.1 prototype and
+> the migration base.
+
 ```
 $ make build && ./bin/oen .
 ```
@@ -156,9 +167,17 @@ internal/config  JSONC settings
 
 ## Roadmap
 
-- Terminal panel
-- In-buffer find and replace
-- Diagnostics floating window (`Ctrl+K` diagnostics list)
-- Bufferline overflow chevrons and tab reordering by drag
-- Theme picker palette and user icon overrides
-- Soft wrap toggle and multi-cursor
+The v0.1 prototype above is being refactored into a plugin-first architecture;
+[plan.md](plan.md) is the source of truth. Planned phases:
+
+- **P1** plugin kernel MVP — manifest, contribution points, Lua runtime,
+  permissions, plugin approval and safe mode
+- **P2** VS Code-like workbench — activity bar, sidebar, tabs, panel, status
+  bar, menus, unified quick input, settings UI, keybinding editor, find/replace
+- **P3** first-party plugins — explorer, search view, Git, terminal, problems,
+  output, tasks, bundled themes, icon themes, locales, Go/TS/Python/Markdown
+- **P4** AI plugin platform — provider/chat/completion/inline-edit APIs and an
+  optional reference plugin (no built-in model)
+- **P5** ecosystem — plugin SDK/CLI, registry, split editor groups, custom
+  editors
+- **P6** release hardening — packaging, performance gates, safe-mode recovery
