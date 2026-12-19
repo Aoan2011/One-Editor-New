@@ -111,6 +111,75 @@ Set `OEN_CONFIG_DIR` to relocate the configuration directory. Language servers
 are only started when a file of that language is opened and the binary is found
 on `PATH`; missing servers are skipped silently.
 
+## Plugins (P1 kernel)
+
+The P1 plugin kernel is in place. Plugins are directories under
+`~/.config/one-editor-new/plugins/<id>/` (set `OEN_CONFIG_DIR` to relocate the
+config root) containing `plugin.json` and an optional Lua entry script. The
+manifest declares `id`, `version`, `apiVersion`, `engines.oen`, `main`,
+`activationEvents`, `contributes` and `permissions`; unknown fields and
+unsupported contribution points are reported as warnings instead of failing
+the plugin.
+
+Supported contributions in P1: `commands`, `views`, `statusBarItems`,
+`themes`, `locales` and `configuration`. Activation events: `onStartup`,
+`onCommand:<id>`, `onView:<id>` (commands and views also activate lazily
+automatically).
+
+```jsonc
+// ~/.config/one-editor-new/plugins/my-plugin/plugin.json
+{
+  "id": "my-plugin",
+  "name": "My Plugin",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "engines": { "oen": ">=0.2.0" },
+  "main": "main.lua",
+  "contributes": {
+    "commands": [{ "id": "my-plugin.hello", "title": "Hello", "category": "Demo" }]
+  },
+  "permissions": { "workspace.read": ["src"] } // omit for no permissions
+}
+```
+
+```lua
+-- main.lua
+local oen = require("oen")
+oen.commands.register("my-plugin.hello", function()
+  local files = oen.workspace.list()   -- permission-gated
+  oen.log("found " .. tostring(#files) .. " files")
+  oen.ui.notify("info", "Hello!")
+end)
+```
+
+- **Lua API** (`require("oen")`): `commands.register(id, fn)` (declared
+  commands only), `commands.execute(id)`, `ui.notify([level,] msg)`,
+  `workspace.root()`, `workspace.readFile(rel)`, `workspace.writeFile(rel, text)`,
+  `workspace.list()`, `storage.get(key)`, `storage.set(key, value)`, `log(...)`.
+  The sandbox has no io/os/package/debug access and every callback gets a 2s
+  execution budget.
+- **Permissions**: `workspace.read`, `workspace.write`, `editor.read`,
+  `editor.write`, `process.exec`, `network.http`, `terminal.control`,
+  `terminal.read`, `clipboard.read`, `clipboard.write`, `settings.write`,
+  `events.editor`, `events.workspace` (`true`, `false` or a scope list; storage
+  is always available per plugin). First load of a plugin that requests
+  permissions shows a modal approval dialog (`Enter`/`y` allow, `Esc`/`n` deny).
+  Approvals and enabled state persist in `plugins.json`; new permissions trigger
+  a new prompt.
+- **Commands**: `Ctrl+K c` (or `F1`) opens the command palette and lists plugin
+  commands plus `Plugins: Reload Plugins` and `Plugins: Show Output`. Reload
+  picks up newly copied plugin directories without restarting.
+- **Safe mode**: `oen --safe-mode` (alias `--disable-plugins`) skips all plugin
+  discovery and execution.
+- **Fixtures**: working example plugins live in
+  `internal/plugin/testdata/plugins/` (declarative theme and locale, sidebar
+  view/status item command, lazy activation, scoped workspace access, denial
+  and crash cases).
+
+The Extensions sidebar view, plugin view rendering, settings UI, Output panel
+and embedded first-party plugins (`plugins/` + `go:embed`) arrive with P2/P3 in
+[plan.md](plan.md).
+
 ## Run on Windows
 
 ```powershell
@@ -161,6 +230,7 @@ internal/lsp     JSON-RPC over stdio, LSP client (completion, hover, definition,
 internal/git     branch, porcelain status, HEAD baseline line diffs
 internal/finder  workspace walk and fuzzy matcher with match positions
 internal/search  workspace text search (ripgrep when available, Go fallback)
+internal/plugin  plugin kernel: manifest, discovery, permissions, Lua runtime, lifecycle
 internal/fileicons devicon glyph table
 internal/config  JSONC settings
 ```
@@ -170,8 +240,10 @@ internal/config  JSONC settings
 The v0.1 prototype above is being refactored into a plugin-first architecture;
 [plan.md](plan.md) is the source of truth. Planned phases:
 
-- **P1** plugin kernel MVP — manifest, contribution points, Lua runtime,
-  permissions, plugin approval and safe mode
+- **P1** plugin kernel MVP — **done (2026-12-19)**: manifest/validator,
+  contribution registry, Lua sandbox with permission-gated `oen` API, approval
+  dialog, plugin state, lazy activation, failure isolation, output channels and
+  safe mode
 - **P2** VS Code-like workbench — activity bar, sidebar, tabs, panel, status
   bar, menus, unified quick input, settings UI, keybinding editor, find/replace
 - **P3** first-party plugins — explorer, search view, Git, terminal, problems,

@@ -1,6 +1,6 @@
 # one-editor-new 产品与开发计划（plan.md）
 
-> 更新日期：2026-12-19 ｜ 阶段：v0.2 方案转向（插件优先）
+> 更新日期：2026-12-19 ｜ 阶段：v0.2 插件优先（P0 原型 + P1 插件内核已完成）
 > 仓库：`F:/one-editor-new` ｜ 技术栈：Go 1.26 + tcell v3 ｜ 二进制：`bin/oen`
 > 交互与视觉基调：**VS Code 式交互 + LazyVim 式视觉 + ttt 式主题与功能呈现**
 
@@ -86,7 +86,7 @@ cmd/oen                       启动、参数、安全模式、组合根（只�
        │     ├─ internal/keymap        上下文 when 求值、多段和弦、冲突检测
        │     └─ internal/i18n          文案目录、占位符校验、回退
        ├─ internal/plugin     插件宿主：清单校验/发现/注册表/权限/生命周期/Lua VM/贡献点分发
-       │     ├─ internal/pluginapi     暴露给 Lua 的宿主 API（受权限网关约束）
+       │     │                 （Lua 宿主 API 网关目前在 internal/plugin/runtime.go）
        │     └─ internal/builtin       embed 的一方插件（与第三方同一规范，无后门）
        ├─ internal/core, internal/editor   文档模型、光标/选区/撤销/多光标/查找替换
        └─ internal/services/*  宿主服务库：workspace/fs、process/task、lsp、search、scm、pty、net、storage
@@ -98,7 +98,7 @@ cmd/oen                       启动、参数、安全模式、组合根（只�
 - `core`/`editor` 不得导入 `term`、`ui`、`workbench`、`plugin`、`services`。
 - `workbench` 不得导入 `git`/`lsp`/`search`/`ai` 等任何具体功能实现，也不得导入 `services` 以外的功能包。
 - `services/*` 不得导入 `workbench`/`ui`/`plugin`。
-- Lua 代码只能经 `pluginapi` 的权限网关进入宿主；一方插件也必须走该网关。
+- Lua 代码只能经 `internal/plugin` 运行时内的权限网关进入宿主；一方插件也必须走该网关。
 
 ### 2.2 核心与插件的判定规则
 
@@ -126,8 +126,7 @@ internal/i18n           文案目录与回退
 internal/core           文档、位置、编辑历史、行 diff
 internal/editor         缓冲区：光标/选区/多光标/命令/查找替换
 internal/workbench      布局树、焦点、活动栏、侧栏、编辑组、面板、状态栏、菜单、通知
-internal/plugin         清单、发现、注册表、贡献点、权限、生命周期、Lua 宿主
-internal/pluginapi      Lua ↔ 宿主 API 网关
+internal/plugin         清单、发现、注册表、贡献点、权限、生命周期、Lua 宿主与 API 网关
 internal/builtin        go:embed 的一方插件集合
 internal/services/...   workspace、task、lsp、search、scm、pty、net、storage
 plugins/                一方插件源码目录（编译时 embed；含 plugin.json / main.lua / 资源）
@@ -307,6 +306,8 @@ plugins/                一方插件源码目录（编译时 embed；含 plugin.
 | 生命周期 | `activationEvents` | 懒激活触发条件 | 插件宿主 |
 
 贡献点分级：`v1 稳定`（上表除标注预留外）与 `预留`（P5 启用，先冻结字段含义）。
+
+P1 已实现并校验的贡献点：`commands`、`views`、`statusBarItems`、`themes`、`locales`、`configuration`（激活事件支持 `onStartup`、`onCommand:*`、`onView:*` 及隐式命令/视图激活）。其余贡献点随 P2/P3 的工作台与语言/主题服务逐步启用；当前清单中出现未实现的贡献点会记录 warning 并忽略。
 
 ### 4.4 运行时与 API
 
@@ -603,18 +604,29 @@ plugins/                一方插件源码目录（编译时 embed；含 plugin.
 
 旧计划中未完成的能力（查找条 UI、问题面板、终端、软换行、多光标、会话恢复、主题选择器等）不再按旧 M 编号推进，统一并入下方 P2/P3。
 
-### P1 插件内核 MVP
+### P1 插件内核 MVP（已完成，2026-12-19）
+
+状态：已完成。提交：`4736427`（清单/校验/权限模型）、`8d935e9`（注册表/状态存储）、`c0d594f`（发现）、`4c4cb62`（Lua 运行时）、`8797208`（管理器/输出/夹具）、`48b7f7b`（App 接线与安全模式）及本次文档提交。
 
 目标：先立"插件优先"的地基，用最小代价走通完整插件闭环。
 
-- 命令/贡献点注册表与 `plugin.json` schema v1 + 校验器；`apiVersion`/`engines` 判定。
-- Lua 运行时与权限网关（`oen.commands`/`oen.ui`/`oen.workspace` 最小集）；沙箱初始化、调用预算、错误捕获。
-- 插件发现（用户/工作区/内置 embed）、`plugins.json` 状态与授权、权限确认对话框、禁用/重载、`--safe-mode`。
-- 命令面板/快速输入统一原语（至少支撑插件命令与权限确认）；插件输出通道。
-- 测试夹具插件：纯声明式主题/语言包插件、Lua 命令插件、越权插件、崩溃插件、懒激活插件。
+已落地：
+
+- `internal/plugin`：`plugin.json` 清单解析/校验（未知字段与未支持贡献点告警；`apiVersion`/`engines.oen` 判定）；权限模型（`true`/`false`/作用域列表，子集授权、路径作用域）；贡献点注册表（原子注册、按插件整体撤销）；`plugins.json` 状态与授权持久化（损坏自动备份恢复）；四级发现（用户 > 工作区 > 系统；工作区默认未信任不加载；内置 `fs.FS`）；内置插件首次发现自动预授权。
+- Lua 运行时（`gopher-lua`，纯 Go）：仅开放 base/table/string/math，移除 `dofile/loadfile/load/loadstring`，无 io/os/package/debug；`require("oen")` 提供 `commands.register/execute`、`ui.notify`、`workspace.root/readFile/writeFile/list`、`storage.get/set`、`log`/`print`；每次回调 2s 执行预算（超时中断死循环并停用插件）；权限网关拒绝并记录输出；工作区路径防穿越与符号链接逃逸；每插件私有文件存储；嵌套命令调用共享外层预算。
+- 管理器：审批队列（同意/拒绝/权限扩大重新确认）、启动插件与懒激活（隐式 `onCommand`/`onView` 与 `Trigger`）、`Enable/Disable/Refresh`、连续 3 次失败或超预算自动停用、`--safe-mode`、输出通道（按插件 ID 归档、环形缓冲）。
+- App 接线：启动加载插件；模态权限确认框（Enter/y 允许，Esc/n 拒绝，期间屏蔽其他按键与鼠标）；命令面板（`Ctrl+K c` 与 `F1`）列出插件命令及 `Plugins: Reload Plugins` / `Plugins: Show Output`；`--safe-mode` / `--disable-plugins` 启动参数；`NewWithOptions` 暴露 Builtin/SystemDir/TrustWorkspace 装配口。
+- 夹具插件（`internal/plugin/testdata/plugins`）：声明式主题、声明式语言包、视图/状态栏贡献、启动型 Lua 命令（存储计数 + 通知）、懒激活、越权读取、作用域读写、激活崩溃；死循环插件在测试内动态生成。
 
 验收：安装并启用夹具插件后命令出现在命令面板并可执行；越权调用被拒绝并提示；禁用后命令与视图立即消失；
 报错插件不影响编辑器；安全模式零插件加载；全部自动化测试通过。
+
+交接给 P2/P3（P1 明确未包含）：
+
+- 插件视图/状态栏项在界面中的渲染（当前在注册表与管理器中生效，尚无视图宿主）；插件管理侧栏视图；Output 面板。
+- `internal/quickinput` 独立包抽取（当前复用既有 palette 浮层 + App 级审批框）。
+- `plugins/` 一方插件源码目录与 `go:embed` 内置插件（管理器已支持 `Builtin fs.FS`，App 装配口已留）。
+- 其余贡献点（语言、LSP、AI、键位、菜单等）的清单结构与消费。
 
 ### P2 VS Code 化工作台与基础编辑完善
 
