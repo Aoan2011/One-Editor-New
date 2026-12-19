@@ -283,6 +283,7 @@ func (b *Buffer) apply(sl, sc, el, ec int, text string) {
 	end := core.Pos{Line: endLine, Col: endCol}
 	b.Hist.Record(core.Edit{Start: start, End: end, Old: removed, New: text}, b.now())
 	b.folds = nil
+	b.Sel.Active = false
 	b.Cursor = end
 	b.goalCol = -1
 }

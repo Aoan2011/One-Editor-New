@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
+
+	"github.com/one-editor-new/one-editor-new/internal/core"
 )
 
 func (a *App) handleMouse(mev *tcell.EventMouse) {
@@ -16,8 +18,18 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 		a.mousePalette(mx, my, btn)
 		return
 	}
-	if a.input != nil || a.whichKey != nil {
+	if a.input != nil {
 		return
+	}
+	if btn&tcell.Button1 != 0 && len(a.pendingKeys) > 0 {
+		a.clearPending()
+	}
+	if a.findBar != nil {
+		if btn&tcell.Button1 != 0 && !a.geom.findRect.Contains(mx, my) {
+			a.closeFindBar()
+		} else {
+			return
+		}
 	}
 	if len(a.tabs) == 0 {
 		a.mouseDashboard(mx, my, btn)
@@ -27,6 +39,7 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 
 	// Editor drag selection continues while button 1 is held.
 	if btn&tcell.Button1 != 0 && a.dragging && t != nil {
+		a.focus = focusEditor
 		a.setCursorFromMouse(t, mx, my, true)
 		return
 	}
@@ -71,7 +84,7 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 	}
 
 	// Bufferline.
-	if my == 0 {
+	if my == a.geom.tabY {
 		for i, r := range a.geom.tabRects {
 			if !r.Contains(mx, my) {
 				continue
@@ -120,12 +133,43 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 	body := Rect{X: a.geom.editorX, Y: a.geom.bodyY, W: a.geom.editorW, H: a.geom.bodyH}
 	if t != nil && body.Contains(mx, my) && mx >= a.geom.editorX+a.geom.gutterW {
 		a.focus = focusEditor
-		extend := mev.Modifiers()&tcell.ModShift != 0
+		mods := mev.Modifiers()
+		extend := mods&tcell.ModShift != 0
+		if mods&tcell.ModAlt != 0 {
+			// Alt+Click adds a cursor at the clicked position.
+			line := a.editorLineAt(t, my-a.geom.editorY)
+			col := t.Left + (mx - a.geom.editorX - a.geom.gutterW)
+			line, col = t.Buf.Doc.ClampPos(line, col)
+			t.Buf.AddCursorAt(core.Pos{Line: line, Col: col})
+			return
+		}
 		if !extend {
 			a.dragging = true
 		}
 		a.setCursorFromMouse(t, mx, my, extend)
 	}
+}
+
+// editorLineAt maps a screen row offset inside the editor to the logical
+// buffer line, skipping lines hidden by folds.
+func (a *App) editorLineAt(t *Tab, rowOff int) int {
+	if t == nil {
+		return 0
+	}
+	if rowOff < 0 {
+		rowOff = 0
+	}
+	vis := 0
+	for li := t.Top; li < t.Buf.LineCount(); li++ {
+		if t.Buf.IsHidden(li) {
+			continue
+		}
+		if vis == rowOff {
+			return li
+		}
+		vis++
+	}
+	return max(0, t.Buf.LineCount()-1)
 }
 
 func (a *App) scrollTab(t *Tab, delta int) {

@@ -933,3 +933,33 @@ func (b *Buffer) SplitSelectionToLines() bool {
 	b.setViews(out)
 	return true
 }
+
+// SelectionSpan is one cursor's normalized selection range.
+type SelectionSpan struct {
+	Start, End core.Pos
+	Primary    bool
+}
+
+// Selections returns the normalized selection ranges of every cursor.
+func (b *Buffer) Selections() []SelectionSpan {
+	views := b.views()
+	out := make([]SelectionSpan, 0, len(views))
+	for i, v := range views {
+		s, e, ok := viewRange(v)
+		if !ok {
+			continue
+		}
+		out = append(out, SelectionSpan{Start: s, End: e, Primary: i == 0})
+	}
+	return out
+}
+
+// Carets returns every cursor position with the primary caret first.
+func (b *Buffer) Carets() []core.Pos {
+	views := b.views()
+	out := make([]core.Pos, len(views))
+	for i, v := range views {
+		out[i] = v.Pos
+	}
+	return out
+}

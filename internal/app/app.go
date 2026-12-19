@@ -16,6 +16,7 @@ import (
 	"github.com/one-editor-new/one-editor-new/internal/editor"
 	"github.com/one-editor-new/one-editor-new/internal/fileicons"
 	"github.com/one-editor-new/one-editor-new/internal/git"
+	"github.com/one-editor-new/one-editor-new/internal/keymap"
 	"github.com/one-editor-new/one-editor-new/internal/plugin"
 	"github.com/one-editor-new/one-editor-new/internal/search"
 	"github.com/one-editor-new/one-editor-new/internal/syntax"
@@ -65,6 +66,17 @@ type Tab struct {
 	Diags   []Diagnostic
 	GitDiff git.LineDiff
 	HasGit  bool
+	// Pinned tabs stay open in Close Others.
+	Pinned bool
+	// ReadOnly marks files above the large-file read-only threshold.
+	ReadOnly bool
+	// freeScroll lets scroll-only commands move the viewport while the caret
+	// stays put; normal navigation clears it.
+	freeScroll bool
+	// mtime is the last observed modification time of the file on disk;
+	// diskChanged marks a file that changed but was not auto-reloaded.
+	mtime       time.Time
+	diskChanged bool
 
 	lspVersion   int
 	editSeq      int
@@ -136,6 +148,29 @@ type App struct {
 	// Plugin host (P1 plugin kernel).
 	plugins *plugin.Manager
 
+	// Keymap and pending chord state.
+	keyres      *keymap.Resolver
+	pendingKeys []keymap.Chord
+
+	// Find/replace bar overlay and last-search state for F3.
+	findBar             *FindBar
+	lastFind            findState
+	lastFindReplacement []rune
+	lastSelEnd          *core.Pos
+
+	// External file watching.
+	lastWatch time.Time
+
+	// Bottom panel and menu bar visibility.
+	panelVisible bool
+	panelTab     int
+	menuVisible  bool
+
+	// Recently closed file tabs (for Reopen Closed Tab).
+	closedStack []closedTab
+	// untitledSeq numbers placeholder untitled documents across splits.
+	untitledSeq int
+
 	clipboard string
 
 	// Confirmation windows.
@@ -161,6 +196,7 @@ type App struct {
 }
 
 type geometry struct {
+	tabY               int
 	bodyY, bodyH       int
 	sidebar            Rect
 	editorX, editorY   int
@@ -173,6 +209,8 @@ type geometry struct {
 	whichRect          Rect
 	compRect           Rect
 	hoverRect          Rect
+	findRect           Rect
+	panelRect          Rect
 	completionRowRects []Rect
 }
 
@@ -212,7 +250,9 @@ func NewWithOptions(scr *term.Screen, cfg config.Settings, root string, opts Opt
 		searchFn:       search.Find,
 		updates:        make(chan func(), 64),
 		now:            time.Now,
+		menuVisible:    cfg.MenuBarVisible(),
 	}
+	a.keyres = a.loadKeymap()
 	a.initPlugins(opts)
 	a.reloadTree()
 	a.refreshGit()
@@ -252,18 +292,22 @@ func (a *App) Run() error {
 			a.tick()
 		case <-tick:
 			a.refreshGitAsync()
+			a.watchFiles()
 		}
 	}
 	return nil
 }
 
 func (a *App) needsTimer() bool {
-	return a.toastText != "" || a.comp != nil || a.hover != nil || a.palette != nil
+	return a.toastText != "" || a.comp != nil || a.hover != nil || a.palette != nil || a.findBar != nil
 }
 
 // tick expires transient state and asks the LSP layer for pending work.
 func (a *App) tick() {
 	now := a.now()
+	if now.Sub(a.lastWatch) > 500*time.Millisecond {
+		a.watchFiles()
+	}
 	if a.toastText != "" && now.After(a.toastTill) {
 		a.toastText = ""
 	}
@@ -290,7 +334,7 @@ func (a *App) draw() {
 // positionCursor shows the terminal cursor on the editor caret, or hides it
 // while an overlay owns the keyboard.
 func (a *App) positionCursor() {
-	if a.palette != nil || a.input != nil || a.pendingApproval() != nil || len(a.tabs) == 0 || a.active >= len(a.tabs) || a.focus != focusEditor {
+	if a.palette != nil || a.input != nil || a.findBar != nil || a.pendingApproval() != nil || len(a.tabs) == 0 || a.active >= len(a.tabs) || a.focus != focusEditor {
 		a.scr.ShowCursor(-1, -1)
 		return
 	}
@@ -328,8 +372,12 @@ func (a *App) ActiveTab() *Tab {
 func (a *App) newTab(buf *editor.Buffer) *Tab {
 	buf.TabSize = a.cfg.TabSize
 	buf.UseTabs = a.cfg.UseTabs
+	buf.AutoIndent = a.cfg.AutoIndentOn()
+	buf.AutoDedent = a.cfg.AutoDedentOn()
+	buf.AutoClose = a.cfg.AutoCloseOn()
 	path := buf.Doc.Path
 	t := &Tab{Buf: buf, Syn: syntax.ForPath(path), Lang: syntax.LanguageForPath(path), lspVersion: -1}
+	a.configureTab(t)
 	a.updateGitDiff(t)
 	return t
 }
@@ -339,9 +387,12 @@ func (a *App) addTab(t *Tab) {
 	a.active = len(a.tabs) - 1
 	a.focus = focusEditor
 	a.closePalette()
-	a.whichKey = nil
+	a.clearPending()
 	a.hover = nil
 	a.comp = nil
+	if a.findBar != nil {
+		a.closeFindBar()
+	}
 	a.lspOpen(t)
 }
 
@@ -362,7 +413,22 @@ func (a *App) OpenPath(path string) error {
 	if err != nil {
 		return err
 	}
-	a.addTab(a.newTab(buf))
+	t := a.newTab(buf)
+	// Large-file safeguards (T1-20): highlighting is disabled above the
+	// highlight threshold and editing above the read-only threshold.
+	if fi, statErr := os.Stat(abs); statErr == nil {
+		mb := fi.Size() / (1024 * 1024)
+		if a.cfg.LargeFileHighlightMB > 0 && mb >= int64(a.cfg.LargeFileHighlightMB) {
+			t.Syn = nil
+		}
+		if a.cfg.LargeFileReadOnlyMB > 0 && mb >= int64(a.cfg.LargeFileReadOnlyMB) {
+			t.ReadOnly = true
+		}
+	}
+	if fi, statErr := os.Stat(abs); statErr == nil {
+		t.mtime = fi.ModTime()
+	}
+	a.addTab(t)
 	a.revealInTree(abs)
 	return nil
 }
@@ -400,6 +466,7 @@ func (a *App) closeActiveTab() {
 	}
 	a.pendingClose = nil
 	a.lspClose(t)
+	a.rememberClosed(t)
 	idx := a.active
 	a.tabs = append(a.tabs[:idx], a.tabs[idx+1:]...)
 	if a.active >= len(a.tabs) {
@@ -410,6 +477,9 @@ func (a *App) closeActiveTab() {
 	}
 	a.comp = nil
 	a.hover = nil
+	if a.findBar != nil {
+		a.closeFindBar()
+	}
 }
 
 // SaveActive writes the active tab, opening a path prompt for untitled ones.
@@ -445,6 +515,12 @@ func (a *App) SaveActive() {
 }
 
 func (a *App) afterSave(t *Tab) {
+	if t.Buf.Doc.Path != "" {
+		if fi, err := os.Stat(t.Buf.Doc.Path); err == nil {
+			t.mtime = fi.ModTime()
+		}
+	}
+	t.diskChanged = false
 	t.Syn = syntax.ForPath(t.Buf.Doc.Path)
 	t.Lang = syntax.LanguageForPath(t.Buf.Doc.Path)
 	a.toast("Saved "+filepath.Base(t.Buf.Doc.Path), toastInfo)
@@ -654,6 +730,15 @@ func (a *App) ensureVisible(t *Tab, h int) {
 	if h < 1 {
 		return
 	}
+	if t.freeScroll {
+		if t.Top > max(0, t.Buf.LineCount()-1) {
+			t.Top = max(0, t.Buf.LineCount()-1)
+		}
+		if t.Top < 0 {
+			t.Top = 0
+		}
+		return
+	}
 	cur := t.Buf.Cursor
 	if cur.Line < t.Top {
 		t.Top = cur.Line
@@ -672,13 +757,7 @@ func (a *App) ensureVisible(t *Tab, h int) {
 
 // setCursorFromMouse maps a text-area cell to a buffer position.
 func (a *App) setCursorFromMouse(t *Tab, mx, my int, extend bool) {
-	line := t.Top + (my - a.geom.editorY)
-	if line < 0 {
-		line = 0
-	}
-	if line >= t.Buf.LineCount() {
-		line = t.Buf.LineCount() - 1
-	}
+	line := a.editorLineAt(t, my-a.geom.editorY)
 	col := t.Left + (mx - a.geom.editorX - a.geom.gutterW)
 	if col < 0 {
 		col = 0

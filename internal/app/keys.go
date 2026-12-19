@@ -1,9 +1,12 @@
 package app
 
 import (
+	"sort"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
+
+	"github.com/one-editor-new/one-editor-new/internal/keymap"
 )
 
 // HandleEvent routes one terminal event.
@@ -17,6 +20,76 @@ func (a *App) HandleEvent(ev tcell.Event) {
 		if a.scr != nil {
 			a.scr.Sync()
 		}
+	}
+}
+
+// keyContext builds the when-clause context for the current UI state.
+func (a *App) keyContext() keymap.Context {
+	t := a.ActiveTab()
+	modal := a.palette != nil || a.input != nil || a.findBar != nil
+	ctx := keymap.Context{
+		keymap.WhenInQuickInput:    modal,
+		keymap.WhenEditorTextFocus: a.focus == focusEditor && t != nil && !modal && a.pendingApproval() == nil,
+		keymap.WhenSidebarFocus:    a.focus == focusExplorer && !modal,
+		"hasSelection":             t != nil && t.Buf.HasSelection(),
+	}
+	if t != nil {
+		ctx[keymap.WhenMultipleCursors] = t.Buf.CursorCount() > 1
+	}
+	return ctx
+}
+
+// clearPending drops any half-entered chord and its hint overlay.
+func (a *App) clearPending() {
+	a.pendingKeys = nil
+	a.whichKey = nil
+}
+
+// hintEntries converts resolver hints into which-key entries.
+func (a *App) hintEntries(hints []keymap.Hint) []LeaderEntry {
+	entries := make([]LeaderEntry, 0, len(hints))
+	for _, h := range hints {
+		label := h.Binding.Command
+		if c, ok := a.findCommand(h.Binding.Command); ok {
+			label = c.hint()
+		}
+		keyLabel := h.Next
+		if h.Chord.IsRune() && h.Chord.Mods == 0 {
+			keyLabel = h.Chord.Key
+		}
+		entries = append(entries, LeaderEntry{KeyLabel: keyLabel, Label: label})
+	}
+	sort.SliceStable(entries, func(i, j int) bool {
+		return entries[i].KeyLabel < entries[j].KeyLabel
+	})
+	return entries
+}
+
+// handleChord resolves one chord, possibly completing a multi-chord sequence.
+// It returns true when the key was consumed by the keymap (matched a command,
+// extended a pending prefix, or cancelled an unknown pending continuation).
+func (a *App) handleChord(ch keymap.Chord) bool {
+	seq := make([]keymap.Chord, 0, len(a.pendingKeys)+1)
+	seq = append(seq, a.pendingKeys...)
+	seq = append(seq, ch)
+	m := a.keyres.Resolve(seq, a.keyContext())
+	switch {
+	case m.Found:
+		a.clearPending()
+		a.runCommand(m.Command)
+		return true
+	case m.Prefix:
+		a.pendingKeys = seq
+		a.whichKey = &WhichKey{Title: keymap.Label(seq) + " leader", Entries: a.hintEntries(m.Hints)}
+		a.comp = nil
+		a.hover = nil
+		return true
+	default:
+		if len(a.pendingKeys) > 0 {
+			a.clearPending()
+			return true
+		}
+		return false
 	}
 }
 
@@ -34,61 +107,24 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 		a.handlePaletteKey(ev)
 		return
 	}
-	if a.whichKey != nil {
-		a.handleWhichKey(ev)
+	if a.findBar != nil {
+		a.handleFindKey(ev)
 		return
 	}
 	if a.comp != nil && a.handleCompletionKey(ev) {
 		return
 	}
-	// Global shortcuts.
+	if chord, ok := chordFromEvent(ev); ok && a.handleChord(chord) {
+		return
+	}
+	if len(a.pendingKeys) > 0 {
+		a.clearPending()
+		return
+	}
+	// Raw fallbacks for keys that are not in the binding table.
 	switch ev.Key() {
 	case tcell.KeyF1:
 		a.openCommandPalette()
-		return
-	case tcell.KeyCtrlC:
-		a.copySelection()
-		return
-	case tcell.KeyCtrlQ:
-		a.requestQuit()
-		return
-	case tcell.KeyCtrlS:
-		a.SaveActive()
-		return
-	case tcell.KeyCtrlP:
-		a.openFilePalette()
-		return
-	case tcell.KeyCtrlN:
-		a.NewScratch()
-		return
-	case tcell.KeyCtrlW:
-		a.closeActiveTab()
-		return
-	case tcell.KeyCtrlB:
-		a.toggleSidebar()
-		return
-	case tcell.KeyCtrlK:
-		a.startLeader()
-		return
-	case tcell.KeyCtrlZ:
-		if t := a.ActiveTab(); t != nil && a.focus == focusEditor {
-			t.Buf.Undo()
-			a.afterEdit(t)
-		}
-		return
-	case tcell.KeyCtrlY:
-		if t := a.ActiveTab(); t != nil && a.focus == focusEditor {
-			t.Buf.Redo()
-			a.afterEdit(t)
-		}
-		return
-	case tcell.KeyCtrlV:
-		a.pasteClipboard()
-		return
-	case tcell.KeyCtrlA:
-		if t := a.ActiveTab(); t != nil && a.focus == focusEditor {
-			t.Buf.SelectAll()
-		}
 		return
 	}
 	if isCtrlSpace(ev) {
@@ -145,15 +181,43 @@ func (a *App) toggleSidebar() {
 	a.hover = nil
 }
 
+// showExplorer makes the explorer visible and focuses it.
+func (a *App) showExplorer() {
+	a.sidebarVisible = true
+	a.focus = focusExplorer
+	a.comp = nil
+	a.hover = nil
+}
+
+// focusSidebar focuses the sidebar, showing it first when hidden.
+func (a *App) focusSidebar() {
+	a.showExplorer()
+}
+
+// showChangesPlaceholder reports that the Git view lands with the SCM phase.
+func (a *App) showChangesPlaceholder() {
+	a.toast("Source Control view arrives with the Git milestone (P5)", toastInfo)
+}
+
 func (a *App) copySelection() {
 	t := a.ActiveTab()
-	if t == nil || !t.Buf.HasSelection() {
+	if t == nil || a.focus != focusEditor || !t.Buf.HasSelection() {
 		a.toast("Nothing selected — drag or Shift+arrows to select", toastInfo)
 		return
 	}
 	a.clipboard = t.Buf.SelectedText()
-	t.Buf.ClearSelection()
 	a.toast("Copied "+itoa(len([]rune(a.clipboard)))+" chars", toastInfo)
+}
+
+func (a *App) cutSelection() {
+	t := a.ActiveTab()
+	if t == nil || a.focus != focusEditor || !t.Buf.HasSelection() {
+		a.toast("Nothing selected — drag or Shift+arrows to select", toastInfo)
+		return
+	}
+	a.clipboard = t.Buf.CutSelection()
+	a.afterEdit(t)
+	a.toast("Cut "+itoa(len([]rune(a.clipboard)))+" chars", toastInfo)
 }
 
 func (a *App) pasteClipboard() {
@@ -168,6 +232,7 @@ func (a *App) pasteClipboard() {
 // afterEdit updates derived state after the buffer changed.
 func (a *App) afterEdit(t *Tab) {
 	a.hover = nil
+	t.freeScroll = false
 	a.lspDidChange(t)
 }
 
@@ -178,6 +243,16 @@ func (a *App) handleEditorKey(ev *tcell.EventKey) {
 	}
 	b := t.Buf
 	extend := ev.Modifiers()&tcell.ModShift != 0
+	if ev.Key() != tcell.KeyEscape {
+		t.freeScroll = false
+	}
+	if t.ReadOnly {
+		switch ev.Key() {
+		case tcell.KeyRune, tcell.KeyEnter, tcell.KeyTab, tcell.KeyBackspace, tcell.KeyBackspace2, tcell.KeyDelete:
+			a.toast("File is read-only (large-file protection)", toastWarn)
+			return
+		}
+	}
 	switch ev.Key() {
 	case tcell.KeyRune, tcell.KeyEnter, tcell.KeyTab, tcell.KeyBackspace, tcell.KeyBackspace2, tcell.KeyDelete:
 		t.suppressAuto = false
@@ -227,7 +302,13 @@ func (a *App) handleEditorKey(ev *tcell.EventKey) {
 	case tcell.KeyPgDn:
 		b.MoveVertical(max(1, a.geom.editorH-1), extend)
 	case tcell.KeyEscape:
-		b.ClearSelection()
+		// Escape collapses multiple cursors back to the primary one; with a
+		// single cursor it clears the selection and dismisses popups.
+		if b.CursorCount() > 1 {
+			b.CollapseCursors()
+		} else {
+			b.ClearSelection()
+		}
 		a.hover = nil
 		a.comp = nil
 	}
@@ -312,22 +393,5 @@ func (a *App) handleDashboardKey(ev *tcell.EventKey) {
 		case "j":
 			a.handleDashboardKey(tcell.NewEventKey(tcell.KeyDown, "", 0))
 		}
-	}
-}
-
-// leaderEntries is the flat leader tree shown by which-key after Ctrl+K.
-func (a *App) leaderEntries() []LeaderEntry {
-	return []LeaderEntry{
-		{Key: 'f', Label: "Find File", Run: a.openFilePalette},
-		{Key: '/', Label: "Grep Workspace", Run: a.openGrepPalette},
-		{Key: 'e', Label: "Explorer", Run: a.toggleSidebar},
-		{Key: 'k', Label: "Hover Docs", Run: a.requestHover},
-		{Key: 'd', Label: "Definition", Run: a.gotoDefinition},
-		{Key: 'b', Label: "Buffers", Run: a.openBufferPalette},
-		{Key: 'c', Label: "Commands", Run: a.openCommandPalette},
-		{Key: 'w', Label: "Save", Run: a.SaveActive},
-		{Key: 'x', Label: "Close Buffer", Run: a.closeActiveTab},
-		{Key: '?', Label: "Keymaps", Run: a.openKeymapPalette},
-		{Key: 'q', Label: "Quit", Run: a.requestQuit},
 	}
 }

@@ -6,6 +6,8 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 
+	"github.com/one-editor-new/one-editor-new/internal/core"
+	"github.com/one-editor-new/one-editor-new/internal/editor"
 	"github.com/one-editor-new/one-editor-new/internal/fileicons"
 	"github.com/one-editor-new/one-editor-new/internal/git"
 	"github.com/one-editor-new/one-editor-new/internal/syntax"
@@ -18,6 +20,7 @@ func (a *App) Render(c *ui.Canvas) {
 	th := a.th
 	c.Fill(0, 0, c.W, c.H, th.Default)
 	if len(a.tabs) == 0 {
+		a.geom.tabY = 0
 		a.geom.bodyY, a.geom.bodyH = 0, c.H
 		a.drawDashboard(c)
 		a.drawPalette(c)
@@ -27,10 +30,15 @@ func (a *App) Render(c *ui.Canvas) {
 		a.drawToast(c)
 		return
 	}
+	y := 0
+	if a.menuVisible {
+		a.drawMenuBar(c, 0)
+		y = 1
+	}
+	a.geom.tabY = y
 	a.drawBufferline(c)
-	bodyY := 1
-	bodyH := max(0, c.H-2)
-	a.geom.bodyY, a.geom.bodyH = bodyY, bodyH
+	bodyY := y + 1
+	bodyH := max(0, c.H-bodyY-1)
 	editorX, editorW := 0, c.W
 	if a.sidebarVisible && c.W >= 50 && bodyH >= 3 {
 		sw := min(a.sidebarWidth, c.W/2)
@@ -41,35 +49,72 @@ func (a *App) Render(c *ui.Canvas) {
 		a.geom.sidebar = Rect{}
 		a.geom.treeRowRects = a.geom.treeRowRects[:0]
 	}
-	a.drawEditor(c, a.ActiveTab(), Rect{X: editorX, Y: bodyY, W: editorW, H: bodyH})
+	editorH := bodyH
+	if a.panelVisible && bodyH >= 8 {
+		ph := min(8, max(4, bodyH/3))
+		editorH = bodyH - ph
+		a.drawBottomPanel(c, Rect{X: editorX, Y: bodyY + editorH, W: editorW, H: ph})
+	} else {
+		a.geom.panelRect = Rect{}
+	}
+	a.geom.bodyY, a.geom.bodyH = bodyY, editorH
+	a.drawEditor(c, a.ActiveTab(), Rect{X: editorX, Y: bodyY, W: editorW, H: editorH})
 	a.drawStatusline(c)
 	a.drawCompletion(c)
 	a.drawHover(c)
 	a.drawWhichKey(c)
 	a.drawPalette(c)
+	a.drawFindBar(c)
 	a.drawInput(c)
 	a.drawApproval(c)
 	a.drawToast(c)
 }
 
-// drawEditor paints the gutter and text of the active tab.
+// lineMatchesFor returns the find-bar matches on lineIdx and the current
+// match range, when the find bar is open with results.
+func (a *App) lineMatchesFor(lineIdx int) (all []editor.Match, cur editor.Match, hasCur bool) {
+	bar := a.findBar
+	if bar == nil || len(bar.Matches) == 0 {
+		return nil, editor.Match{}, false
+	}
+	for i, m := range bar.Matches {
+		if m.Line != lineIdx {
+			continue
+		}
+		all = append(all, m)
+		if i == bar.Index {
+			cur, hasCur = m, true
+		}
+	}
+	return all, cur, hasCur
+}
+
+// drawEditor paints the active tab: gutter, folded/wrapped lines, selections of
+// every cursor, search and bracket highlights and secondary carets.
 func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect) {
 	th := a.th
 	a.geom.editorX, a.geom.editorY, a.geom.editorW, a.geom.editorH = r.X, r.Y, r.W, r.H
 	if t == nil || r.W <= 0 || r.H <= 0 {
 		return
 	}
+	b := t.Buf
 	a.ensureVisible(t, r.H)
-	total := t.Buf.LineCount()
-	numW := max(2, len(itoa(total)))
-	gutterW := 4 + numW // git bar, sign, pad, number, gap
+	total := b.LineCount()
+	numW := 0
+	if a.cfg.ShowLineNumbers {
+		numW = max(2, len(itoa(total)))
+	}
+	gutterW := 3 + numW + 1 // git bar, sign, pad, number, gap
+	if !a.cfg.ShowLineNumbers {
+		gutterW = 3
+	}
 	a.geom.gutterW = gutterW
 	textX := r.X + gutterW
 	textW := r.W - gutterW
 	if textW < 1 {
 		textW = 1
 	}
-	cur := t.Buf.Cursor
+	cur := b.Cursor
 	if cur.Col < t.Left {
 		t.Left = cur.Col
 	}
@@ -80,13 +125,13 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect) {
 		t.Left = 0
 	}
 	if t.Syn != nil {
-		t.Syn.Sync(t.Buf.Doc.Lines, t.Buf.Doc.Version)
+		t.Syn.Sync(b.Doc.Lines, b.Doc.Version)
 	}
-	tabW := a.cfg.TabSize
+	tabW := t.Buf.TabSize
 	if tabW <= 0 {
 		tabW = 4
 	}
-	selStart, selEnd, hasSel := t.Buf.SelectionRange()
+	spans := b.Selections()
 	selBg := th.Selection.GetBackground()
 	diagSev := map[int]int{}
 	for _, d := range t.Diags {
@@ -97,17 +142,39 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect) {
 			diagSev[d.Line] = d.Severity
 		}
 	}
+	// Secondary carets (primary carets use the terminal cursor).
+	caretCols := map[int]map[int]bool{}
+	carets := b.Carets()
+	if len(carets) > 1 {
+		for _, p := range carets[1:] {
+			if caretCols[p.Line] == nil {
+				caretCols[p.Line] = map[int]bool{}
+			}
+			caretCols[p.Line][p.Col] = true
+		}
+	}
+	// Bracket matching highlight when the editor is focused and no search bar
+	// covers the buffer.
+	var bracketPos [2]core.Pos
+	hasBracket := false
+	if a.focus == focusEditor && a.findBar == nil && a.comp == nil {
+		if m := b.MatchBracketAt(cur); m.OK {
+			bracketPos = [2]core.Pos{m.Open, m.Close}
+			hasBracket = true
+		}
+	}
 
-	for row := 0; row < r.H; row++ {
-		lineIdx := t.Top + row
-		y := r.Y + row
-		if lineIdx >= total {
+	visRow := 0
+	for lineIdx := t.Top; lineIdx < total && visRow < r.H; lineIdx++ {
+		if b.IsHidden(lineIdx) {
 			continue
 		}
+		y := r.Y + visRow
+		visRow++
 		isCur := lineIdx == cur.Line && a.focus == focusEditor
 		rowBg := th.BaseBg
 		rowStyle := th.EditorBg
-		if isCur {
+		if isCur && a.focus == focusEditor {
 			rowBg = th.ActiveLineBg
 			rowStyle = th.ActiveLineStyle
 		}
@@ -139,43 +206,67 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect) {
 		}
 
 		// Hybrid line numbers: absolute on the cursor line, distance elsewhere.
-		num := lineIdx - cur.Line
-		if num < 0 {
-			num = -num
+		if a.cfg.ShowLineNumbers {
+			num := lineIdx - cur.Line
+			if num < 0 {
+				num = -num
+			}
+			numStyle := th.LineNumber.Background(rowBg)
+			if lineIdx == cur.Line {
+				num = lineIdx + 1
+				numStyle = th.LineNumberActive
+			}
+			digits := itoa(num)
+			c.Put(r.X+3+numW-ui.Width(digits), y, numW, digits, numStyle)
 		}
-		numStyle := th.LineNumber.Background(rowBg)
-		if lineIdx == cur.Line {
-			num = lineIdx + 1
-			numStyle = th.LineNumberActive
-		}
-		digits := itoa(num)
-		c.Put(r.X+3+numW-ui.Width(digits), y, numW, digits, numStyle)
 
-		// Text with syntax, indent guides, selection and horizontal scroll.
-		line := t.Buf.Doc.Lines[lineIdx]
+		// Text with syntax, indent guides, selections and scroll.
+		line := b.Doc.Lines[lineIdx]
 		runes := []rune(line)
-		var spans []syntax.Span
+		var synSpans []syntax.Span
 		if t.Syn != nil {
-			spans = t.Syn.Spans(lineIdx, line)
+			synSpans = t.Syn.Spans(lineIdx, line)
 		}
 		leadW := indentWidth(line, tabW)
 		guideStyle := th.IndentGuide.Background(rowBg)
 		if isCur {
 			guideStyle = th.IndentGuideActive.Background(rowBg)
 		}
-		lineSelStart, lineSelEnd := -1, -1
-		if hasSel && lineIdx >= selStart.Line && lineIdx <= selEnd.Line {
-			if lineIdx == selStart.Line {
-				lineSelStart = selStart.Col
-			} else {
-				lineSelStart = 0
+		// Selection flags per rune for every cursor's selection.
+		lineLen := len(runes)
+		var selRune []bool
+		contSel := false
+		for _, sp := range spans {
+			start, end := sp.Start, sp.End
+			if lineIdx < start.Line || lineIdx > end.Line {
+				continue
 			}
-			if lineIdx == selEnd.Line {
-				lineSelEnd = selEnd.Col
-			} else {
-				lineSelEnd = len(runes) + 1
+			if lineIdx < end.Line {
+				// Selection continues on the next line: the newline is selected.
+				if lineIdx > start.Line || start.Col <= lineLen {
+					contSel = true
+				}
+			}
+			lo := 0
+			if lineIdx == start.Line {
+				lo = start.Col
+			}
+			hi := lineLen + 1
+			if lineIdx == end.Line {
+				hi = end.Col
+			}
+			if hi <= lo {
+				continue
+			}
+			if selRune == nil {
+				selRune = make([]bool, lineLen+1)
+			}
+			for i := lo; i < hi && i <= lineLen; i++ {
+				selRune[i] = true
 			}
 		}
+		// Search matches for this line.
+		lineMatches, curMatch, hasCurMatch := a.lineMatchesFor(lineIdx)
 		spanIdx := 0
 		vcol := 0
 		for ri, rr := range runes {
@@ -198,23 +289,38 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect) {
 				vcol += w
 				continue
 			}
-			for spanIdx < len(spans) && spans[spanIdx].End <= ri {
+			for spanIdx < len(synSpans) && synSpans[spanIdx].End <= ri {
 				spanIdx++
 			}
 			st := th.EditorBg
-			if spanIdx < len(spans) && spans[spanIdx].Start <= ri && ri < spans[spanIdx].End {
-				if s, ok := th.Syntax[spans[spanIdx].Cat]; ok {
+			if spanIdx < len(synSpans) && synSpans[spanIdx].Start <= ri && ri < synSpans[spanIdx].End {
+				if s, ok := th.Syntax[synSpans[spanIdx].Cat]; ok {
 					st = s
 				}
 			}
 			st = st.Background(rowBg)
-			if lineSelStart >= 0 && ri >= lineSelStart && ri < lineSelEnd {
+			if selRune != nil && ri < len(selRune) && selRune[ri] {
 				st = st.Background(selBg)
+			}
+			// Search match highlights override the background.
+			for _, m := range lineMatches {
+				if ri >= m.Start && ri < m.End {
+					st = th.SearchMatch
+					if hasCurMatch && ri >= curMatch.Start && ri < curMatch.End {
+						st = th.SearchMatch.Bold(true).Underline(true)
+					}
+					break
+				}
+			}
+			// Bracket pair highlight.
+			if hasBracket && ((lineIdx == bracketPos[0].Line && ri == bracketPos[0].Col) || (lineIdx == bracketPos[1].Line && ri == bracketPos[1].Col)) {
+				st = th.SearchMatch.Bold(true)
 			}
 			sx := textX + vcol - t.Left
 			if sx >= textX+textW {
 				break
 			}
+			showGuides := a.cfg.ShowIndentGuides
 			if isTab {
 				for k := 0; k < w; k++ {
 					col := vcol + k
@@ -225,30 +331,35 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect) {
 					if px >= textX+textW {
 						break
 					}
-					if col < leadW && col%tabW == 0 {
-						gs := guideStyle
-						if lineSelStart >= 0 && ri >= lineSelStart && ri < lineSelEnd {
-							gs = gs.Background(selBg)
-						}
-						c.Set(px, y, "│", gs)
+					if showGuides && col < leadW && col%tabW == 0 && !(selRune != nil && ri < len(selRune) && selRune[ri]) {
+						c.Set(px, y, "│", guideStyle)
 					} else {
 						c.Set(px, y, " ", st)
 					}
 				}
-			} else if rr == ' ' && vcol < leadW && vcol%tabW == 0 {
-				gs := guideStyle
-				if lineSelStart >= 0 && ri >= lineSelStart && ri < lineSelEnd {
-					gs = gs.Background(selBg)
-				}
-				c.Set(sx, y, "│", gs)
+			} else if showGuides && rr == ' ' && vcol < leadW && vcol%tabW == 0 && !(selRune != nil && ri < len(selRune) && selRune[ri]) {
+				c.Set(sx, y, "│", guideStyle)
 			} else {
 				c.Put(sx, y, max(1, textW-(sx-textX)), text, st)
 			}
+			// Secondary caret on this rune.
+			if caretCols[lineIdx] != nil && caretCols[lineIdx][ri] {
+				if sx >= textX && sx < textX+textW {
+					c.Set(sx, y, text, th.PopupKey)
+				}
+			}
 			vcol += w
 		}
-		// When the selection continues below this line, its newline is
+		// Caret at the end of the line (after the last rune).
+		if caretCols[lineIdx] != nil && caretCols[lineIdx][lineLen] {
+			endCol := vcol - t.Left
+			if endCol >= 0 && endCol < textW {
+				c.Set(textX+endCol, y, "▏", th.PopupKey)
+			}
+		}
+		// When any selection continues below this line, its newline is
 		// selected too: paint the rest of the row with the selection color.
-		if hasSel && lineIdx < selEnd.Line && lineIdx >= selStart.Line {
+		if contSel {
 			lineVW := indentWidth(line, tabW)
 			for _, rr := range runes {
 				if rr == '\t' {
@@ -259,6 +370,21 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect) {
 			}
 			for col := max(lineVW, t.Left); col < t.Left+textW; col++ {
 				c.Set(textX+col-t.Left, y, " ", th.Selection)
+			}
+		}
+		// Fold placeholder after a folded header line.
+		if summary := b.FoldSummary(lineIdx); summary != "" {
+			lineVW := indentWidth(line, tabW)
+			for _, rr := range runes {
+				if rr == '\t' {
+					lineVW += tabW - lineVW%tabW
+				} else {
+					lineVW += max(1, ui.Width(string(rr)))
+				}
+			}
+			px := textX + lineVW + 1 - t.Left
+			if px >= textX && px < textX+textW {
+				c.Put(px, y, textW-(px-textX), " "+summary, th.PopupMuted.Background(rowBg))
 			}
 		}
 	}
@@ -292,10 +418,56 @@ func diagSign(sev int, th *theme.Theme) (string, tcell.Style) {
 	}
 }
 
-// drawBufferline paints the single-row tab strip.
+// drawMenuBar paints the one-row menu strip. Full menus arrive with the
+// appearance milestone; the strip itself is toggled with Alt+Shift+M.
+func (a *App) drawMenuBar(c *ui.Canvas, y int) {
+	th := a.th
+	c.Fill(0, y, c.W, 1, th.StatusBar)
+	x := 1
+	for _, item := range []string{"File", "Edit", "Selection", "View", "Go", "Run", "Terminal", "Help"} {
+		x = c.Put(x, y, ui.Width(item)+2, " "+item+" ", th.StatusInfo)
+	}
+	c.PutRight(y, c.W-2, a.workspaceName()+" ", th.StatusInfo)
+}
+
+// drawBottomPanel paints the docked bottom panel (Problems / Output /
+// Terminal placeholders). Panel content arrives with the terminal and output
+// milestones.
+func (a *App) drawBottomPanel(c *ui.Canvas, r Rect) {
+	th := a.th
+	a.geom.panelRect = r
+	c.Fill(r.X, r.Y, r.W, r.H, th.Default.Background(th.Mantle))
+	for dx := 0; dx < r.W; dx++ {
+		c.Set(r.X+dx, r.Y, "─", th.TabSeparator.Background(th.Mantle))
+	}
+	tabs := []string{"Problems", "Output", "Terminal"}
+	x := r.X + 2
+	for i, tab := range tabs {
+		st := th.TabInactive
+		if i == a.panelTab {
+			st = th.TabActive
+		}
+		label := " " + tab + " "
+		x = c.Put(x, r.Y, ui.Width(label), label, st)
+	}
+	msg := "No problems detected."
+	switch a.panelTab {
+	case 1:
+		msg = "Output channels: open Plugins: Show Output from the command palette."
+	case 2:
+		msg = "Terminal sessions arrive with the terminal milestone (P4)."
+	}
+	if r.H > 1 {
+		c.Put(r.X+2, r.Y+1, r.W-4, ui.Fit(msg, r.W-4), th.SidebarMuted.Background(th.Mantle))
+	}
+	c.PutRight(r.Y, r.X+r.W-2, " Ctrl+K B ", th.SidebarMuted)
+}
+
+// drawBufferline paints the tab strip of every open tab.
 func (a *App) drawBufferline(c *ui.Canvas) {
 	th := a.th
-	c.Fill(0, 0, c.W, 1, th.TabBar)
+	y := a.geom.tabY
+	c.Fill(0, y, c.W, 1, th.TabBar)
 	a.geom.tabRects = a.geom.tabRects[:0]
 	rightLimit := c.W - 1
 
@@ -310,7 +482,7 @@ func (a *App) drawBufferline(c *ui.Canvas) {
 			}
 			pw := ui.Width(pill)
 			if pw < c.W-12 {
-				c.Put(c.W-1-pw, 0, pw, pill, th.TabPill)
+				c.Put(c.W-1-pw, y, pw, pill, th.TabPill)
 				rightLimit = c.W - 1 - pw - 1
 			}
 		}
@@ -327,6 +499,9 @@ func (a *App) drawBufferline(c *ui.Canvas) {
 			glyph, color = fileicons.File.Glyph, fileicons.File.Color
 		}
 		segW := 1 + 1 + ui.Width(glyph) + 1 + ui.Width(base) + 1
+		if tab.Pinned {
+			segW += 2
+		}
 		if dirty {
 			segW += 2
 		}
@@ -344,7 +519,7 @@ func (a *App) drawBufferline(c *ui.Canvas) {
 		startX := x
 		segX := x
 		if active {
-			c.Set(x, 0, glyphTabAccent, th.TabAccent)
+			c.Set(x, y, glyphTabAccent, th.TabAccent)
 			segX = x + 1
 		}
 		fill := th.TabInactive
@@ -357,21 +532,26 @@ func (a *App) drawBufferline(c *ui.Canvas) {
 			dotStyle = th.TabDirty
 			closeStyle = th.TabClose
 		}
-		c.Fill(segX, 0, segW+closeW, 1, fill)
+		c.Fill(segX, y, segW+closeW, 1, fill)
 		bg := fill.GetBackground()
 		cx := segX + 1
-		cx += drawStyledGlyph(c, cx, 0, glyph, a.iconStyle(color).Background(bg).Bold(active)) + 1
-		cx = c.Put(cx, 0, ui.Width(base), base, textStyle)
+		cx += drawStyledGlyph(c, cx, y, glyph, a.iconStyle(color).Background(bg).Bold(active)) + 1
+		cx = c.Put(cx, y, ui.Width(base), base, textStyle)
+		if tab.Pinned {
+			cx++
+			c.Set(cx, y, "\uf08d", th.TabInactive)
+			cx++
+		}
 		if dirty {
 			cx++
-			c.Set(cx, 0, glyphDirty, dotStyle)
+			c.Set(cx, y, glyphDirty, dotStyle)
 			cx++
 		}
 		if active {
 			cx++
-			c.Set(cx, 0, glyphClose, closeStyle)
+			c.Set(cx, y, glyphClose, closeStyle)
 		}
-		a.geom.tabRects = append(a.geom.tabRects, Rect{X: startX, Y: 0, W: total, H: 1})
+		a.geom.tabRects = append(a.geom.tabRects, Rect{X: startX, Y: y, W: total, H: 1})
 		x += total
 	}
 }
@@ -438,10 +618,30 @@ func (a *App) drawStatusline(c *ui.Canvas) {
 		ft := " " + t.Lang + " "
 		place(ft, th.StatusFiletype)
 		rx--
+		// Indentation status item (toggleable from settings in ttt; here it
+		// shows the resolved .editorconfig/detected value).
+		indent := " Spaces: " + itoa(t.Buf.TabSize) + " "
+		if t.Buf.UseTabs {
+			indent = " Tabs: " + itoa(t.Buf.TabSize) + " "
+		}
+		place(indent, th.StatusInfo)
+		rx--
 		place(" "+itoa(a.scrollPercent(t))+"% ", th.StatusInfo)
 		rx--
 		cur := t.Buf.Cursor
 		place("Ln "+itoa(cur.Line+1)+", Col "+itoa(cur.Col+1), th.StatusInfo)
+		if n := t.Buf.CursorCount(); n > 1 {
+			rx--
+			place(" "+itoa(n)+" cursors ", th.StatusDiagWarn)
+		}
+		if t.ReadOnly {
+			rx--
+			place(" READ ONLY ", th.StatusDiagWarn)
+		}
+		if t.diskChanged {
+			rx--
+			place(" ↻ Reload ", th.StatusDiagWarn)
+		}
 		errs, warns := a.diagCounts(t)
 		if warns > 0 {
 			rx--

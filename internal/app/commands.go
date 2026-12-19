@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/one-editor-new/one-editor-new/internal/fileicons"
+	"github.com/one-editor-new/one-editor-new/internal/keymap"
 )
 
 // openFilePalette lists the workspace files in the fuzzy quick-open palette.
@@ -77,45 +78,26 @@ func (a *App) openBufferPalette() {
 	a.openPalette("Buffers", "buffers", items)
 }
 
-// openCommandPalette lists runnable commands.
+// openCommandPalette lists every registered command with its current
+// shortcut. Plugin commands and plugin management entries follow the core
+// commands.
 func (a *App) openCommandPalette() {
-	type cmd struct {
-		label, key, glyph, color string
-		run                      func()
-	}
-	cmds := []cmd{
-		{"Find File", "Ctrl+P", "\uf002", "blue", a.openFilePalette},
-		{"Grep Workspace", "Ctrl+K /", "\uf002", "blue", a.openGrepPalette},
-		{"New File", "Ctrl+N", "\uf15b", "green", func() { a.NewScratch() }},
-		{"Save File", "Ctrl+S", "\uf0c7", "green", a.SaveActive},
-		{"Close Buffer", "Ctrl+W", glyphClose, "red", a.closeActiveTab},
-		{"Toggle Explorer", "Ctrl+B", fileicons.DirOpen.Glyph, "blue", a.toggleSidebar},
-		{"Next Buffer", "", "\uf0c5", "mauve", func() { a.nextTab(1) }},
-		{"Previous Buffer", "", "\uf0c5", "mauve", func() { a.nextTab(-1) }},
-		{"Undo", "Ctrl+Z", "\uf2ea", "yellow", func() {
-			if t := a.ActiveTab(); t != nil {
-				t.Buf.Undo()
-				a.afterEdit(t)
-			}
-		}},
-		{"Redo", "Ctrl+Y", "\uf2f9", "yellow", func() {
-			if t := a.ActiveTab(); t != nil {
-				t.Buf.Redo()
-				a.afterEdit(t)
-			}
-		}},
-		{"Keymaps", "Ctrl+K ?", "\uf11c", "yellow", a.openKeymapPalette},
-		{"Quit", "Ctrl+Q", "\uf011", "red", func() { a.requestQuit() }},
-	}
-	items := make([]PaletteItem, 0, len(cmds))
+	ctx := a.keyContext()
+	cmds := a.commandTable()
+	items := make([]PaletteItem, 0, len(cmds)+8)
 	seen := map[string]bool{}
 	for _, c := range cmds {
-		if seen[c.label] {
+		if seen[c.Title] {
 			continue
 		}
-		seen[c.label] = true
+		seen[c.Title] = true
+		id := c.ID
 		items = append(items, PaletteItem{
-			Label: c.label, Detail: c.key, Icon: c.glyph, IconColor: c.color, Run: c.run,
+			Label:     c.Title,
+			Detail:    a.keyres.ShortcutFor(id, ctx),
+			Icon:      c.Glyph,
+			IconColor: c.Color,
+			Run:       func() { a.runCommand(id) },
 		})
 	}
 	items = append(items,
@@ -126,34 +108,46 @@ func (a *App) openCommandPalette() {
 	a.openPalette("Commands", "commands", items)
 }
 
-// openKeymapPalette lists leader and global shortcuts.
+// openKeymapPalette lists every binding of the active preset (and user
+// overrides) in a searchable palette.
 func (a *App) openKeymapPalette() {
-	items := make([]PaletteItem, 0, 24)
-	for _, e := range a.leaderEntries() {
-		e := e
+	ctx := a.keyContext()
+	bindings := a.keyres.Bindings()
+	items := make([]PaletteItem, 0, len(bindings))
+	seen := map[string]bool{}
+	for i := len(bindings) - 1; i >= 0; i-- {
+		b := bindings[i]
+		if len(b.Keys) == 0 {
+			continue
+		}
+		label := b.Command
+		if c, ok := a.findCommand(b.Command); ok {
+			label = c.Title
+		} else {
+			label += " (not available)"
+		}
+		detail := b.Label()
+		if b.When != "" {
+			detail += "  when " + b.When
+		}
+		key := detail + "|" + label
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		color := "yellow"
+		if b.Source == "user" {
+			color = "mauve"
+		}
+		if !keymap.EvalWhen(b.When, ctx) {
+			color = "blue"
+		}
 		items = append(items, PaletteItem{
-			Label: "Ctrl+K " + string(e.Key), Detail: e.Label, Icon: "\uf11c", IconColor: "blue",
-			Run: e.Run,
+			Label:     detail,
+			Detail:    label,
+			Icon:      "\uf11c",
+			IconColor: color,
 		})
 	}
-	global := []struct{ key, label string }{
-		{"Ctrl+P", "Find File"},
-		{"Ctrl+N", "New File"},
-		{"Ctrl+S", "Save File"},
-		{"Ctrl+W", "Close Buffer"},
-		{"Ctrl+B", "Toggle Explorer"},
-		{"Ctrl+Z", "Undo"},
-		{"Ctrl+Y", "Redo"},
-		{"Ctrl+C", "Copy selection"},
-		{"Ctrl+V", "Paste"},
-		{"Ctrl+A", "Select all"},
-		{"Ctrl+Space", "Trigger completion"},
-		{"Shift+Arrows", "Extend selection"},
-		{"Ctrl+Q", "Quit"},
-		{"Esc", "Clear selection / close popup"},
-	}
-	for _, g := range global {
-		items = append(items, PaletteItem{Label: g.key, Detail: g.label, Icon: "\uf11c", IconColor: "yellow"})
-	}
-	a.openPalette("Keymaps", "keymaps", items)
+	a.openPalette("Keymaps ("+a.cfg.KeymapPreset+" preset)", "keymaps", items)
 }

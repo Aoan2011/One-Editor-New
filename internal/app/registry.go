@@ -1,0 +1,175 @@
+package app
+
+import (
+	"github.com/one-editor-new/one-editor-new/internal/editor"
+)
+
+// appCommand is one entry of the command registry. Every UI surface (command
+// palette, keymap, menus, plugin bridge) resolves commands through this table.
+type appCommand struct {
+	ID    string
+	Title string // palette label
+	Hint  string // short label for chord hints and menus; defaults to Title
+	Glyph string
+	Color string
+	Run   func()
+}
+
+func (c appCommand) hint() string {
+	if c.Hint != "" {
+		return c.Hint
+	}
+	return c.Title
+}
+
+// onEditor runs fn on the active tab when the editor has focus and calls
+// afterEdit when fn reports a document change.
+func (a *App) onEditor(fn func(t *Tab) bool) func() {
+	return func() {
+		t := a.ActiveTab()
+		if t == nil || a.focus != focusEditor {
+			return
+		}
+		t.freeScroll = false
+		if fn(t) {
+			a.afterEdit(t)
+		}
+	}
+}
+
+// onEditorBuf is onEditor with only the buffer argument.
+func (a *App) onEditorBuf(fn func(t *Tab, b *editor.Buffer) bool) func() {
+	return a.onEditor(func(t *Tab) bool { return fn(t, t.Buf) })
+}
+
+// commandTable returns the built-in command registry. Order is the palette
+// order: frequently used commands come first.
+func (a *App) commandTable() []appCommand {
+	eb := a.onEditorBuf
+	return []appCommand{
+		{ID: "file.quickOpen", Title: "Find File", Hint: "Find File", Glyph: "\uf002", Color: "blue", Run: a.openFilePalette},
+		{ID: "command.palette", Title: "Command Palette", Hint: "Commands", Glyph: "\uf120", Color: "mauve", Run: a.openCommandPalette},
+		{ID: "search.workspaceGrep", Title: "Grep Workspace", Hint: "Grep Workspace", Glyph: "\uf002", Color: "blue", Run: a.openGrepPalette},
+		{ID: "file.new", Title: "New File", Hint: "New File", Glyph: "\uf15b", Color: "green", Run: func() { a.NewScratch() }},
+		{ID: "file.save", Title: "Save File", Hint: "Save", Glyph: "\uf0c7", Color: "green", Run: a.SaveActive},
+		{ID: "file.saveAs", Title: "Save As…", Hint: "Save As", Run: a.saveAsPrompt},
+		{ID: "file.reloadFromDisk", Title: "Reload File from Disk", Run: func() { a.reloadActiveFromDisk() }},
+		{ID: "workspace.openFolder", Title: "Open Folder…", Run: a.openFolderPrompt},
+		{ID: "tab.close", Title: "Close Buffer", Hint: "Close Buffer", Glyph: glyphClose, Color: "red", Run: a.closeActiveTab},
+		{ID: "tab.next", Title: "Next Tab", Run: func() { a.nextTab(1) }},
+		{ID: "tab.prev", Title: "Previous Tab", Run: func() { a.nextTab(-1) }},
+		{ID: "tab.pin", Title: "Pin / Unpin Tab", Run: a.togglePinTab},
+		{ID: "tab.closeOthers", Title: "Close Other Tabs", Run: a.closeOtherTabs},
+		{ID: "tab.closeAll", Title: "Close All Tabs", Run: a.closeAllTabsCmd},
+		{ID: "tab.closeAllSaved", Title: "Close All Saved Tabs", Run: a.closeAllSavedTabs},
+		{ID: "tab.reopenClosed", Title: "Reopen Closed Tab", Run: a.reopenClosedTab},
+		{ID: "tab.moveLeft", Title: "Move Tab Left", Run: func() { a.moveTab(-1) }},
+		{ID: "tab.moveRight", Title: "Move Tab Right", Run: func() { a.moveTab(1) }},
+		{ID: "sidebar.toggle", Title: "Toggle Explorer", Hint: "Explorer", Glyph: "\ue5ff", Color: "blue", Run: a.toggleSidebar},
+		{ID: "sidebar.explorer", Title: "Show Explorer", Hint: "Explorer", Run: a.showExplorer},
+		{ID: "sidebar.search", Title: "Search Across Files", Hint: "Search", Run: a.openGrepPalette},
+		{ID: "sidebar.searchReplace", Title: "Replace in Files", Run: a.openGrepPalette},
+		{ID: "sidebar.changes", Title: "Show Changes", Run: a.showChangesPlaceholder},
+		{ID: "sidebar.focus", Title: "Focus Sidebar", Run: a.focusSidebar},
+		{ID: "panel.toggle", Title: "Toggle Bottom Panel", Run: a.togglePanel},
+		{ID: "menubar.toggle", Title: "Toggle Menu Bar", Run: a.toggleMenuBar},
+		{ID: "settings.openUI", Title: "Open Settings", Run: a.openSettingsPalette},
+		{ID: "view.keybindings", Title: "Open Keyboard Shortcuts", Hint: "Keymaps", Glyph: "\uf11c", Color: "yellow", Run: a.openKeymapPalette},
+		{ID: "help.shortcuts", Title: "Keyboard Shortcuts Reference", Run: a.openKeymapPalette},
+		{ID: "view.scrollLineUp", Title: "Scroll Line Up", Run: func() { a.scrollActive(-1, false) }},
+		{ID: "view.scrollLineDown", Title: "Scroll Line Down", Run: func() { a.scrollActive(1, false) }},
+		{ID: "view.scrollUp", Title: "Scroll Up", Run: func() { a.scrollActive(-1, true) }},
+		{ID: "view.scrollDown", Title: "Scroll Down", Run: func() { a.scrollActive(1, true) }},
+		{ID: "editor.quit", Title: "Quit", Hint: "Quit", Glyph: "\uf011", Color: "red", Run: a.requestQuit},
+
+		// Editing.
+		{ID: "editor.undo", Title: "Undo", Hint: "Undo", Glyph: "\uf2ea", Color: "yellow", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.Undo() })},
+		{ID: "editor.redo", Title: "Redo", Hint: "Redo", Glyph: "\uf2f9", Color: "yellow", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.Redo() })},
+		{ID: "editor.selectAll", Title: "Select All", Run: eb(func(t *Tab, b *editor.Buffer) bool { b.SelectAll(); return false })},
+		{ID: "editor.copy", Title: "Copy", Run: a.copySelection},
+		{ID: "editor.cut", Title: "Cut", Run: a.cutSelection},
+		{ID: "editor.paste", Title: "Paste", Run: a.pasteClipboard},
+		{ID: "editor.goToLine", Title: "Go to Line…", Run: a.openGotoLine},
+		{ID: "editor.goToFileStart", Title: "Go to Start of File", Run: eb(func(t *Tab, b *editor.Buffer) bool { b.MoveToFileStart(false); return false })},
+		{ID: "editor.goToFileEnd", Title: "Go to End of File", Run: eb(func(t *Tab, b *editor.Buffer) bool { b.MoveToFileEnd(false); return false })},
+		{ID: "editor.selectToFileStart", Title: "Select to Start of File", Run: eb(func(t *Tab, b *editor.Buffer) bool { b.MoveToFileStart(true); return false })},
+		{ID: "editor.selectToFileEnd", Title: "Select to End of File", Run: eb(func(t *Tab, b *editor.Buffer) bool { b.MoveToFileEnd(true); return false })},
+		{ID: "editor.goToLineStart", Title: "Go to Line Start", Run: eb(func(t *Tab, b *editor.Buffer) bool { b.MoveToLineStart(false); return false })},
+		{ID: "editor.goToLineEnd", Title: "Go to Line End", Run: eb(func(t *Tab, b *editor.Buffer) bool { b.MoveToLineEnd(false); return false })},
+		{ID: "editor.selectToLineStart", Title: "Select to Line Start", Run: eb(func(t *Tab, b *editor.Buffer) bool { b.SelectToLineStart(); return false })},
+		{ID: "editor.selectToLineEnd", Title: "Select to Line End", Run: eb(func(t *Tab, b *editor.Buffer) bool { b.SelectToLineEnd(); return false })},
+		{ID: "editor.moveWordLeft", Title: "Move Word Left", Run: eb(func(t *Tab, b *editor.Buffer) bool { b.MoveWordLeft(false); return false })},
+		{ID: "editor.moveWordRight", Title: "Move Word Right", Run: eb(func(t *Tab, b *editor.Buffer) bool { b.MoveWordRight(false); return false })},
+		{ID: "editor.selectWordLeft", Title: "Select Word Left", Run: eb(func(t *Tab, b *editor.Buffer) bool { b.MoveWordLeft(true); return false })},
+		{ID: "editor.selectWordRight", Title: "Select Word Right", Run: eb(func(t *Tab, b *editor.Buffer) bool { b.MoveWordRight(true); return false })},
+		{ID: "editor.deleteWordLeft", Title: "Delete Word Left", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.DeleteWordLeft() })},
+		{ID: "editor.deleteWordRight", Title: "Delete Word Right", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.DeleteWordRight() })},
+		{ID: "editor.selectCharLeft", Title: "Select Character Left", Run: eb(func(t *Tab, b *editor.Buffer) bool { b.SelectCharLeft(); return false })},
+		{ID: "editor.selectCharRight", Title: "Select Character Right", Run: eb(func(t *Tab, b *editor.Buffer) bool { b.SelectCharRight(); return false })},
+		{ID: "editor.toggleComment", Title: "Toggle Line Comment", Hint: "Toggle Comment", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.ToggleComment(t.Lang) })},
+		{ID: "editor.insertLineBelow", Title: "Insert Line Below", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.InsertLineBelow() })},
+		{ID: "editor.insertLineAbove", Title: "Insert Line Above", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.InsertLineAbove() })},
+		{ID: "editor.moveLineUp", Title: "Move Line Up", Hint: "Move Line Up", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.MoveLineUp() })},
+		{ID: "editor.moveLineDown", Title: "Move Line Down", Hint: "Move Line Down", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.MoveLineDown() })},
+		{ID: "editor.deleteLine", Title: "Delete Line", Hint: "Delete Line", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.DeleteLine() })},
+		{ID: "editor.duplicateLine", Title: "Duplicate Line", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.DuplicateLine() })},
+		{ID: "editor.joinLines", Title: "Join Lines", Hint: "Join Lines", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.JoinLines() })},
+		{ID: "editor.sortLinesAsc", Title: "Sort Lines Ascending", Hint: "Sort Asc", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.SortLinesAscending() })},
+		{ID: "editor.sortLinesDesc", Title: "Sort Lines Descending", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.SortLinesDescending() })},
+		{ID: "editor.reverseLines", Title: "Reverse Lines", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.ReverseLines() })},
+		{ID: "editor.uniqueLines", Title: "Unique Lines", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.UniqueLines() })},
+		{ID: "editor.trimTrailingWhitespace", Title: "Trim Trailing Whitespace", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.TrimTrailingWhitespace() > 0 })},
+		{ID: "editor.toUpperCase", Title: "Transform to Uppercase", Hint: "Uppercase", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.TransformUppercase() > 0 })},
+		{ID: "editor.toLowerCase", Title: "Transform to Lowercase", Hint: "Lowercase", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.TransformLowercase() > 0 })},
+		{ID: "editor.toTitleCase", Title: "Transform to Titlecase", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.TransformTitlecase() > 0 })},
+		{ID: "editor.splitSelectionToLines", Title: "Split Selection into Lines", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.SplitSelectionToLines() })},
+		{ID: "editor.goToMatchingBracket", Title: "Go to Matching Bracket", Run: eb(func(t *Tab, b *editor.Buffer) bool { b.JumpToMatchingBracket(); return false })},
+
+		// Multi-cursor.
+		{ID: "multicursor.selectNext", Title: "Add Next Occurrence", Hint: "Next Occurrence", Run: eb(func(t *Tab, b *editor.Buffer) bool { b.SelectNextOccurrence(); return false })},
+		{ID: "multicursor.selectAll", Title: "Select All Occurrences", Hint: "All Occurrences", Run: eb(func(t *Tab, b *editor.Buffer) bool { b.SelectAllOccurrences(); return false })},
+		{ID: "multicursor.undoCursor", Title: "Undo Cursor", Hint: "Undo Cursor", Run: eb(func(t *Tab, b *editor.Buffer) bool { b.UndoCursor(); return false })},
+		{ID: "multicursor.addCursorAbove", Title: "Add Cursor Above", Hint: "Add Cursor Above", Run: eb(func(t *Tab, b *editor.Buffer) bool { b.AddCursorAbove(); return false })},
+		{ID: "multicursor.addCursorBelow", Title: "Add Cursor Below", Hint: "Add Cursor Below", Run: eb(func(t *Tab, b *editor.Buffer) bool { b.AddCursorBelow(); return false })},
+
+		// Folding.
+		{ID: "fold.toggle", Title: "Toggle Fold", Hint: "Toggle Fold", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.ToggleFold(b.Cursor.Line) })},
+		{ID: "fold.collapseAll", Title: "Fold All", Hint: "Fold All", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.CollapseAllFolds() > 0 })},
+		{ID: "fold.expandAll", Title: "Unfold All", Hint: "Unfold All", Run: eb(func(t *Tab, b *editor.Buffer) bool { return b.ExpandAllFolds() })},
+
+		// Search.
+		{ID: "search.find", Title: "Find", Run: func() { a.openFindBar(false) }},
+		{ID: "search.replace", Title: "Find and Replace", Run: func() { a.openFindBar(true) }},
+		{ID: "search.findNext", Title: "Find Next", Run: a.findNext},
+		{ID: "search.findPrev", Title: "Find Previous", Run: a.findPrev},
+
+		// LSP.
+		{ID: "editor.autocomplete", Title: "Trigger Suggest", Run: a.triggerCompletion},
+		{ID: "editor.hover", Title: "Show Hover", Hint: "Hover Docs", Run: a.requestHover},
+		{ID: "editor.goToDefinition", Title: "Go to Definition", Hint: "Definition", Run: a.gotoDefinition},
+	}
+}
+
+// findCommand returns the command with id.
+func (a *App) findCommand(id string) (appCommand, bool) {
+	for _, c := range a.commandTable() {
+		if c.ID == id {
+			return c, true
+		}
+	}
+	return appCommand{}, false
+}
+
+// runCommand executes a command id from the keymap or palette.
+func (a *App) runCommand(id string) {
+	if ok, _ := a.executeCommandByID(id); ok {
+		return
+	}
+	if c, ok := a.findCommand(id); ok {
+		if c.Run != nil {
+			c.Run()
+		}
+		return
+	}
+	a.toast("Command not available in this build: "+id, toastWarn)
+}

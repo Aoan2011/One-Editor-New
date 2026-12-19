@@ -546,56 +546,27 @@ func drawPopupBox(c *ui.Canvas, x, y, w, h int, title string, th *theme.Theme) {
 
 // LeaderEntry is one binding listed by the leader popup.
 type LeaderEntry struct {
-	Key   rune
-	Label string
-	Hint  string
-	Run   func()
+	Key      rune
+	KeyLabel string
+	Label    string
+	Run      func()
 }
 
-// WhichKey is the pending-leader popup state.
+// WhichKey is the hint overlay shown while a chord prefix is pending (for
+// example after Ctrl+K).
 type WhichKey struct {
+	Title   string
 	Entries []LeaderEntry
 }
 
-func (a *App) startLeader() {
-	if len(a.tabs) == 0 {
-		// The dashboard still offers the leader shortcuts that make sense.
+func (e LeaderEntry) keyLabel() string {
+	if e.KeyLabel != "" {
+		return e.KeyLabel
 	}
-	a.whichKey = &WhichKey{Entries: a.leaderEntries()}
-	a.comp = nil
-	a.hover = nil
-}
-
-func (a *App) handleWhichKey(ev *tcell.EventKey) {
-	wk := a.whichKey
-	key := ev.Key()
-	if key == tcell.KeyEscape || key == tcell.KeyCtrlK || key == tcell.KeyCtrlC {
-		a.whichKey = nil
-		return
+	if e.Key != 0 {
+		return string(e.Key)
 	}
-	// Match the next printable key, case-insensitively like a leader map.
-	var pressed rune
-	if key == tcell.KeyRune {
-		r := []rune(ev.Str())
-		if len(r) == 0 {
-			a.whichKey = nil
-			return
-		}
-		pressed = r[0]
-	} else {
-		a.whichKey = nil
-		return
-	}
-	for _, e := range wk.Entries {
-		if e.Key == pressed {
-			a.whichKey = nil
-			if e.Run != nil {
-				e.Run()
-			}
-			return
-		}
-	}
-	a.whichKey = nil
+	return "?"
 }
 
 func (a *App) drawWhichKey(c *ui.Canvas) {
@@ -604,11 +575,17 @@ func (a *App) drawWhichKey(c *ui.Canvas) {
 		return
 	}
 	th := a.th
+	title := wk.Title
+	if title == "" {
+		title = "Ctrl+K leader"
+	}
+	keyW := 2
 	labelW := 0
 	for _, e := range wk.Entries {
+		keyW = max(keyW, ui.Width(e.keyLabel()))
 		labelW = max(labelW, ui.Width(e.Label))
 	}
-	boxW := min(max(24, labelW+12), c.W-4)
+	boxW := min(max(24, keyW+labelW+10), c.W-4)
 	boxH := len(wk.Entries) + 3
 	x := c.W - boxW - 2
 	y := c.H - 1 - boxH - 1
@@ -622,11 +599,11 @@ func (a *App) drawWhichKey(c *ui.Canvas) {
 		x = 1
 	}
 	a.geom.whichRect = Rect{X: x, Y: y, W: boxW, H: boxH}
-	drawPopupBox(c, x, y, boxW, boxH, "Ctrl+K leader", th)
+	drawPopupBox(c, x, y, boxW, boxH, title, th)
 	for i, e := range wk.Entries {
 		row := y + 1 + i
 		cx := x + 2
-		cx = c.Put(cx, row, 2, string(e.Key), th.PopupKey)
+		cx = c.Put(cx, row, keyW, e.keyLabel(), th.PopupKey)
 		cx = c.Put(cx, row, 2, "  ", th.PopupTitle)
 		c.Put(cx, row, x+boxW-2-cx, e.Label, th.PopupText)
 	}
