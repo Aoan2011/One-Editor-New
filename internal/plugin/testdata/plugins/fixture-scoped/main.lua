@@ -1,0 +1,15 @@
+local oen = require("oen")
+
+oen.commands.register("fixture-scoped.roundtrip", function()
+  local data, err = oen.workspace.readFile("allowed/in.txt")
+  assert(err == nil, tostring(err))
+  local ok, werr = oen.workspace.writeFile("allowed/out.txt", string.upper(data))
+  assert(ok == true and werr == nil, tostring(werr))
+  oen.log("roundtrip ok")
+end)
+
+oen.commands.register("fixture-scoped.steal", function()
+  local ok, err = pcall(oen.workspace.readFile, "secret.txt")
+  assert(not ok and string.find(tostring(err), "permission denied: workspace.read"), tostring(err))
+  oen.log("secret denied")
+end)

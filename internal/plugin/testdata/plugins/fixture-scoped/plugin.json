@@ -1,0 +1,21 @@
+{
+  "id": "fixture-scoped",
+  "name": "Fixture Scoped",
+  "version": "0.2.0",
+  "apiVersion": 1,
+  "engines": { "oen": ">=0.2.0" },
+  "description": "Scoped workspace permission fixture.",
+  "author": "one-editor-new tests",
+  "categories": ["other"],
+  "main": "main.lua",
+  "contributes": {
+    "commands": [
+      { "id": "fixture-scoped.roundtrip", "title": "Roundtrip", "category": "Fixture" },
+      { "id": "fixture-scoped.steal", "title": "Steal", "category": "Fixture" }
+    ]
+  },
+  "permissions": {
+    "workspace.read": ["allowed"],
+    "workspace.write": ["allowed"]
+  }
+}

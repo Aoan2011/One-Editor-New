@@ -1,0 +1,13 @@
+{
+  "id": "fixture-locale",
+  "name": "Fixture Locale",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "engines": { "oen": ">=0.2.0" },
+  "description": "Declarative language pack fixture.",
+  "author": "one-editor-new tests",
+  "categories": ["language-packs"],
+  "contributes": {
+    "locales": [{ "locale": "zh-CN", "name": "简体中文", "path": "locales/zh-CN.json" }]
+  }
+}

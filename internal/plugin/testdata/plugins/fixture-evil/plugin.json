@@ -1,0 +1,15 @@
+{
+  "id": "fixture-evil",
+  "name": "Fixture Evil",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "engines": { "oen": ">=0.2.0" },
+  "description": "Lua fixture that tries to read a file without permission.",
+  "author": "one-editor-new tests",
+  "categories": ["other"],
+  "main": "main.lua",
+  "contributes": {
+    "commands": [{ "id": "fixture-evil.read", "title": "Read Secret", "category": "Fixture" }]
+  },
+  "permissions": {}
+}

@@ -1,0 +1,17 @@
+{
+  "id": "fixture-view",
+  "name": "Fixture View",
+  "version": "0.2.0",
+  "apiVersion": 1,
+  "engines": { "oen": ">=0.2.0" },
+  "description": "Plugin contributing a sidebar view, status item and command.",
+  "author": "one-editor-new tests",
+  "categories": ["ui"],
+  "main": "main.lua",
+  "contributes": {
+    "commands": [{ "id": "fixture-view.open", "title": "Open View", "category": "Fixture" }],
+    "views": [{ "id": "fixture-view.panel", "title": "Fixture View", "location": "sidebar" }],
+    "statusBarItems": [{ "id": "fixture-view.status", "text": "Fixture", "tooltip": "Fixture status", "command": "fixture-view.open", "alignment": "left" }]
+  },
+  "permissions": {}
+}

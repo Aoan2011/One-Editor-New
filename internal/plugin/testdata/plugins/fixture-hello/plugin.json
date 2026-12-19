@@ -1,0 +1,16 @@
+{
+  "id": "fixture-hello",
+  "name": "Fixture Hello",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "engines": { "oen": ">=0.2.0" },
+  "description": "Lua command fixture that logs, notifies and counts runs.",
+  "author": "one-editor-new tests",
+  "categories": ["ui"],
+  "main": "main.lua",
+  "activationEvents": ["onStartup"],
+  "contributes": {
+    "commands": [{ "id": "fixture-hello.hello", "title": "Hello", "category": "Fixture" }]
+  },
+  "permissions": {}
+}

@@ -1,0 +1,15 @@
+{
+  "id": "fixture-lazy",
+  "name": "Fixture Lazy",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "engines": { "oen": ">=0.2.0" },
+  "description": "Lua command plugin that only activates on first use.",
+  "author": "one-editor-new tests",
+  "categories": ["ui"],
+  "main": "main.lua",
+  "contributes": {
+    "commands": [{ "id": "fixture-lazy.ping", "title": "Ping", "category": "Fixture" }]
+  },
+  "permissions": {}
+}

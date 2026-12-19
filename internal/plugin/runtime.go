@@ -46,6 +46,7 @@ type runtime struct {
 	handlers map[string]*lua.LFunction
 	budget   time.Duration
 	closed   bool
+	depth    int // >0 while a Lua callback is running; nested calls reuse its deadline
 }
 
 // newRuntime creates a sandboxed Lua state exposed through the oen module.
@@ -100,15 +101,24 @@ func (r *runtime) activate(source, name string) error {
 	return r.call(fn)
 }
 
-// call invokes a Lua function with a fresh context deadline.
+// call invokes a Lua function with a fresh context deadline. Calls nested
+// inside a host callback (for example commands.execute from Lua) reuse the
+// outer deadline instead of swapping the LState context mid-call.
 func (r *runtime) call(fn *lua.LFunction, args ...lua.LValue) error {
 	if r.closed {
 		return errors.New("plugin runtime is closed")
+	}
+	if r.depth > 0 {
+		r.depth++
+		defer func() { r.depth-- }()
+		return r.L.CallByParam(lua.P{Fn: fn, NRet: 0, Protect: true}, args...)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), r.budget)
 	defer cancel()
 	r.L.SetContext(ctx)
 	defer r.L.RemoveContext()
+	r.depth++
+	defer func() { r.depth-- }()
 	err := r.L.CallByParam(lua.P{Fn: fn, NRet: 0, Protect: true}, args...)
 	if err != nil && ctx.Err() != nil {
 		return fmt.Errorf("%w (%s)", ErrBudget, r.budget)

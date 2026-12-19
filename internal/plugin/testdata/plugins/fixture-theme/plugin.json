@@ -1,0 +1,16 @@
+{
+  "id": "fixture-theme",
+  "name": "Fixture Theme",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "engines": { "oen": ">=0.2.0" },
+  "description": "Declarative theme-only fixture.",
+  "author": "one-editor-new tests",
+  "categories": ["themes"],
+  "contributes": {
+    "themes": [
+      { "name": "fixture-dark", "label": "Fixture Dark", "type": "dark", "path": "themes/fixture-dark.json" },
+      { "name": "fixture-light", "label": "Fixture Light", "type": "light", "path": "themes/fixture-light.json" }
+    ]
+  }
+}

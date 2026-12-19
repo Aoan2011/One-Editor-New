@@ -1,0 +1,15 @@
+{
+  "id": "fixture-crash",
+  "name": "Fixture Crash",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "engines": { "oen": ">=0.2.0" },
+  "description": "Lua plugin that fails during activation.",
+  "author": "one-editor-new tests",
+  "categories": ["other"],
+  "main": "main.lua",
+  "contributes": {
+    "commands": [{ "id": "fixture-crash.boom", "title": "Boom", "category": "Fixture" }]
+  },
+  "permissions": {}
+}
