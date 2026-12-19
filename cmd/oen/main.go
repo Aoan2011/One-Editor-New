@@ -15,6 +15,8 @@ import (
 func main() {
 	fs := flag.NewFlagSet("oen", flag.ExitOnError)
 	showVersion := fs.Bool("version", false, "print version and exit")
+	safeMode := fs.Bool("safe-mode", false, "start without loading plugins")
+	disablePlugins := fs.Bool("disable-plugins", false, "alias for --safe-mode")
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "usage: oen [flags] [folder | file ...]")
 		fs.PrintDefaults()
@@ -52,7 +54,7 @@ func main() {
 	}
 	defer scr.Close()
 
-	a := app.New(scr, cfg, root)
+	a := app.NewWithOptions(scr, cfg, root, app.Options{SafeMode: *safeMode || *disablePlugins})
 	for _, f := range files {
 		if err := a.OpenNewFile(f); err != nil {
 			fmt.Fprintln(os.Stderr, "oen:", err)

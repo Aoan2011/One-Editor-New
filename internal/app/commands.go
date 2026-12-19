@@ -118,6 +118,11 @@ func (a *App) openCommandPalette() {
 			Label: c.label, Detail: c.key, Icon: c.glyph, IconColor: c.color, Run: c.run,
 		})
 	}
+	items = append(items,
+		PaletteItem{Label: "Plugins: Reload Plugins", Detail: "refresh", Icon: "\uf021", IconColor: "mauve", Run: a.reloadPlugins},
+		PaletteItem{Label: "Plugins: Show Output", Detail: "channels", Icon: "\uf085", IconColor: "blue", Run: a.openOutputPalette},
+	)
+	items = append(items, a.pluginPaletteItems()...)
 	a.openPalette("Commands", "commands", items)
 }
 

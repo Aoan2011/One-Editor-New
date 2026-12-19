@@ -21,6 +21,11 @@ func (a *App) HandleEvent(ev tcell.Event) {
 }
 
 func (a *App) handleKey(ev *tcell.EventKey) {
+	// The permission dialog is modal: nothing else reacts until it is answered.
+	if a.pendingApproval() != nil {
+		a.handleApprovalKey(ev)
+		return
+	}
 	if a.input != nil {
 		a.handleInputKey(ev)
 		return
@@ -38,6 +43,9 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 	}
 	// Global shortcuts.
 	switch ev.Key() {
+	case tcell.KeyF1:
+		a.openCommandPalette()
+		return
 	case tcell.KeyCtrlC:
 		a.copySelection()
 		return

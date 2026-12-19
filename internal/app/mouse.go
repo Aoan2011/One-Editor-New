@@ -9,6 +9,9 @@ import (
 func (a *App) handleMouse(mev *tcell.EventMouse) {
 	mx, my := mev.Position()
 	btn := mev.Buttons()
+	if a.pendingApproval() != nil {
+		return
+	}
 	if a.palette != nil {
 		a.mousePalette(mx, my, btn)
 		return

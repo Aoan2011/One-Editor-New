@@ -3,6 +3,7 @@
 package app
 
 import (
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,6 +16,7 @@ import (
 	"github.com/one-editor-new/one-editor-new/internal/editor"
 	"github.com/one-editor-new/one-editor-new/internal/fileicons"
 	"github.com/one-editor-new/one-editor-new/internal/git"
+	"github.com/one-editor-new/one-editor-new/internal/plugin"
 	"github.com/one-editor-new/one-editor-new/internal/search"
 	"github.com/one-editor-new/one-editor-new/internal/syntax"
 	"github.com/one-editor-new/one-editor-new/internal/term"
@@ -131,6 +133,9 @@ type App struct {
 	searchSeq int
 	searching bool
 
+	// Plugin host (P1 plugin kernel).
+	plugins *plugin.Manager
+
 	clipboard string
 
 	// Confirmation windows.
@@ -171,9 +176,26 @@ type geometry struct {
 	completionRowRects []Rect
 }
 
+// Options configures optional startup behaviour of the app.
+type Options struct {
+	// SafeMode starts without loading any plugin code or data.
+	SafeMode bool
+	// Builtin is the embedded first-party plugin filesystem, when available.
+	Builtin fs.FS
+	// SystemDir is an optional shared plugin directory.
+	SystemDir string
+	// TrustWorkspace allows plugins under <root>/.oen/plugins to load.
+	TrustWorkspace bool
+}
+
 // New builds an App for root (absolute path). The screen may be nil for
 // headless rendering in tests.
 func New(scr *term.Screen, cfg config.Settings, root string) *App {
+	return NewWithOptions(scr, cfg, root, Options{})
+}
+
+// NewWithOptions builds an App with plugin host options.
+func NewWithOptions(scr *term.Screen, cfg config.Settings, root string, opts Options) *App {
 	if root == "" {
 		root, _ = os.Getwd()
 	}
@@ -191,9 +213,17 @@ func New(scr *term.Screen, cfg config.Settings, root string) *App {
 		updates:        make(chan func(), 64),
 		now:            time.Now,
 	}
+	a.initPlugins(opts)
 	a.reloadTree()
 	a.refreshGit()
 	return a
+}
+
+// ClosePlugins releases every plugin Lua runtime.
+func (a *App) ClosePlugins() {
+	if a.plugins != nil {
+		a.plugins.Close()
+	}
 }
 
 // Run starts the frame loop until the user quits.
@@ -206,6 +236,7 @@ func (a *App) Run() error {
 		tick = ticker.C
 	}
 	defer a.CloseLSP()
+	defer a.ClosePlugins()
 	for !a.quit {
 		a.draw()
 		var timer <-chan time.Time
@@ -259,7 +290,7 @@ func (a *App) draw() {
 // positionCursor shows the terminal cursor on the editor caret, or hides it
 // while an overlay owns the keyboard.
 func (a *App) positionCursor() {
-	if a.palette != nil || a.input != nil || len(a.tabs) == 0 || a.active >= len(a.tabs) || a.focus != focusEditor {
+	if a.palette != nil || a.input != nil || a.pendingApproval() != nil || len(a.tabs) == 0 || a.active >= len(a.tabs) || a.focus != focusEditor {
 		a.scr.ShowCursor(-1, -1)
 		return
 	}

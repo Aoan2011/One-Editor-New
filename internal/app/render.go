@@ -23,6 +23,7 @@ func (a *App) Render(c *ui.Canvas) {
 		a.drawPalette(c)
 		a.drawInput(c)
 		a.drawWhichKey(c)
+		a.drawApproval(c)
 		a.drawToast(c)
 		return
 	}
@@ -47,6 +48,7 @@ func (a *App) Render(c *ui.Canvas) {
 	a.drawWhichKey(c)
 	a.drawPalette(c)
 	a.drawInput(c)
+	a.drawApproval(c)
 	a.drawToast(c)
 }
 
