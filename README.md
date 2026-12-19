@@ -9,10 +9,12 @@ Single static binary, no runtime dependencies, Catppuccin Mocha out of the box.
 > status bar, command palette, settings, plugin host). Language packs and
 > language support, AI, UI customization, themes and common extensions are
 > delivered as plugins. Interaction follows VS Code, the visual language only
-> borrows LazyVim, and bundled themes plus feature presentation reference ttt.
-> See [plan.md](plan.md) for scope, core modules, plugin categories, experience
-> goals, boundaries and phases P1–P6. The code below is the v0.1 prototype and
-> the migration base.
+> borrows LazyVim, and the **feature set is aligned one-to-one with ttt**
+> (editor, splits/sessions, multi-root workspaces, terminal, Git/diff/merge/PR/jj,
+> full LSP toolchain, DAP debugger, themes/appearance, full plugin API and
+> widgets). See [plan.md](plan.md) — §12 is the numbered ttt parity matrix and
+> phases P2–P10 deliver it. The code below is the v0.1 prototype and the
+> migration base.
 
 ```
 $ make build && ./bin/oen .
@@ -177,7 +179,7 @@ end)
   and crash cases).
 
 The Extensions sidebar view, plugin view rendering, settings UI, Output panel
-and embedded first-party plugins (`plugins/` + `go:embed`) arrive with P2/P3 in
+and embedded first-party plugins (`plugins/` + `go:embed`) arrive with P2–P9 in
 [plan.md](plan.md).
 
 ## Run on Windows
@@ -237,19 +239,37 @@ internal/config  JSONC settings
 
 ## Roadmap
 
-The v0.1 prototype above is being refactored into a plugin-first architecture;
-[plan.md](plan.md) is the source of truth. Planned phases:
+The v0.1 prototype above is being refactored into a plugin-first architecture
+with **one-to-one feature parity with ttt**; [plan.md](plan.md) is the source of
+truth (the numbered parity matrix lives in §12). Phases:
 
+- **P0** prototype assets — done (core editor, syntax, LSP/git/search prototypes)
 - **P1** plugin kernel MVP — **done (2026-12-19)**: manifest/validator,
   contribution registry, Lua sandbox with permission-gated `oen` API, approval
   dialog, plugin state, lazy activation, failure isolation, output channels and
   safe mode
-- **P2** VS Code-like workbench — activity bar, sidebar, tabs, panel, status
-  bar, menus, unified quick input, settings UI, keybinding editor, find/replace
-- **P3** first-party plugins — explorer, search view, Git, terminal, problems,
-  output, tasks, bundled themes, icon themes, locales, Go/TS/Python/Markdown
-- **P4** AI plugin platform — provider/chat/completion/inline-edit APIs and an
-  optional reference plugin (no built-in model)
-- **P5** ecosystem — plugin SDK/CLI, registry, split editor groups, custom
-  editors
-- **P6** release hardening — packaging, performance gates, safe-mode recovery
+- **P2** VS Code-like workbench + core editing parity (T1, T2): five-region
+  workbench, command/keymap/settings/quick input, multi-cursor, folding, word
+  wrap, find/replace bar, splits up to 16 groups, sessions
+- **P3** workspaces, explorer, navigation and search (T3, T4): multi-root,
+  explorer CRUD/trash/filter, quick open, command history, sidebar ripgrep
+  search and replace
+- **P4** terminal, panels and apps (T5): full VT/PTY emulator, panel/editor
+  terminals, shortcut forwarding, shell integration, bottom/right panel,
+  Output panel, Apps and Open With
+- **P5** source control, diff, merge and PR (T6): staging/commit/history/blame,
+  editable unified/split/current-changes diffs, merge conflict editor, GitHub PR
+  review, Jujutsu, SCM providers
+- **P6** languages, LSP and toolchain (T7): 120+ grammars, full LSP method set
+  and multi-server merge, Language Tools catalog, formatting, code actions,
+  inlay hints, outline, Markdown preview
+- **P7** DAP debugger (T8): launch/attach, breakpoints, stepping, call stack,
+  variables/watch/evaluate, disassembly/registers
+- **P8** themes, appearance, welcome/help/update (T9): 22 bundled ttt themes +
+  `lazyvim`, 78-theme pack, full token schema, icon overrides, Options toggles,
+  welcome page, in-app update
+- **P9** plugin ecosystem parity (T10): full permission set, Lua API, 20+
+  widgets, panels/drawers/editor tabs, language packs, TS→Lua SDK, plugin panel;
+  AI extension points as an additive capability
+- **P10** platform, release and parity acceptance (T11): full CLI, single
+  instance, modifier keys, migration from ttt config, benchmarks, acceptance gate

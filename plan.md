@@ -1,8 +1,8 @@
 # one-editor-new 产品与开发计划（plan.md）
 
-> 更新日期：2026-12-19 ｜ 阶段：v0.2 插件优先（P0 原型 + P1 插件内核已完成）
+> 更新日期：2026-12-19 ｜ 阶段：v0.2 插件优先（P0 原型 + P1 插件内核已完成）｜ 功能目标：**与 ttt 一比一对齐**（§12）
 > 仓库：`F:/one-editor-new` ｜ 技术栈：Go 1.26 + tcell v3 ｜ 二进制：`bin/oen`
-> 交互与视觉基调：**VS Code 式交互 + LazyVim 式视觉 + ttt 式主题与功能呈现**
+> 交互与视觉基调：**VS Code 式交互 + LazyVim 式视觉 + ttt 功能全集一比一对齐**
 
 ## 0. 本次调整摘要
 
@@ -12,11 +12,12 @@
 | 交互标杆 | LazyVim / Neovim（leader、Dashboard、which-key 为主） | **VS Code**（活动栏、侧边栏、命令面板、快捷键、设置、插件管理、面板组织） |
 | 视觉语言 | LazyVim 全盘风格 | **仅视觉**借鉴 LazyVim（圆角浮层、胶囊徽标、bufferline 风格标签、渐变大字欢迎页） |
 | 主题与功能表现 | 单一 Catppuccin 风格主题 | **参考 ttt**：内置主题集合按 ttt 命名与规模组织；插件管理、权限确认、语言包、输出通道等功能呈现参考 ttt |
+| 功能范围 | 草案曾限定首批语言、单编辑组、DAP 仅预留、多根/PR/jj 不做 | **ttt 功能一比一对齐**：ttt 的全部用户可见功能与插件能力面逐项对齐（§12），不得作为可裁剪项；实现方式、默认键位与视觉可不同 |
 | 代码组织 | `internal/app` 直接持有全部功能 | `workbench`（壳层）+ `plugin`（宿主）+ `services`（库）+ 一方内置插件 |
-| 里程碑 | M0–M14 按功能平铺 | 保留已完成原型资产为 P0，旧 M7–M14 重排为 **P1–P6** |
+| 里程碑 | M0–M14 按功能平铺 | P0 原型资产、P1 插件内核已完成；其余按 ttt 对齐矩阵重排为 **P2–P10**（§8），每阶段以 T 编号验收 |
 
-原则性变化：**交互学 VS Code，视觉学 LazyVim，主题与功能呈现参考 ttt，能力靠插件生长。**
-`ttt/` 仍是只读参考目录（已 gitignore），不参与构建，不复制其源码与资产。
+原则性变化：**交互学 VS Code，视觉学 LazyVim，功能与 ttt 一比一对齐（§12），能力靠插件生长。**
+`ttt/` 仍是只读参考目录（已 gitignore），不参与构建；不直接复制源码，主题资产如移植按 ttt 许可证保留署名。**对齐项不得以"v1 边界"为由删除或无限期延后。**
 
 ## 1. 产品范围
 
@@ -32,33 +33,56 @@
 - 希望轻量但不想回到纯 Vim/Emacs 配置的开发者。
 - 插件作者：用声明式清单或少量 Lua 即可交付主题、语言包、语言支持或 AI 能力。
 
-### 1.3 v1 范围内（In Scope）
+### 1.3 功能范围（与 ttt 一比一对齐）
 
-1. **基础文本编辑**：非模态输入、光标/选区、撤销重做（可合并）、多光标、缩进/反缩进、
-   行移动/复制/删除、注释切换（规则来自语言配置）、括号配对、单缓冲区查找替换、大文件保护。
-2. **文件与工作区**：打开文件夹/文件、新建、保存/另存、自动刷新、最近文件、编码与换行符保真。
-3. **工作台（VS Code 式骨架）**：菜单条、活动栏、主侧边栏、右侧辅助侧边栏（AI/聊天）、
-   编辑区（标签栏 + 面包屑）、底部面板、状态栏、命令面板、快速输入、通知中心、右键菜单、鼠标支持。
-4. **统一命令与键位**：所有可触发动作 = 命令；支持上下文 `when` 条件、多段和弦键位、冲突检测、键位编辑 UI。
-5. **主题与样式引擎**：语义令牌驱动的主题系统（深色/浅色/高对比度）、图标主题（Nerd Font 与 plain 降级）、LazyVim 视觉原语的组件层。
-6. **国际化引擎**：英文内置；其他界面语言由"语言包"插件提供。
-7. **插件体系**：清单规范、贡献点、发现/审批/启用/禁用/卸载/重载、Lua 运行时、权限模型、激活事件、故障隔离、插件管理界面、从本地目录或 Git URL 安装、社区索引。
-8. **宿主服务（库）**：工作区文件、任务/进程执行、LSP 客户端、终端 PTY、搜索、SCM/Git、HTTP、持久化存储等；服务只提供能力，不决定 UI。
-9. **一方内置插件**：文件资源管理器、工作区搜索、源代码管理（Git）、终端、问题/输出、任务与测试运行、主题包、图标包、语言包、语言支持（Go/TypeScript/JavaScript/Python/Markdown）。
-10. **AI 扩展面**：核心不内置模型与网络调用；提供模型提供者、聊天视图、行内补全、行内编辑（diff 预览）、上下文与工具（含 MCP）等贡献点，并提供一个**可选**的官方参考插件，默认不启用、不带任何密钥。
-11. **平台**：Windows 10+（Windows Terminal 优先）、Linux、macOS；独立静态二进制（无 CGO）。
-12. **可恢复性**：安全模式（`--safe-mode` / `--disable-plugins`）、插件失败隔离、工作区信任。
+以下 11 个域覆盖 ttt 的全部用户可见功能与插件能力面；逐项编号、现状、验收阶段见 **§12 对齐矩阵**，
+每项都必须落地，不允许以"首批""预留"为由缺项：
+
+1. **编辑基础（T1）**：非模态编辑、多光标全套、行操作、文本变换、注释切换、代码折叠、软换行（含语言覆盖）、
+   缓冲区查找替换（大小写/正则/异步流式扫描/替换全部）、跳转行、滚动命令、括号匹配与配色、`.editorconfig`/缩进检测、
+   外部文件变化重载、链接交互、Markdown 预览、大文件保护、标签页 pin/reopen/移动/拖拽。
+2. **分屏与会话（T2）**：最多 16 个编辑组（右/下分屏、网格）、同文档多视图共享文本与撤销、标签拖拽换组、
+   分隔线调整、焦点切换、工作区会话恢复（标签/布局/分隔/焦点/光标位置与清理策略）。
+3. **工作区、资源管理器与导航（T3）**：多根工作区与工作区文件、CLI 打开文件夹/文件/多根、资源管理器完整增删改查/
+   Trash/筛选/紧凑目录/隐藏与忽略文件/跟随活动文件、快速打开、命令面板及历史/帮助主题、欢迎页收藏与最近、
+   大纲面板、克隆仓库、单文件窗口语义。
+4. **搜索（T4）**：ripgrep 驱动的侧边栏搜索（按文件分组计数、大小写/正则、包含/排除 glob、多根、防抖与选区预填）、
+   跨文件替换、结果树展开折叠与帮助。
+5. **终端、面板与外部应用（T5）**：完整 VT 终端模拟器（PTY、24-bit、scrollback、选择复制粘贴、shell integration、
+   快捷键转发、终端内链接/OSC8）、面板与编辑器终端标签、底部/右侧面板（终端/问题/引用/输出/插件面板）、
+   Apps 侧栏与 Open With、输出通道。
+6. **源代码管理、Diff 与合并（T6）**：Git 完整阶段化/提交/历史/提交详情/丢弃/Pull/Push/Sync/分支/Blame/gutter/
+   仓库监听、可编辑 Unified/Split/Changes-Only/Full-File diff、Current Changes、合并冲突 Text/两栏/三栏编辑器、
+   GitHub PR 评审与永久链接、Jujutsu（jj）、SCM 提供者抽象。
+7. **语言支持与工具链（T7）**：120+ 内置 TextMate 语法与外部语法/语法插件、语言模式选择器、LSP 全方法集与
+   多服务器合并、内置 23+ 语言服务器目录与 Language Tools、补全/签名帮助/路径补全/snippet、诊断行内与面板、
+   格式化（LSP + 外部 + formatOnSave）、Code Actions/Organize Imports/Fix All、重命名与引用、Inlay Hints、
+   服务器重启与日志、Outline、Markdown 预览、`.editorconfig`。
+8. **调试器（T8）**：DAP 全流程——Debug File、Run & Debug、launch/attach 配置与 `.oen/launch.json`、
+   适配器目录、断点随编辑移动与确认、会话控制与重启、Call Stack/Variables/Watch/Evaluate/变量 hover、
+   Disassembly/Registers/Flags/异常、调试输出通道、工具栏停靠。
+9. **主题、外观与界面（T9）**：22 套 ttt 内置主题 + 默认 `lazyvim` 主题 + 78 套扩展主题包、完整自定义主题 token 架构、
+   主题插件与实时预览、图标/字体图标开关与覆盖、边框/标签栏/行号栏/选区/动画/透明/指针形状/滚动条样式、
+   菜单条与 Options 全套开关、状态栏完整字段、欢迎页、关于/帮助/快捷键帮助、通知与对话框统一视觉。
+10. **插件系统与生态（T10）**：清单/安装/更新/卸载/重载/审计与系统目录共享批准、权限全集（面板/编辑器/文件/进程/
+    终端/网络 HTTP+RPC/事件/设置/输入/屏幕等）、Lua API 与面板/Widget 20+ 控件/命令/键位/文件处理器/终端模块/
+    command_line/抽屉/浮层/主题/语法/语言包/LSP/Formatter 插件、TS/JSX→Lua SDK、语言包 31 语言目录与更新、
+    插件测试工具链；AI 扩展点作为附加能力（不抵扣上述对齐项）。
+11. **平台与发布（T11）**：CLI 全部参数（多根、`--workspace`、`--welcome`、stdin、PR URL、file:line:col、`--exec`）、
+    单实例复用窗口、Windows/Linux/macOS（并评估 FreeBSD/Termux）、`keyboard.modifierKey`（Cmd/Super 方案）、
+    应用内更新、版本注入与发行包、性能与大文件回归、对齐验收套件。
 
 ### 1.4 明确不做（Out of Scope，v1）
 
+以下均为 ttt 本身不具备的能力或实现层面的非目标；**不包含任何 ttt 已有功能**：
+
 - 不兼容 VS Code 扩展 API，不运行 Node.js 扩展，不加载任意原生二进制作为插件。
-- 不内置大模型、不代管 API Key、不提供托管 AI 服务。
+- 不内置大模型、不代管 API Key、不提供托管 AI 服务（AI 仅通过插件扩展点与可选参考插件提供）。
 - 不做远程开发（SSH/容器/WSL 桥）、多人协作、Web/GUI 版本。
-- 不做笔记本（Notebook）、完整 DAP 调试器（只预留贡献点与键位，不在 v1 验收）、完整符号索引/语义重构平台。
-- 不做插件市场托管/付费/签名体系；v1 使用静态社区索引 + Git URL + 本地目录。
+- 不做插件市场托管/付费/自动签名体系；使用静态社区索引 + Git URL + 本地目录（与 ttt 同一模式）。
 - 不把 Vim 模式做进核心（可由插件提供按键拦截与模式状态）。
 - 不承诺 OS 级插件沙箱；权限与信任是应用层能力边界（见 §7.2）。
-- 不复制 ttt 源码或主题资产；只参考其主题命名、数量级与功能呈现方式。
+- 不做 ttt 之外的独立产品形态（如独立 GUI）；附加能力（AI 贡献点、插件优先进程模型）不得导致任何 ttt 功能缺失或降级。
 
 ### 1.5 设计原则
 
@@ -164,6 +188,9 @@ plugins/                一方插件源码目录（编译时 embed；含 plugin.
 - 编辑命令（全部有命令 ID，可改键）：光标移动（字符/词/行/文档/括号匹配）、选区扩展、
   输入/删除/缩进/反缩进、行上移/下移/复制/删除、注释切换、查找/替换（当前缓冲区，命中高亮、
   下一个/上一个、替换当前、全部替换）、多光标（添加下一个同词、列选择由终端能力决定，v1 至少支持添加下一个匹配与多光标编辑）。
+- 与 ttt 对齐的编辑能力（T1/T2）：多光标全套、代码折叠、软换行与语言覆盖、行/文本变换、跳转行、滚动命令、
+  括号匹配与配色、`.editorconfig` 与缩进检测/切换、外部文件变化重载、查找替换异步扫描与正则/大小写、
+  最多 16 个编辑组与共享文档多视图、会话恢复。
 - 语言相关但属于基础体验的部分通过**语言配置贡献**（注释符号、括号对、缩进规则、单词字符）实现，核心不硬编码语言表。
 
 ### 3.2 工作台（workbench）
@@ -180,7 +207,7 @@ plugins/                一方插件源码目录（编译时 embed；含 plugin.
 
 - **固定区域 + 贡献槽位**：插件只能向已定义槽位贡献内容（视图、状态项、菜单项、面板标签），不能替换整个壳层。
 - 编辑区：标签栏（图标、脏点、关闭、拖拽排序、溢出）、面包屑（文件 > 符号，符号来自语言插件）、欢迎页（无文件时，LazyVim 风格大字 Logo + 快捷入口 + 最近文件）。
-- v1 为单编辑组多标签；数据结构按"编辑组"抽象，分屏编辑组在 P5 落地。
+- 支持最多 16 个编辑组（右/下分屏、网格、拖拽标签换组、共享文档多视图独立光标/滚动、分隔线调整、活动组边框高亮），与 ttt T2 对齐。
 - 面板：问题（诊断聚合）、输出（按通道：插件/语言服务/任务/搜索）、终端、插件自定义面板；面板可最大化、可调整高度。
 - 通知：右下角 toast + 通知中心（历史、严重级别、动作按钮）；与输出通道联动（"查看输出"）。
 - 焦点：显式焦点栈（活动栏/侧栏/编辑区/面板/浮层），`Esc` 返回编辑区；鼠标点击与键盘循环一致。
@@ -302,12 +329,12 @@ plugins/                一方插件源码目录（编译时 embed；含 plugin.
 | 界面定制 | `viewsContainers` / `views` / `panels` / `statusBarItems` / `menus` / `keybindings` / `commands` / `configuration` / `welcomeItems` | 活动栏容器、侧栏/面板视图、状态项、菜单、键位、命令、设置 schema、欢迎页项 | 工作台 |
 | 主题 | `themes`（颜色）/ `iconThemes` | 颜色令牌集、图标映射 | 主题引擎 |
 | 语言包 | `locales` | 界面文案目录（locale、名称、消息表） | i18n 引擎 |
-| 常见扩展 | `scmProviders`(预留 P5) / `customEditors`(预留 P5) / 通用视图与命令 | Git 提供者、自定义编辑器、通用工具面板 | 对应服务/工作台 |
+| 常见扩展 | `scmProviders`(P5) / `customEditors`(P9) / 通用视图与命令 | Git 提供者、自定义编辑器、通用工具面板 | 对应服务/工作台 |
 | 生命周期 | `activationEvents` | 懒激活触发条件 | 插件宿主 |
 
-贡献点分级：`v1 稳定`（上表除标注预留外）与 `预留`（P5 启用，先冻结字段含义）。
+贡献点分级：`v1 稳定`（上表除标注预留外）与 `预留`（按 §12 矩阵在 P5/P9 启用，先冻结字段含义）。
 
-P1 已实现并校验的贡献点：`commands`、`views`、`statusBarItems`、`themes`、`locales`、`configuration`（激活事件支持 `onStartup`、`onCommand:*`、`onView:*` 及隐式命令/视图激活）。其余贡献点随 P2/P3 的工作台与语言/主题服务逐步启用；当前清单中出现未实现的贡献点会记录 warning 并忽略。
+P1 已实现并校验的贡献点：`commands`、`views`、`statusBarItems`、`themes`、`locales`、`configuration`（激活事件支持 `onStartup`、`onCommand:*`、`onView:*` 及隐式命令/视图激活）。其余贡献点随 P2–P9 阶段逐步启用（以 §12 对齐矩阵为准）；当前清单中出现未实现的贡献点会记录 warning 并忽略。
 
 ### 4.4 运行时与 API
 
@@ -318,7 +345,7 @@ P1 已实现并校验的贡献点：`commands`、`views`、`statusBarItems`、`t
   `oen.notifications`、`oen.events`、`oen.ai`（AI 贡献与调用）、`oen.i18n`。
 - 执行模型：声明式贡献在注册阶段解析，不执行代码；事件回调在主循环内执行并受调用预算（指令数 / 时长）保护；
   耗时操作必须调用异步作业 API 并返回进度、支持取消，结果回主循环生效。
-- 扩展语言 SDK：v1 仅 Lua；TypeScript/JSX → Lua 编译工具链作为 P5 可选生态项，不引入运行时 Node.js。
+- 扩展语言 SDK：v1 仅 Lua；TypeScript/JSX → Lua 编译工具链在 P9 交付（对齐 ttt，不引入运行时 Node.js）。
 
 ### 4.5 激活与生命周期
 
@@ -419,32 +446,38 @@ P1 已实现并校验的贡献点：`commands`、`views`、`statusBarItems`、`t
 
 ### 5.5 主题与图标
 
-- 主题参考 ttt 的组织方式：名称、明暗类型、色板语义化、ANSI 16 色、diff/诊断/语法完整覆盖；
-  文件格式使用本项目的语义令牌（见 §3.5），不直接使用 ttt 文件格式。
-- **默认视觉**：内置 `lazyvim` 主题（视觉语言来自 LazyVim：圆角浮层、胶囊状态元素、bufferline 风格标签、渐变大字欢迎页）。
-- **内置主题集**（参考 ttt 内置主题命名与规模，首批约 24 套）：
-  `default-dark`、`default-light`、`lazyvim`、`one-dark`、`dracula`、`nord`、`monokai`、`solarized-dark`、`solarized-light`、
-  `vscode-dark-plus`、`high-contrast-dark`、`high-contrast-light`、`aurora`、`bubblegum`、`hotline`、`neon-dark`、
-  `patagonia`、`rainy-day`、`rainy-day-dark`、`turbo-vision`、`ukiyo-e`、`vermeer`、`virtru-dark`、`zenith`；
-  另有可选艺术主题扩展包（参考 ttt 的装饰性主题系列，按需安装）。
-- 图标主题：`icons-nerd`（默认，Nerd Font 字形）与 `icons-plain`（纯 ASCII/Unicode 回退）；
-  支持文件扩展名、特殊文件名、文件夹开合状态。
-- 验收：主题面板实时预览；切换主题后语法、诊断、diff、终端 ANSI、浮层全部一致；
-  主题缺令牌有回退；`icons-plain` 下无方块字符。
+- **与 ttt 一比一对齐**（T9）：内置主题同名同数量、完整 token 架构、主题插件、实时预览、自定义主题目录、
+  78 套扩展艺术主题包、图标覆盖与字体图标开关。文件格式使用本项目语义令牌（见 §3.5），不直接沿用 ttt JSON 结构；
+  如移植 ttt 资产按 MIT 许可保留署名。
+- **默认视觉**：额外内置 `lazyvim` 主题作为默认外观（视觉语言来自 LazyVim：圆角浮层、胶囊状态元素、
+  bufferline 风格标签、渐变大字欢迎页），信息架构与功能呈现对齐 ttt。
+- **内置主题集（对齐 ttt 22 套）**：`aurora`、`bubblegum`、`default-dark`、`default-light`、`dracula`、
+  `high-contrast-dark`、`high-contrast-light`、`hotline`、`monokai`、`neon-dark`、`nord`、`one-dark`、`patagonia`、
+  `rainy-day`、`rainy-day-dark`、`solarized-dark`、`solarized-light`、`turbo-vision`、`ukiyo-e`、`vermeer`、
+  `virtru-dark`、`zenith`；加 `lazyvim` 共 23 套随二进制内置。
+- **扩展主题包**：对齐 ttt 的 78 套艺术主题（`01-vermeer` … `78-acid` 等），作为可选主题包提供下载/安装入口，
+  不增大基础二进制。
+- 主题 token 覆盖（对齐 ttt）：`default`/`success`/`danger`/`warning`/`conflict` 等语义色、完整语法 token、
+  diff 全子项（含 merge 的 `diff.current`/`diff.incoming` 强调色与背景）、terminal ANSI 16 色、边框/按钮、
+  `editor.highlight`/`editor.highlightStrong`/`editor.note`、继承规则与例外、`bold`/`italic`、空 `fg`/`bg` 使用终端原生色。
+- 图标主题：`icons-nerd`（Nerd Font 字形，行为等价 ttt `appearance.icons: nerd-font` + `icon overrides` 用户覆盖）
+  与 `icons-plain`（纯 ASCII/Unicode 回退），支持文件/扩展名/特殊文件名/目录开合与用户覆盖。
+- 验收：主题选择器实时预览（方向键预览、Enter 应用、Esc 还原）；切换后语法、诊断、diff（含合并冲突）、
+  终端 ANSI、浮层全部一致；主题缺令牌有回退；`icons-plain` 下无方块字符；插件主题禁用保留、卸载移除。
 
 ### 5.6 常见扩展
 
 | 插件 | 类型 | 能力 | 阶段 |
 | --- | --- | --- | --- |
-| `oen.explorer` | 一方内置 | 文件树视图、增删改重命名、拖拽、git 徽标、跟随当前文件 | P3 |
-| `oen.search` | 一方内置 | 侧边栏搜索视图：rg/Go 搜索、包含/排除、大小写/正则/整词、替换预览、结果树 | P3 |
-| `oen.scm-git` | 一方内置 | 状态栏分支、变更列表、暂存/取消暂存、行级 gutter、diff 打开、提交（基础） | P3 |
-| `oen.terminal` | 一方内置 | 底部终端面板、多会话、PTY、关闭后焦点恢复 | P3 |
-| `oen.problems` / `oen.output` | 一方内置 | 问题聚合视图（按文件/严重级别）、输出通道管理 | P3 |
-| `oen.tasks` | 一方内置 | 任务运行、测试视图、问题匹配器 | P3 |
-| `oen.themes` / `oen.icons` / `oen.locales` | 一方内置/按需 | 主题集、图标主题、语言包 | P3 |
-| `oen.welcome` / `oen.whichkey` | 一方内置 | 欢迎页、和弦提示（LazyVim 视觉） | P2/P3 |
-| 社区常见 | 第三方 | 书签、TODO 扫描、项目/会话管理、HTTP 客户端、取色器、Vim 模式、Docker、数据库、Markdown 预览 | P5 生态 |
+| `oen.explorer` | 一方内置 | 文件树视图、完整 CRUD/Trash/筛选/紧凑目录/隐藏与忽略/跟随活动文件、git 徽标与状态色、跟随当前文件 | P3 |
+| `oen.search` | 一方内置 | 侧边栏搜索视图：rg 驱动、大小写/正则、包含/排除 glob、多根、防抖与选区预填、跨文件替换、结果树 | P3 |
+| `oen.scm-git` + `oen.scm-jj` | 一方内置 | 完整 Git/JJ：staging/丢弃/提交/历史/详情/Blame/gutter/diff/合并冲突/PR/远端操作/仓库监听 | P5 |
+| `oen.terminal` | 一方内置 | 完整终端模拟器（VT/PTY/24-bit/scrollback/选择复制/链接/shell integration/快捷键转发）、面板与编辑器标签 | P4 |
+| `oen.problems` / `oen.output` / `oen.references` | 一方内置 | 问题聚合（多服务器诊断）、输出通道（LSP/debug/插件/formatter）、引用结果列表 | P4（框架）/P6（LSP 数据） |
+| `oen.tasks`（附加） | 一方内置 | 任务运行、测试视图、问题匹配器（ttt 无内建任务系统，属超出对齐的附加能力） | P9 |
+| `oen.themes` / `oen.icons` / `oen.locales` | 一方内置/按需 | 主题集（22+1）与 78 扩展包、图标主题与覆盖、语言包目录与更新 | P8/P9 |
+| `oen.welcome` / `oen.whichkey` | 一方内置 | 欢迎页（收藏/最近/快捷入口）、和弦提示（LazyVim 视觉） | P8 / 可选 |
+| 社区常见 | 第三方 | 书签、TODO 扫描、项目/会话管理、HTTP 客户端、取色器、Vim 模式、Docker、数据库等（对齐 ttt 社区插件能力） | P9 生态 |
 
 边界：上述常见扩展全部以插件形式存在（一方内置也走清单与 API）；核心只提供视图槽位、任务、SCM、终端、搜索等服务库与贡献点。
 
@@ -512,6 +545,7 @@ P1 已实现并校验的贡献点：`commands`、`views`、`statusBarItems`、`t
 | `Ctrl+Q` | 退出（有未保存修改需二次确认） | |
 
 所有键位写入键位编辑 UI 与文档；Windows Terminal 无法传递的组合键会标注并在键位编辑器中给出替代建议。
+内置 **`ttt` 键位预设**（`keymap.preset: "ttt"`）：一键还原 ttt 默认快捷键与 `Ctrl+K` 和弦（`Ctrl+P` 命令面板、`Ctrl+K P` 快速打开、`Ctrl+T` 终端、`Ctrl+R` 替换等），保证迁移用户零成本；命令集合与语义两者完全一致。
 
 ### 6.4 一致性规则（验收清单）
 
@@ -551,12 +585,15 @@ P1 已实现并校验的贡献点：`commands`、`views`、`statusBarItems`、`t
 
 ### 7.1 v1 边界
 
-- 单窗口、单编辑组多标签；分屏编辑组、标签拖拽分屏放 P5。
-- 语言支持首批 Go、TypeScript/JavaScript、Python、Markdown；其他语言靠插件，不保证首日齐全。
-- 调试只保留键位与 `debugAdapters` 字段，不做 DAP 验收。
-- AI 只交付扩展面与参考插件，不承诺任何模型质量、额度或可用性。
-- 插件分发仅社区索引 + Git + 本地目录；不做在线市场后台、评分、付费、自动签名验证。
-- 工作区信任：打开含 `.oen/plugins` 等未信任内容时默认不激活工作区插件与自动任务。
+- **功能边界 = ttt 功能全集**：§12 矩阵 T1–T11 的每一项都在 v1 范围内（按 P2–P10 分阶段交付），
+  包括多根工作区、最多 16 个编辑组、完整 Git/Diff/合并编辑器/PR/jj、完整 DAP 调试器、终端模拟器、Apps、
+  欢迎页/更新、22+78 主题、31 语言包、120+ 语法、23+ 语言服务器目录、完整插件 Widget/面板/TS SDK 能力面。
+- 允许的实现差异仅限 §12.0 列出的 5 条（默认键位与 `ttt` 预设、视觉 LazyVim 化、`oen` 插件 API 命名与兼容层、
+  配置/元数据目录 `.oen` 与迁移、主题文件内部格式重建）；除此之外不得以"设计选择"为由简化行为或删减边缘能力。
+- 平台：优先 Windows 10+（Windows Terminal）、Linux、macOS；FreeBSD/Android Termux 作为 P10 评估项，
+  不阻塞三桌面平台验收。
+- 插件分发：静态社区索引 + Git URL + 本地目录 + 系统目录共享批准（对齐 ttt），不做在线市场后台与付费体系。
+- 第三方插件与一方内置插件均可禁用；启用/禁用、权限、主题、语言包等状态必须跨重启保留。
 
 ### 7.2 安全边界（必须如实告知用户）
 
@@ -602,7 +639,7 @@ P1 已实现并校验的贡献点：`commands`、`views`、`statusBarItems`、`t
 | `app` | 单体内核（bufferline/explorer/dashboard/which-key/grep 浮层等） | 拆分为 `workbench` + 内置插件；视觉原语保留 |
 | 编辑器查找替换原语 | `FindAll` / 单步 `ReplaceMatches` | 核心编辑命令（UI 接线在 P2） |
 
-旧计划中未完成的能力（查找条 UI、问题面板、终端、软换行、多光标、会话恢复、主题选择器等）不再按旧 M 编号推进，统一并入下方 P2/P3。
+旧计划中未完成的能力（查找条 UI、问题面板、终端、软换行、多光标、会话恢复、主题选择器等）不再按旧 M 编号推进，统一并入下方 P2–P10（以 §12 对齐矩阵编号为准）。
 
 ### P1 插件内核 MVP（已完成，2026-12-19）
 
@@ -621,66 +658,145 @@ P1 已实现并校验的贡献点：`commands`、`views`、`statusBarItems`、`t
 验收：安装并启用夹具插件后命令出现在命令面板并可执行；越权调用被拒绝并提示；禁用后命令与视图立即消失；
 报错插件不影响编辑器；安全模式零插件加载；全部自动化测试通过。
 
-交接给 P2/P3（P1 明确未包含）：
+交接给 P2–P10（P1 明确未包含，详见 §12 与 §8）：
 
 - 插件视图/状态栏项在界面中的渲染（当前在注册表与管理器中生效，尚无视图宿主）；插件管理侧栏视图；Output 面板。
 - `internal/quickinput` 独立包抽取（当前复用既有 palette 浮层 + App 级审批框）。
 - `plugins/` 一方插件源码目录与 `go:embed` 内置插件（管理器已支持 `Builtin fs.FS`，App 装配口已留）。
 - 其余贡献点（语言、LSP、AI、键位、菜单等）的清单结构与消费。
 
-### P2 VS Code 化工作台与基础编辑完善
+> 阶段编排说明：原 P2–P6 已按 **ttt 功能一比一对齐矩阵（§12）** 重排为 P2–P10。每个阶段完成的硬标准 =
+> 对应 T 编号全部通过验收并有自动化测试/编号冒烟用例；任何 T 编号不得被静默移出当前阶段。
 
-目标：把"壳"和交互骨架做成 VS Code 手感，插件有稳定的落点。
+### P2 VS Code 化工作台 + 核心编辑对齐（T1、T2，命令/键位/设置/浮层/菜单框架）
 
-- 五区布局：菜单条、活动栏、主侧边栏、编辑区标签栏/面包屑/欢迎页、底部面板、状态栏、右侧辅助侧边栏。
-- 快捷键体系：`when` 上下文、和弦键位、键位编辑 UI（`Ctrl+K Ctrl+S`）、默认键位迁移到 VS Code 习惯（见 §6.3）。
-- 设置 UI（schema 驱动、搜索、分类、`settings.json` 双向同步）、通知中心、右键菜单、焦点管理、鼠标（标签、侧栏、面板、拖拽）。
-- 核心编辑补全：查找替换条（命中高亮/当前命中/下一个/替换/全部替换单步撤销）、多光标（至少 `Ctrl+D` 与 `Alt+Click`）、
-  行移动/复制/删除、注释切换、缩进/反缩进、软换行开关、大文件保护。
-- 欢迎页（LazyVim 风格）、which-key 和弦提示（可选内置插件）。
+目标：工作台骨架与编辑器基础能力达到 ttt 同等水平。
 
-验收：仅用键盘与鼠标分别完成"打开文件→多光标编辑→查找替换→改键→切主题→退出"；快照测试覆盖各区域；
-插件贡献的视图/状态项/菜单能正确渲染并在禁用后消失；`--safe-mode` 下全部基础编辑可用。
+- 工作台：菜单条、活动栏、主侧边栏、编辑区、底部面板、状态栏、右侧辅助侧边栏；通知/对话框/右键菜单/焦点栈/鼠标。
+- 键位：`when` 上下文、多段和弦、键位编辑 UI、`ttt` 键位预设；命令注册表与命令面板、快速输入统一原语（`internal/quickinput`）。
+- 设置：JSONC 设置 + 用户/工作区作用域 + schema 驱动设置 UI + 格式化校验；配置损坏提示与备份。
+- 编辑：T1 全部（多光标整套、行操作与文本变换、注释切换、折叠、软换行与语言覆盖、查找替换条含正则/大小写/异步扫描计数/
+  Stop/替换全部、跳转行、滚动命令、括号匹配与配色、自动 indent/dedent/auto closing/auto surround、缩进检测与
+  `.editorconfig`、外部变化重载、链接、大文件保护、标签 pin/reopen/move）。
+- 分屏与会话：T2 全部（最多 16 组、共享文档多视图、拖拽换组、分隔调整、焦点切换、会话恢复与清理）。
+- 验收：键盘/鼠标分别完成 ttt editor.md 与 reference/keybindings.md 中全部编辑与分屏操作；
+  快照覆盖各区域；`--safe-mode` 下基础编辑可用；T1/T2 全部编号勾选。
 
-### P3 一方插件迁移与基线功能
+### P3 工作区、资源管理器、导航与搜索（T3、T4）
 
-目标：工作台中不残留具体功能实现，全部迁为可禁用的一方内置插件。
+- T3 全部：多根工作区与 `.oen` 工作区文件、CLI 打开语义（多根/文件/行:列/单文件窗口）、资源管理器全功能
+  （CRUD、Duplicate 命名、Trash 三平台、Open in Terminal、Reveal+autoReveal、compact folders、hidden/gitignored、
+  git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局持久化）、快速打开（`?` 帮助主题、最近命令历史）、
+  命令面板历史与帮助、Outline 入口（符号数据 P6 接入）、克隆仓库。
+- T4 全部：侧边栏搜索视图与 ripgrep（rg 缺失时 Go 回退）、分组计数、选区预填、防抖、大小写/正则、包含/排除 glob、
+  多根、跨文件替换、展开折叠/清除/帮助。
+- 验收：在含多根/嵌套目录/忽略文件/未跟踪文件/非 ASCII 路径的工作区中跑通全部交互；T3/T4 编号勾选。
 
-- 迁移/交付：`oen.explorer`、`oen.search`（侧边栏搜索视图 + 替换）、`oen.scm-git`、`oen.terminal`、`oen.problems`/`oen.output`、`oen.tasks`。
-- 主题/图标/语言包：主题集（约 24 套）与主题选择器、`icons-nerd`/`icons-plain`、i18n 引擎 + `zh-CN` 参考语言包。
-- 语言插件：`oen.lang-go`、`oen.lang-ts`、`oen.lang-python`、`oen.lang-markdown`；宿主 LSP 服务声明式接入（`gopls` 等缺失时降级）。
-- 架构守卫测试：`core`/`editor` 零 UI/服务依赖；`workbench` 零 `git`/`lsp`/`search` 导入；所有功能可由插件清单禁用。
-- 会话恢复（最近文件、标签与光标位置）并入工作区/会话内置插件。
+### P4 终端、面板与外部应用（T5）
 
-验收：逐个禁用内置插件，工作台不崩溃且核心编辑不受影响；搜索/资源管理器/终端/SCM 行为回归测试通过；
-语言插件在装有 `gopls` 时通过集成测试、未安装时跳过；主题切换与 `icons-plain` 验收通过。
+- 完整终端模拟器（PTY/VT 转义/24-bit/256 色/alternate screen/scrollback/鼠标滚轮/Shift+PgUp/PgDn/选择复制粘贴/
+  Ctrl+V 行为/终端选择样式/padding_x/shell 与 args）、面板与编辑器终端标签、重命名、关闭与退出策略、
+  shell integration（OSC133/bash rcfile）、快捷键转发（SendNextKey/forwardShortcuts/Ctrl+F6）、
+  终端链接与 OSC8 native、终端 ANSI 主题联动。
+- 底部/右侧面板框架（Terminal/Problems/References/Output/插件面板）、停靠切换、taller/shorter、
+  focus/restoreVisibility、面板标签顺序。
+- Output 面板多通道（LSP 日志、debug:<target>、formatter、插件输出、search/update、清空/切换）。
+- Apps 侧栏全功能（配置模型、{file}/{dir}/{workspace} 占位符、location editor|panel、keepOpen、Open With、
+  Open Current File With、运行中聚焦、Add App/Remove App、App: 命令、侧边栏/面板焦点循环）。
+- 验收：真实 shell（bash/zsh/fish 或可用的 Windows shell）交互测试；VT 转义夹具与 PTY 集成测试；T5 编号勾选。
 
-### P4 AI 插件平台
+### P5 源代码管理、Diff、合并与 PR（T6）
 
-目标：把 AI 做成"一等扩展点"而不是核心功能。
+- Git 变更面板全流程（staged/unstaged、目录级、a/u/d/D、帮助、多根分组、内联提交与历史消息分页、Pull/Push/Sync/
+  New Branch/Refresh、watcher 与轮询、每个仓库菜单）；提交历史与详情（分页、树、控件导航、折叠展开）。
+- Diff 视图（同标签 `(diff)`/`(staged)` 可编辑、Unified/Split、Changes Only/Full File、上下文缺口、语法高亮叠加、
+  双侧 Find、Word Wrap、High Contrast、gutter highlight/signs/colored、滚动条 marks、compact/extended、Current Changes、
+  Next/Prev file/hunk、Toggle Inline Diff、默认选项与上下文行数配置）。
+- 合并冲突编辑器（Text/Two Column/Three Column、Results 可编辑、reviewed 计数、批量接受、Swap/Keep Neither/
+  Mark Resolved/Reset/Finish+stage、草稿恢复、工具栏位置、布局默认、F6/Space 等键盘）。
+- Git gutter（index 基线、未暂存清空、unmerged 回退 HEAD、滚动条 1/8 标记可点击、开关）、Explorer 状态颜色、
+  状态栏分支与 Blame（作者/相对时间/摘要）。
+- GitHub PR 评审（CLI URL / URL+本地目录、Changes 面板、diff、PR 打开/关闭、永久链接、认证/错误提示）。
+- Jujutsu：自动检测、单区 Changes、jj commit/restore/undo、历史/change id/bookmarks、gutter/diff 基线、
+  不支持的 Git 操作禁用；SCM provider 抽象（Baseline/Change/History/Revision/Committer/Discarder）。
+- 验收：在真实 git 仓库（含多根、冲突、重命名、未跟踪、子目录）与 jj 仓库夹具上跑通；PR 用本地 HTTP 夹具或录制的
+  GitHub API 响应测试；T6 编号勾选。
 
-- `ai.*` 贡献点与 `oen.ai` API：提供者、聊天参与者、行内补全、行内编辑（diff 预览）、上下文、工具/MCP。
-- 右侧辅助栏聊天视图（流式、停止/重试、引用、上下文范围确认、权限提示）；行内 diff 预览与单步撤销。
-- 可选官方参考插件（默认禁用、无内置密钥）+ 假提供者测试夹具；输出通道记录请求元信息（默认不记录内容）。
+### P6 语言支持、LSP 与工具链（T7，含 Problems/References/Outline 数据接入）
 
-验收：假提供者下完成流式对话、取消、行内补全、内联修改应用/拒绝/撤销；权限不足时拒绝并给出可操作提示；
-未安装 AI 插件时界面无 AI 入口、核心无网络调用。
+- 120+ 内置 TextMate 语法（沿用 textmate-go 并补齐 ttt 内置语法清单）、外部语法与语法插件、语言模式选择器（每标签）。
+- LSP 客户端扩展到 ttt `lsp-features.md` 全方法集：completion resolve/additionalTextEdits、signatureHelp、hover、
+  definition/implementation/typeDefinition、references、rename（多文件 workspace edit）、formatting/rangeFormatting、
+  codeAction/source actions、inlayHint+resolve+refresh、push/pull diagnostics、workspace diagnostics。
+- 多服务器（order/primary/合并/grace period/编辑所有权）、Language Tools 目录（23+ 服务器、未安装提示与安装链接、
+  formatters/debug adapters 目录）、`lsp.servers` 完整字段（rootMarkers/languages/init options/settings/inlayHints/overrides）、
+  服务器重启与日志通道、LSP 状态指示。
+- 补全体验（自动 debounce、live filter、文档、snippet 展开与撤销分组、路径补全 `./`/`../`/绝对路径、Ctrl+Space/Ctrl+U、
+  signatureHelp 触发）、hover 综合（多服务器+诊断+调试值）、多目标导航下拉、Find All References 面板、Outline 侧栏、
+  重命名 saveOnRename、codeActionsOnSave、formatOnSave（外部优先、5s 超时、空输出拒绝、失败通知）。
+- Problems 面板、References 面板、状态栏诊断与 LSP 指示联动；Markdown 预览（源/预览切换、rememberViewState、
+  wrapWidth、未保存内容、滚动/选择/复制/折叠 details、终端图形图片按支持情况）。
+- 验收：`gopls` 集成测试（不存在则 Skip）；用测试内假 LSP 服务器覆盖多服务器合并、inlay hints、pull diagnostics、
+  格式化、code actions、rename、references、signatureHelp；T7 编号勾选。
 
-### P5 生态与工作台增强
+### P7 调试器 DAP（T8）
 
-- 插件 SDK/CLI（脚手架、清单校验、打包、测试夹具）；可选 TypeScript→Lua 编译支持；社区索引维护；
-- 分屏编辑组、拖拽分屏、标签拖放；自定义编辑器贡献点（如 Markdown 预览、JSON 树查看）；
-- `scmProviders` 通用化、`debugAdapters` 接入评估、测试视图增强；更多语言插件与示例插件（Vim 模式、书签、TODO、HTTP 客户端）；
-- 插件更新/回滚体验、依赖声明、推荐插件（工作区推荐）；工作区信任与系统目录管理增强。
+- DAP 客户端（stdio/TCP/pipe、launch/attach、hooks、evaluateForHovers 等 override）、适配器目录与 Language Tools 集成。
+- Debug 侧栏：Debug File recipes、Run & Debug（F5）、Configure 生成/编辑 `.oen/launch.json`（回退 `.vscode/launch.json`）、
+  launch.json 字段/变量替换/attach 表单（PID pickProcess、address/port）。
+- 断点（gutter 切换、按工作区持久化、语言过滤、验证/调整/待确认、随未保存行编辑移动、删除/重载确认、重叠处理、保存映射）。
+- 会话与检视：F5/F10/F11/Shift+F11/Shift+F5、Pause、Restart（native/relaunch/reattach）、浮动工具栏停靠、
+  Call Stack、Variables 分页、Watch（工作区持久化）、Evaluate Expression、变量 hover、Add to Watch、复制、Disassembly/
+  Source+Disassembly、Registers、Flags、异常、`debug:<target>` 输出、integratedTerminal console。
+- 验收：Delve（Go）真实调试集成测试（不存在则 Skip）+ 测试内假 DAP 服务器覆盖全套 UI 流程；T8 编号勾选。
 
-验收：脚手架一条命令生成可运行插件；示例 Vim 模式插件只通过公开 API 实现基本模式切换并能完全卸载；
-分屏与自定义编辑器有快照测试。
+### P8 主题、外观、欢迎页、帮助与更新（T9）
 
-### P6 发布与加固
+- 22 套 ttt 同名内置主题（按本项目语义令牌重建）+ `lazyvim` 默认主题；完整 token 架构与继承/例外/空值原生色规则；
+  主题文件目录与 theme 插件（禁用保留、卸载移除）；主题选择器实时预览；78 套扩展艺术主题包与安装入口。
+- 外观定制：图标覆盖与 Nerd Font/plain 开关、边框样式、标签栏样式（extended/hidden/auto-hide）、行号栏样式
+  （minimal/compact/extended）、选区样式（editor/terminal/plugin）、首缩进参考线高亮、尾随换行、透明背景、动画开关、
+  指针形状（OSC22）开关、滚动条字形 legacy/block、括号配色、Markdown wrap、Diff 外观开关、状态栏完整字段。
+- 菜单条与 Options 全套子菜单（Appearance/Editor/Explorer/Diff Views/Git Files/Markdown/Terminal/Code Assist），
+  所有开关即时生效并写回 settings；alt 菜单加速键、隐藏菜单条时仍可弹出。
+- 欢迎页（LazyVim 视觉 + ttt 结构：Logo、快捷菜单、Favorites/Recent、版本/链接）、关于对话框、Help 主题与
+  changes/explorer/search 快捷键帮助面板、统一通知/Toast/确认框/抽屉视觉。
+- 应用内更新（startupCheck、daily/everyLaunch、lastUpdateCheckAt 落 state.json、Check for Updates 对话框、
+  显式安装与重启、失败静默）。
+- 验收：主题遍历快照测试（23 套内置 + 插件主题）；Options 每个开关有状态回写与生效测试；T9 编号勾选。
 
-- 跨平台构建脚本（Windows/Linux/macOS 压缩包）、版本注入、发布说明；启动耗时与内存基准纳入 CI 门禁。
-- 崩溃/插件失败恢复、安全模式入口、配置迁移、大文件与低色终端回归；文档、截图/GIF、插件作者指南与 API 参考。
-- 发布验收：全新机器只拷贝二进制即可完成"打开→编辑→装主题插件→装语言插件→搜索→终端→卸载"全流程。
+### P9 插件系统与生态全量对齐（T10，含 AI 附加扩展点）
+
+- 清单补齐：grammars/themes/locales/lsp/formatter 等声明在安装期落盘登记；TypeScript/JSX → Lua SDK 与脚手架；
+  可选 `require("ttt")` 兼容加载层（映射到等价 `oen` API，不保证 ABI 级完全兼容，覆盖 ttt 文档列出用法）。
+- 安装/管理全流程：插件面板（All/Featured/Plugins/Language/LSP/Formatter 分类、Installed 列表、详情、启用/停用/更新/
+  卸载/重载、从 URL/本地/索引安装、⋮ 菜单、社区标识）、系统目录 + 共享管理员批准、plugins.enabled、选择样式、
+  许可证/来源提示；语言包 31 语言目录（下载/切换/回退英文/自动更新/commit 缓存）与设置界面。
+- 权限全集（对齐 ttt 权限表）：panel.*、commands、keybindings、editor.read/write、fs.read/write、system.exec/env、
+  terminal.control/read/palette、network.http/rpc、events.file/editor、settings/settings_keys、storage、
+  clipboard.read、input、screen.read；审批/扩权重新确认/共享批准。
+- Lua API 全量：`oen.register` 等价（sidebar/bottom/drawer/editor tabs/自定义编辑器/file handlers/commands/keybindings/
+  events）、命令调用与列表、状态项、剪贴板、插件目录/平台信息、定时器/debounce、install/uninstall 钩子、markdown()、
+  json/regex/text 模块、graphics()、通知/确认/信息面板/toast/dialog/drawer、command_line 模块、terminal 模块、
+  open_file/open_diff/open_readonly/open_changes/refresh_changes、模块化 Widget API（Label/Title/Key-Value/Tree/List/
+  Button/Checkbox/Input/VStack/HStack/ScrollView/Box/Divider/Dropdown/Progress/Table/Tabs/Pager/Markdown/Image）
+  与事件/焦点/主题令牌体系。
+- 插件开发者体验：单插件热重载、插件测试夹具/`--plugin` 调试、开发者文档、错误日志与禁用策略。
+- 附加（超越 ttt，不抵扣任何 T 项）：AI 扩展点（providers/chat participants/completion providers/inline actions/
+  context providers/tools/MCP）与可选官方参考插件（默认禁用、无密钥）。
+- 验收：将 ttt 文档/社区列出的代表性插件场景（主题、语言包、语法、侧栏面板、底部面板、抽屉、编辑器标签、终端、
+  文件处理器、命令/键位、文件存储、定时器）以夹具插件验证；T10 编号勾选；旧 P1 夹具继续通过。
+
+### P10 平台、发布与对齐验收（T11）
+
+- CLI 全集（多根、`--workspace`、`--welcome`、stdin/`-`、PR URL、file:line:col、`--exec` 等）与单实例 reuseWindow（IPC）。
+- `keyboard.modifierKey`（control+super/super）与 macOS Command 配置支持；Super 快捷键标签。
+- 跨平台构建与发行（Windows/Linux/macOS 压缩包、版本注入、安装脚本/包管理器评估、FreeBSD/Termux 评估）、
+  应用内更新落地、关于/版本信息、配置/工作区目录从 `~/.config/ttt`、`.ttt/` 的导入迁移工具。
+- 性能基准（启动、按键延迟、万行文件、大文件阈值、终端吞吐、搜索取消、插件懒激活）、崩溃恢复、安全模式、
+  低色/无 Nerd Font 终端回归；文档、截图/GIF、插件作者指南与 API 参考。
+- 对齐验收：按 §12 矩阵逐项勾选 T1–T11 全部编号（自动化测试优先，无法自动化的提供编号手工冒烟脚本）；
+  未勾选项不得发布 v1.0。
 
 ## 9. 测试与验收
 
@@ -689,7 +805,8 @@ P1 已实现并校验的贡献点：`commands`、`views`、`statusBarItems`、`t
 - **架构守卫**：AST 导入测试强制 §2.1 依赖禁令与"workbench 不导入具体功能包"。
 - **渲染快照**：`ui.Canvas` 帧文本/样式断言覆盖工作台各区域与浮层；保留 `OEN_DUMP=1` 目测工具。
 - **集成测试（可选依赖自动 Skip）**：`gopls`、`git`、`rg`、PTY；AI 用假提供者；不依赖网络。
-- **性能基准**：冷启动、按键延迟、万行文件滚动/高亮、搜索取消；P6 起作为发布门禁。
+- **性能基准**：冷启动、按键延迟、万行文件滚动/高亮、搜索取消、终端吞吐、插件懒激活；P10 发布门禁起强制通过。
+- **对齐验收套件**：T1–T11 每项至少一个自动化测试或带编号手工冒烟步骤（记录在对应阶段的验收清单）；功能行为以 ttt 文档/实现为基准做对照回归（只读引用，不运行 ttt 代码）。
 - **手工冒烟**：`bin/oen.exe .` → 打开 Go 文件 → 多光标/查找替换 → `Ctrl+Shift+P` 运行任务 → `Ctrl+Shift+X` 安装本地插件 → 主题切换 → `Ctrl+Q`。
 - **质量门禁**：`gofmt -l cmd internal` 干净、`go vet ./...`、`go test ./...` 全绿；无网络环境下可构建与测试。
 
@@ -716,3 +833,253 @@ P1 已实现并校验的贡献点：`commands`、`views`、`statusBarItems`、`t
 | 生态冷启动 | 没有插件可用 | 一方内置插件即示例；脚手架 + 文档 + 社区索引；参考实现开源 |
 | AI 隐私/合规 | 数据泄露、依赖外部服务 | 核心零 AI、零遥测；上下文显式展示；权限白名单；无内置密钥；可完全卸载 |
 | 主题与视觉漂移 | 区域风格不统一 | 只允许主题令牌；主题一致性测试；默认 `lazyvim` 主题评审基准 |
+| 对齐范围巨大（≈ttt 全部功能与插件面） | 工期长、半成品风险 | 以 §12 T 编号为唯一验收口径，阶段门禁逐项勾选；先做垂直闭环（命令→面板→数据→测试）；禁止以"v1 边界"削减 ttt 功能 |
+| 对齐过程中 ttt 继续演进 | 基准漂移 | 每阶段开始重扫 ttt `docs-web/` 与 `internal/app` 功能面更新矩阵；记录对齐基准提交；新功能进入下一阶段而非遗忘 |
+| DAP/终端模拟器/合并编辑器复杂度高 | 质量与稳定性风险 | 独立服务层 + 假服务器/PTY/VT 夹具测试 + 真实工具集成测试（可 Skip）+ 分阶段验收（先只读检视再编辑类能力） |
+| 插件 API 面扩张到 ttt 全量 | 兼容与安全风险 | 权限网关与 Widget 宿主统一模型；API 版本化 + 契约测试；危险能力仍逐项授权；可选 `require("ttt")` 层只做能力映射 |
+| 键位与用户习惯冲突 | 迁移成本 | VS Code 默认键位 + 内置 `ttt` 键位预设一键切换；键位编辑 UI 标注差异；全部命令可改键 |
+
+## 12. ttt 功能一比一对齐矩阵
+
+### 12.0 对齐定义与允许差异
+
+- **对齐基准**：`ttt/`（只读参考）在 `docs-web/src/content/docs/` 中描述的全部用户可见能力、默认 `config/settings.json`
+  与 `config/keybindings.json` 暴露的开关/命令，以及 `internal/app`、`internal/plugin`、`internal/dap`、`internal/terminal`、
+  `internal/scm`、`internal/lsp`、`internal/search` 等实现的功能面。
+- **对齐 = 存在对应功能且行为等效**：语义、边界条件、状态持久化、错误处理与降级路径与 ttt 等效；不要求内部实现、
+  插件 API 命名、默认键位与像素级视觉一致。矩阵每一项都有阶段编号；**不允许被静默移出当前阶段或删除**。
+- **状态列**：`已有` = 已提交且有测试；`部分` = 原型/子集可用；`无` = 尚未实现。P0/P1 已完成资产在矩阵中标注
+  `已有`/`部分`，其余全部由 P2–P10 交付并在完成时更新为 `已有`。
+- **允许的差异（仅限以下 5 条）**：
+  1. 默认交互采用 §6.3 的 VS Code 习惯键位；同时内置 `ttt` 键位预设（`keymap.preset: "ttt"`）一键还原 ttt 默认快捷键
+     与 `Ctrl+K` 和弦（`Ctrl+P` 命令面板、`Ctrl+K P` 快速打开、`Ctrl+T` 终端、`Ctrl+R` 替换等）。命令集合与语义两者完全一致。
+  2. 视觉按 LazyVim 设计语言重绘（圆角、胶囊、bufferline 风格标签、渐变欢迎页），但信息架构、区域划分、交互流程对齐 ttt/VS Code。
+  3. 插件 API 以 `oen` 命名提供与 ttt Lua API 等价的全套能力；P9 提供可选 `require("ttt")` 兼容加载层（能力映射，不保证 ABI 完全一致）。
+  4. 配置目录为 `~/.config/one-editor-new/`，工作区元数据目录为 `.oen/`（对应 ttt 的 `.ttt/`）；P10 提供从 ttt 配置/工作区的导入迁移工具。
+  5. 主题按 ttt 同名同数量内置，使用本项目语义令牌格式重建；若直接移植 ttt 主题 JSON 资产，按 ttt LICENSE 保留署名。
+- **验收**：每个 T 编号在所属阶段结束前必须有自动化测试或带编号手工冒烟步骤；相关提交需在 `plan.md` 勾选并把状态改为 `已有`。
+  未勾选完对应阶段全部 T 编号不得进入下一阶段发布门禁（§8）。
+
+### 12.1 T1 编辑器基础与核心编辑（→ P2，外观项 P8）
+
+| 编号 | ttt 功能 | 现状 | 阶段 | 验收要点 |
+| --- | --- | --- | --- | --- |
+| T1-01 | 非模态基础编辑（输入/删除/换行/Tab/保存） | 已有 | P2 | 回归测试保持全绿 |
+| T1-02 | 光标、选区、鼠标点选/拖选、Shift 扩展选区 | 已有 | P2 | 与 ttt editor.md 行为一致 |
+| T1-03 | 撤销/重做：合并输入、多光标/替换全部单步、Undo/Redo 命令 | 部分 | P2 | 多光标与替换全部各为单步 |
+| T1-04 | 剪贴板：系统剪贴板、Ctrl+C/X/V、全选、fullLineSelection 选项 | 部分 | P2 | 跨行选区含换行高亮单元 |
+| T1-05 | 多光标全套：Ctrl+D、Ctrl+K L 全选出现、Ctrl+K U 撤销游标、Alt+Click、Alt+Shift+↑/↓、Alt+Shift+←/→、Alt+Shift+I 按行拆分选区、状态栏 "N cursors"、Escape 折叠为单光标、撤销分组、软换行/折叠行跟随 | 无 | P2 | 每项有自动化测试；折叠行跳过 |
+| T1-06 | 行操作：Alt+↑/↓ 移动行或选区、Ctrl+K K 删除行、Ctrl+Enter 下方插行、插入上方行、复制行、Ctrl+K J 合并行 | 无 | P2 | 选区多行时整体移动/复制 |
+| T1-07 | 文本变换：大写/小写/标题大小写、升序/降序排序、反转、去重、修剪尾随空白、选区拆为多行 | 无 | P2 | 选区为空时作用于当前行/全文件（与 ttt 一致） |
+| T1-08 | 注释切换 Ctrl+/（当前行或选区，按语言配置注释符号） | 无 | P2 | 多语言注释符号来自语言配置 |
+| T1-09 | 单词导航/删除：Ctrl+←/→、Ctrl+Shift+←/→、Alt+Backspace、Alt+Delete、Ctrl+Delete、Ctrl+Home/End、Shift+Home/End、Home 先非空再列 0 | 部分 | P2 | Unicode 词边界与行尾行为 |
+| T1-10 | 括号匹配高亮、Ctrl+K M 跳转匹配括号、括号对配色开关与命名色 | 无 | P2 | 配色使用主题命名色 |
+| T1-11 | 代码折叠：缩进折叠 Ctrl+K [ 切换、Ctrl+K 0 全折叠、Ctrl+K 9 全展开、折叠行渲染 | 无 | P2 | 折叠后跳行/滚动/搜索定位正确 |
+| T1-12 | 软换行：wordWrap、wordWrapColumn、wordWrapBreak（word/character）、languageOverrides（Markdown 默认换行）、显示宽度计算、大文件阈值 | 无 | P2 | 每个字段独立解析：语言覆盖 > 全局 > 默认 |
+| T1-13 | 缓冲区查找替换条：Ctrl+F / Ctrl+R、替换行展开折叠且保留内容、Alt+C 大小写、Alt+R/Alt+X 正则、F3/Shift+F3、异步分批流式扫描与 Stop、`1/50+` 与 999999+ 上限、编辑/关闭取消、替换当前/全部替换单步撤销、单行选区预填 | 部分（仅原语） | P2 | 大文件扫描可中断；替换全部单步撤销 |
+| T1-14 | 跳转行 Ctrl+G（`:line` 输入） | 无 | P2 | 超出范围钳制并提示 |
+| T1-15 | 滚动命令：scrollLineUp/Down（保持光标）、scrollUp/Down（联动光标，scrollLines 或半屏）、可绑定键位 | 无 | P2 | 光标屏幕行保持 |
+| T1-16 | 外部文件变化：watcher、未修改自动重载、大文件 Reload 状态提示、未保存修改重载确认、autoReloadMaxMB | 无 | P2 | 外部写入自动刷新且不覆盖未保存 |
+| T1-17 | 链接交互：Ctrl+悬停/点击、`path:line:col` 打开、HTTP(S) 浏览器打开、links.native（OSC8）、markdown/diff/terminal 共用设置 | 无 | P2 | 编辑区先验收，终端/diff 随阶段接入 |
+| T1-18 | 缩进与自动编辑：autoIndent（`{([`/`:` 增级）、autoDedent、auto closing、auto surround、`.editorconfig`、内容自动检测、缩进模式/大小状态栏切换 | 部分（智能括号/固定 Tab） | P2 | `.editorconfig` 夹具覆盖 |
+| T1-19 | 行号与当前行、gutter style（minimal/compact/extended）、行号开关、缩进参考线/首条高亮、尾随换行显示、语法高亮开关 | 部分 | P2/P8 | 开关即时生效并写回设置 |
+| T1-20 | 大文件保护：关闭高亮阈值、只读/提示阈值、自动重载上限、编辑/滚动仍可用 | 部分 | P2 | 阈值可配置并有基准测试 |
+| T1-21 | Markdown 预览/源切换：同标签切换、未保存内容实时渲染、滚动/选择/复制/折叠 details、rememberViewState、wrapWidth、源视图光标/滚动/选区/撤销保留、搜索跳转强制源视图 | 无 | P6 | T7-21 同项，P6 验收 |
+| T1-22 | 标签页：pin-on-reclick、pin 切换、Close/Close Others/Close All/Close All Saved、Reopen Closed、Move Left/Right、Next/Prev（Alt+./Alt+,）、拖拽排序、脏点、路径 pill、右键菜单 | 部分（基础 bufferline） | P2 | 关闭未保存确认；pin 规则与 ttt 一致 |
+| T1-23 | 标签栏样式：extended 三行 / hidden / auto-hide（悬停边缘展开）、More 菜单只留 Split Right/Down/Close Split | 无 | P8 | 三种样式快照测试 |
+
+### 12.2 T2 分屏与会话（→ P2）
+
+| 编号 | ttt 功能 | 现状 | 阶段 | 验收要点 |
+| --- | --- | --- | --- | --- |
+| T2-01 | 分屏编辑器：Split Right / Split Down、最多 16 个编辑组（含网格）、新组独立未命名占位文档编号、Close Split 合并 | 无 | P2 | 16 组布局快照；未编辑占位被打开文件替换 |
+| T2-02 | 共享文档多视图：同文件共享文本/撤销/保存状态，独立光标/选区/滚动；Open to the Side、Open Explorer File to Side、Move to Other Group | 无 | P2 | 两侧编辑同步、光标独立 |
+| T2-03 | 标签拖拽跨组/组内位置/拖到编辑区追加/移动保持 pin、未保存、撤销历史、视图位置；Esc 取消；移走最后标签删除空组 | 无 | P2 | 鼠标拖动与命令两种路径 |
+| T2-04 | 分隔线拖拽调大小、Split: Equalize Sizes、活动组边框高亮（可关） | 无 | P2 | 分隔线/第一列点击命中正确 |
+| T2-05 | 组焦点：Ctrl+K ←/→/↑/↓、F6/Shift+F6 循环编辑组/侧栏/面板、点击组 | 无 | P2 | 焦点循环顺序与 ttt 一致 |
+| T2-06 | 工作区会话恢复：restoreTabs 设置、sessions/ 目录、每会话最多 128 tabs/32 sessions/30 天清理、恢复布局/分隔/焦点组/标签/view 位置、不恢复 untitled/terminal/plugin tabs/undo、显式文件参数优先、Session: Clear Saved Tabs、关闭全部清空记录 | 无 | P2 | 重启恢复与清理夹具测试 |
+| T2-07 | 关闭/重开标签：Close Other Tabs / Close All Tabs / Close All Saved / Reopen Closed Tab | 无 | P2 | 重开栈行为 |
+
+### 12.3 T3 工作区、资源管理器与导航（→ P3）
+
+| 编号 | ttt 功能 | 现状 | 阶段 | 验收要点 |
+| --- | --- | --- | --- | --- |
+| T3-01 | CLI 打开语义：多个文件夹/文件参数混用、`file:line:col` 定位、`--workspace <file>`、`--welcome`、stdin 管道/`-` 生成未保存标签 | 部分（仅 folder/file） | P3 | 每种参数形态有测试 |
+| T3-02 | 多根工作区：explorer/search/changes 每根分组、Add/Remove Folder to Workspace、嵌套根独立、重复路径忽略、状态栏分支随活动文件所在根切换 | 无 | P3 | 两根仓库夹具测试 |
+| T3-03 | 工作区文件：`folders` 相对路径 JSON、Save Workspace As、`--workspace` 加载、`.oen` 目录迁移（P10） | 无 | P3 | 保存后重启/换目录加载 |
+| T3-04 | 单实例 reuseWindow（与 T11-02 同项，P10 统一验收，不阻塞 P3 其余项） | 无 | P10 | 见 T11-02 |
+| T3-05 | 克隆仓库：Git Clone 对话框（URL、目标目录、错误/进度） | 无 | P3 | 本地仓库夹具克隆 |
+| T3-06 | Explorer 树：目录优先排序、展开折叠、Enter/方向键、多根分组、紧凑目录 compactFolders、侧栏/键盘/鼠标操作 | 部分（原型） | P3 | 多根+紧凑目录快照 |
+| T3-07 | Explorer 文件操作：New File/Folder、Rename、Duplicate（`file copy.txt`/`copy 2.txt`/递归/symlink 保持）、Delete→系统回收站（Win 回收站/macOS Trash/Linux gio）且失败不降级、useTrash=false 永久删除确认 | 无 | P3 | 平台适配层 + 错误路径测试 |
+| T3-08 | Explorer 扩展动作：Open in Terminal、Reveal Active File（autoReveal 开关）、Refresh/New File 按钮、根收藏 Add/Remove Favorite、根右键菜单 | 部分（Reveal 原型） | P3 | 不抢焦点；自动跟随 |
+| T3-09 | Explorer 筛选与显示：`/` 或 Search in Folders 跨根过滤（父级上下文、Up/Down/Enter/Esc）、hidden、git-ignored、git 状态色/dim staged、图标开关 | 无 | P3 | 过滤匹配与上下文行 |
+| T3-10 | 快速打开（Ctrl+K P）：模糊匹配、多根、`?` 帮助主题入口、预览/固定打开语义 | 部分（fuzzy 原型） | P3 | 大工作区性能与匹配排序 |
+| T3-11 | 命令面板：完整命令注册表、分类/最近 10 条历史、按键提示、`?` 帮助主题、执行事件、插件命令合并 | 部分（原型硬编码+插件命令） | P3 | state.json 历史持久化 |
+| T3-12 | 侧边栏行为：面板顺序、宽度/拖拽调整、state.json 持久化、label/label-icon/icon 标签样式、Ctrl+B 切换、Ctrl+0 聚焦、视图标题操作按钮 | 部分（原型 explorer） | P3 | 重启恢复布局 |
+| T3-13 | 单文件/无工作区窗口语义：文件参数只开文件无工作区、相对路径按文件目录解析、路径补全基准、未命名缓冲使用工作区目录 | 部分 | P3 | 对照 ttt editor 链接规则 |
+| T3-14 | 工作区级状态：每根 git 分支、每工作区断点/Watch/会话/收藏（状态文件落盘） | 无 | P3 | 状态文件读写与损坏恢复 |
+
+### 12.4 T4 搜索（→ P3）
+
+| 编号 | ttt 功能 | 现状 | 阶段 | 验收要点 |
+| --- | --- | --- | --- | --- |
+| T4-01 | 侧边栏搜索视图（Ctrl+K F）：ripgrep 驱动（缺失 Go 回退）、按文件分组计数、命中高亮、多根、点击/Enter 跳转、空/无结果/错误态 | 部分（浮层 grep） | P3 | 大结果分页/截断提示 |
+| T4-02 | 搜索输入体验：Ctrl+K F/R 用单行选区预填、空/多行保留、切换面板保留、debounce 350ms 可配、Tab 在 search/include/exclude 间切换 | 部分 | P3 | 预填行为自动化测试 |
+| T4-03 | 搜索选项：Aa 大小写（Alt+C）、正则模式、include/exclude glob（`*.go`、`vendor/**`）、多根同时搜索 | 部分（仅大小写） | P3 | 与 ttt search 选项逐一对照 |
+| T4-04 | 跨文件替换（Ctrl+K R）：替换输入、替换当前/全部、未保存缓冲同步、结果预览/确认、可撤销 | 无 | P3 | 单步撤销/部分失败报告 |
+| T4-05 | 结果树操作：展开/折叠全部、清除结果、搜索快捷键帮助（search.help） | 无 | P3 | 键盘完整可达 |
+| T4-06 | 搜索命令齐全：search.find/replace/clear/findNext/findPrev/collapseAll/expandAll/help 等进入命令面板 | 无 | P3 | 命令 ID 对照 |
+
+### 12.5 T5 终端、面板与外部应用（→ P4）
+
+| 编号 | ttt 功能 | 现状 | 阶段 | 验收要点 |
+| --- | --- | --- | --- | --- |
+| T5-01 | 终端模拟器内核：VT 转义/xterm 兼容、PTY 管理、24-bit/256 色/RGB、alternate screen、光标、窗口 resize/SIGWINCH | 无 | P4 | VT 夹具与真实 shell 集成 |
+| T5-02 | 终端面板：Ctrl+T 半屏切换、Alt+T 全屏、Ctrl+K T 新标签、左侧竖排标签栏、Close All、关闭后焦点恢复、dock bottom/right、restoreVisibility | 无 | P4 | 多标签与尺寸变化 |
+| T5-03 | 编辑器终端标签：New Terminal in Editor、独立命名、程序退出自动关闭、关闭标签终止程序、重命名、跨分屏/面板移动、标签快捷键交给程序 | 无 | P4 | 与终端面板互通 |
+| T5-04 | 终端交互：scrollback 可配（默认 1000）、滚轮 3 行、Shift+PgUp/PgDn 半页、可拖滚动条、点击聚焦/按键回到 live、选择与复制粘贴（Ctrl+V / Ctrl+Shift+V / ctrlVPastes / 终端选择样式 / 鼠标）、padding_x、shell/args | 无 | P4 | 粘贴/选择/滚动逐项测试 |
+| T5-05 | 快捷键转发：Ctrl+K SendNextKey、forwardShortcuts 设置、Ctrl+F6 会话级切换、全局 chord 与编辑器 chord 区分、终端焦点范围、Super/Ctrl 编码、状态通知 | 无 | P4 | 每个规则一条键盘测试 |
+| T5-06 | Shell integration：OSC133 提示符标记、bash `--rcfile`（保留 ~/.bashrc/别名/PROMPT_COMMAND）、fish 原生、resize 清理旧提示符、args 自定义时跳过、开关 | 无 | P4 | bash/fish 可用环境集成测试 |
+| T5-07 | 终端链接：Ctrl+click 文件路径与 `:line:col`、换行折行 HTTP(S) URL、OSC8 标签、links.native、Super+click 行为、浏览器/文件打开 | 无 | P4 | URL 跨行识别夹具 |
+| T5-08 | 终端 ANSI 16 色来自主题，主题切换实时生效；padding/边框跟随主题令牌 | 无 | P4/P8 | 主题切换快照 |
+| T5-09 | 底部/右侧面板：dock bottom/right、toggle、taller/shorter、focus panel/terminal/sidebar、showPanelTab、面板标签（Terminal/Problems/References/Output/插件面板）、标签顺序与持久化 | 无 | P4 | 停靠/缩放/焦点循环 |
+| T5-10 | Output 面板：通道切换/清空/自动滚动、LSP 日志、debug:<target>、formatter、插件、search/update/plugin-manager 日志、长行处理 | 部分（仅 palette 查看插件日志） | P4 | 每类日志写入通道 |
+| T5-11 | Apps 侧栏：settings `applications[]` 全字段（name/command-text/command/args/{file}/{dir}/{workspace}/icon/openWith/cwd/location/padding_x/keepOpen）、Add App/Remove App 对话框、搜索、运行中聚焦、退出保留输出、默认 editor tab | 无 | P4 | 占位符替换与生命周期测试 |
+| T5-12 | Open With 与 App 命令：Explorer 右键 Open with 子菜单、File: Open Current File With、`App: <command-text>` 命令可绑键、每个 app/path 独立终端 | 无 | P4 | 命令/右键双入口 |
+| T5-13 | 终端/应用退出清理：关闭全部终端、进程组终止、重开面板行为、SIGHUP 处理 | 无 | P4 | 无僵尸进程/句柄泄漏 |
+
+### 12.6 T6 源代码管理、Diff、合并与 PR（→ P5）
+
+| 编号 | ttt 功能 | 现状 | 阶段 | 验收要点 |
+| --- | --- | --- | --- | --- |
+| T6-01 | 变更面板（Ctrl+K C）：Staged/Changes 分组、文件与目录树、徽标、Space/按钮暂存/取消暂存、a 全部暂存、u 全部取消、目录级操作、帮助 | 部分（仅 branch/status/gutter 原型） | P5 | 真实仓库 staging 全流程 |
+| T6-02 | 丢弃更改：d 文件/目录、D 当前组全部、✕ 按钮、未跟踪删除/已跟踪恢复 HEAD、二次确认、unmerged 跳过 | 无 | P5 | 不可逆操作确认与错误 |
+| T6-03 | 内联提交框：每仓库分组独立、Enter 提交 staged、上下翻阅历史提交消息（分页加载）、编辑后停止循环、提交后清空 | 无 | P5 | 历史消息循环边界测试 |
+| T6-04 | 远端与分支：Pull/Push/Sync/New Branch、Refresh、每组与全局菜单、进行中/成功/失败通知、认证错误提示 | 无 | P5 | 本地 bare remote 集成测试 |
+| T6-05 | 仓库监听与刷新：watch index/HEAD/reflogs/refs、外部或终端操作即时反映、可见时轮询回退、HEAD 变更重载历史、手动刷新强制刷新 | 无 | P5 | watcher + 轮询双路径 |
+| T6-06 | 提交历史：每仓库最近 10 条、Load older commits 分页、不自动加载、HEAD 变刷新、点击打开详情 | 无 | P5 | 分页边界测试 |
+| T6-07 | 提交详情：文件树、逐文件 diff、展开/折叠、上下文缺口、Tab/Shift+Tab 控件选择、Enter/Space 激活、Esc 清除、选择保持 | 无 | P5 | 键盘/鼠标两路径 |
+| T6-08 | 差异视图模型：同标签 `(diff)`/`(staged)`、可编辑保存、实时/保存/重载/暂存后重算、Unified/Split、Changes Only/Full File、上下文缺口 `⋯ N lines ⋯` 展开、语法高亮叠加 diff 背景、+/− 行号颜色、双侧 Find、Word Wrap、High Contrast、Gutter Highlight/Signs/Colored Signs、滚动条 marks、Compact/Extended diff | 无 | P5 | 与 ttt git.md 全部验收点对照 |
+| T6-09 | Diff 导航与聚合：Next/Prev changed file、Next/Prev hunk、Current Changes 聚合视图、Open Changes/Current File/Full File/Show changes only、Toggle Inline Diff、默认布局/上下文/换行/高对比/useSplit/useUnified/useFullFile/useChangesOnly 选项 | 无 | P5 | 命令与 Options 开关均生效 |
+| T6-10 | Git gutter：index 基线、未跟踪全加、unmerged 对 HEAD、staged 后清空、滚动条 1/8 格 marks 可点击、legacy 字形、toggle git gutter/scrollbar marks | 部分（HEAD 基线原型） | P5 | 与暂存状态联动测试 |
+| T6-11 | Explorer git 状态颜色/徽标：M A D R U、文件夹取最关注后代、dimStaged 开关、gitStatusColors 开关 | 部分（徽标原型） | P5 | 颜色映射使用主题语义色 |
+| T6-12 | Git Blame：状态栏当前行作者/相对时间/提交摘要、异步刷新、大文件限流 | 无 | P5 | 光标移动更新时间 |
+| T6-13 | 合并冲突编辑器：Text 内联 Accept Current/Incoming、Two Column/Three Column、Results 可编辑、reviewed 计数、▲/▼ 冲突导航、gutter checkbox、批量接受、Swap Order、Keep Neither、Mark Resolved、Reset、Finish 保存并 stage、`ttt:edited-result` 草稿恢复、工具栏位置、布局默认设置、F6/Space/Undo 行为、缺失版本/二进制/jj 降级 | 无 | P5 | 冲突夹具三视图对照 |
+| T6-14 | GitHub PR 评审：CLI PR URL、URL+本地目录、Changes 面板列出 PR 文件、diff 语法高亮、Open PR Diff、Close PR、PR 元数据/状态 | 无 | P5 | HTTP 夹具或录制响应测试 |
+| T6-15 | GitHub 永久链接与认证：Copy GitHub Permalink、GitHub API 调用、token/gh 认证、限流/错误提示 | 无 | P5 | 错误恢复不影响编辑 |
+| T6-16 | Jujutsu（jj）：自动检测/colocated 优先、单区 Changes、jj commit、jj restore（可 jj undo）、历史祖先与 change ID、gutter/diff 对 working-copy parent、状态栏 bookmark/change ID、禁用 git-only 操作、非 colocated ignored 行为 | 无 | P5 | jj 仓库夹具（无 jj 时 Skip） |
+| T6-17 | SCM 提供者抽象：scm 接口（BaselineReader/ChangeReader/HistoryReader/RevisionReader/Committer/Discarder）、Providers 配置、多仓库分组、jj 适配 | 无 | P5 | 双 provider 夹具 |
+
+### 12.7 T7 语言支持、LSP 与工具链（→ P6；语法数据/基础在 P6 统一验收）
+
+| 编号 | ttt 功能 | 现状 | 阶段 | 验收要点 |
+| --- | --- | --- | --- | --- |
+| T7-01 | 内置 TextMate 语法 120+ 语言（textmate-go 多行状态/增量行缓存/语法到主题 token 映射/按文件名检测） | 部分（引擎+少量语言） | P6 | 语法清单与 ttt 内置清单对照；每语言高亮快照 |
+| T7-02 | 外部语法与语法插件：`editor.grammars`（path/language/fileTypes/plugin 字段、优先级、跨语法 include、缺失/无效告警到 Output、插件安装复制/卸载清理） | 无 | P6 | 外部 zig/Justfile 语法夹具 |
+| T7-03 | 语言模式选择器：状态栏/命令面板 Change Language Mode（搜索内置与外部 grammar、Auto Detect、Plain Text、tab 级持久、Save As/rename 保留、不改变 LSP/wrap override、语法关闭时不启用） | 无 | P6 | 未识别扩展名文件测试 |
+| T7-04 | 状态栏语言与 LSP 指示：点击语言切换；LSP 指示打开 Output | 无 | P6 | 与 T9-10 联动 |
+| T7-05 | LSP 传输与生命周期：JSON-RPC 2.0 Content-Length/stdio、initialize/initialized/shutdown/exit、didOpen/didChange（全量）/didClose/didSave | 部分（原型） | P6 | 假服务器握手/重启测试 |
+| T7-06 | LSP 方法全集：completion、completionItem/resolve + additionalTextEdits、signatureHelp、hover、definition、implementation、typeDefinition、references、rename（workspace edits）、formatting、rangeFormatting、codeAction、inlayHint、inlayHint/resolve、workspace/inlayHint/refresh、publishDiagnostics、pull diagnostics、workspace diagnostics | 部分（completion/hover/definition/publishDiagnostics 原型） | P6 | 假 LSP 覆盖每个方法 |
+| T7-07 | 多服务器聚合：order/primary、合并补全/诊断/hover/导航/references/outline/code actions、providerGracePeriod、签名帮助按序回退、每服务器独立诊断与重启清理、编辑所有权检查 | 无 | P6 | 双假服务器聚合测试 |
+| T7-08 | 补全 UX：autoSuggest、debounce 150ms、live filtering、文档/类型/函数详情、snippet 展开与撤销分组、resolve 500ms 回退、Ctrl+Space/Ctrl+U、路径补全 `./`/`../`/绝对路径（可关）、autocomplete 设置 | 部分（基础 popup） | P6 | snippet 撤销/路径补全测试 |
+| T7-09 | Signature Help：`(`/`,` 字符触发（无 triggers 默认）、多服务器按序回退、autocomplete.signatureHelp 开关与浮层 | 无 | P6 | 假服务器签名切换测试 |
+| T7-10 | 诊断 UX：行内 squiggle 范围标记、Problems 面板分组计数、hover 内诊断、状态栏错误/警告计数、文件关闭清理、未打开文件 workspace diagnostics、多服务器合并 | 部分（gutter 符号/计数原型） | P6 | 多服务器诊断合并快照 |
+| T7-11 | 导航：F12 定义、Shift+F12/Ctrl+L I 实现、Ctrl+L T 类型定义、多结果下拉选择、grace period 等待主服务器、延迟回复丢弃 | 部分（definition 原型） | P6 | 多目标下拉测试 |
+| T7-12 | 引用：Ctrl+L R Find All References、References 面板、合并去重、10s 共享超时、部分失败保留成功结果 | 无 | P6 | 假服务器超时/失败测试 |
+| T7-13 | 重命名：F2 跨文件重命名、workspace edits 应用到未打开文件、saveOnRename、冲突/失败提示 | 无 | P6 | 多文件编辑夹具 |
+| T7-14 | Code Actions：Ctrl+. 交互选择、多服务器前缀、只发送自身诊断、source.organizeImports、source.fixAll、codeActionsOnSave、保存时动作、primary 所有权 | 无 | P6 | 假服务器 code action 测试 |
+| T7-15 | 格式化：LSP Format Document（Ctrl+L E）/Format Selection（Ctrl+L S）、formatOnSave、外部 formatter（按扩展名、stdin/stdout、{file}、5s 超时、空输出拒绝、失败通知）、外部优先回退 LSP | 无 | P6 | 外部 formatter 夹具（含超时/空输出） |
+| T7-16 | Inlay Hints：默认关闭、inlayHints/inlayHintsByLanguage/全局覆盖、resolve tooltip、refresh 请求、行内渲染与光标/复制避让 | 无 | P6 | 假服务器 inlay 测试 |
+| T7-17 | Hover 综合：Ctrl+K I、鼠标 hoverDelay 开关、优先级（诊断/调试值 > LSP 多服务器）、保持服务器顺序、markdown 渲染 | 部分（LSP hover 原型） | P6 | 综合 hover 快照 |
+| T7-18 | 服务器运维：LSP: Restart Server、Show Server Log、LSP 指示、notifyAvailability/notifyMissingServer、lsp.enabled、崩溃/断连恢复、lsp.hover/providerGracePeriod/hoverDelay/saveOnRename/codeActionsOnSave 设置 | 部分 | P6 | 重启后功能恢复测试 |
+| T7-19 | Language Tools 目录：23+ LSP 服务器配置与启用、detected/Not found/安装链接、languages 扩展名映射、rootMarkers、initializationOptions/settings、inlayHints、overrides；formatter/debug adapter 目录入口 | 无（仅 gopls 内置） | P6 | 目录数据校验 + 启用写 settings |
+| T7-20 | Outline 侧栏：多服务器 documentSymbol 合并去重、父子与源码排序、点击跳转、刷新、与命令面板联动 | 无 | P6 | 假服务器符号树测试 |
+| T7-21 | Markdown 预览：同标签切换、未保存内容实时渲染、滚动/选择/复制/折叠 details、rememberViewState 跨重启默认、wrapWidth、源视图光标/滚动/选区/撤销保留、搜索跳转强制源视图且不改记忆、图片按终端图形协议支持 | 无 | P6 | 预览/源切换状态测试 |
+| T7-22 | 状态栏/命令：changeLanguageMode、changeIndentation、changeLineEnding（LF/CRLF）、编码保真、文件类型显示 | 部分（EOL 保真已有） | P2/P6 | 命令与状态栏 picker 测试 |
+
+### 12.8 T8 调试器 DAP（→ P7）
+
+| 编号 | ttt 功能 | 现状 | 阶段 | 验收要点 |
+| --- | --- | --- | --- | --- |
+| T8-01 | Debug 侧栏与入口：Show Debug、Debug File recipes（Delve/debugpy/PHP）、Run & Debug（F5）、Configure、目标列表、侧栏菜单 | 无 | P7 | 假 DAP 服务器驱动 UI 测试 |
+| T8-02 | 适配器目录：Language Tools 启用写 `debug.adapters`、手动 JSON 配置、内置目录（Delve/debugpy/CodeLLDB/GDB/lldb-dap/NetCoreDbg/PHP Debug/Bash Debug/js-debug 等）、command/languages/markers/configurations/fileLaunch/overrides、detected 分组与预选 | 无 | P7 | 目录条目校验；未安装 `Not found` |
+| T8-03 | launch.json：`.oen/launch.json` 优先回退 `.vscode/launch.json`、version/configurations、Configure 表单（Launch/Attach、program/args/cwd/env/console/stopOnEntry、额外键保留）、attach 字段、`${workspaceFolder}` 等变量替换、`${command:pickProcess}`、启动前保存源文件 | 无 | P7 | 表单生成 JSON 快照 |
+| T8-04 | DAP 客户端：stdio/TCP/pipe 传输、握手/能力协商、launch/attach、disconnect/terminate、事件（stopped/output/terminated/breakpoint/thread/module）、hooks、provider/restart 策略 | 无 | P7 | 假 DAP 服务器协议测试 |
+| T8-05 | 断点：gutter 左半点击、Toggle Breakpoint、按工作区记忆、按适配器语言过滤、验证/adjusted/pending 标记、随未保存行编辑移动、删除行/外部重载确认、重叠逐次确认、保存映射、Breakpoints 区 | 无 | P7 | 编辑映射/确认流程测试 |
+| T8-06 | 会话控制：F5 start/continue、F10 stepOver、F11 stepIn、Shift+F11 stepOut、Shift+F5 stop、Pause、Detach、Restart（native/relaunch/reattach）、保存触发重生、多线程继续 | 无 | P7 | 快捷键与工具栏双路径 |
+| T8-07 | 检视：Call Stack 线程/帧切换、Variables 作用域/展开/子项、分页 Load more、复制名称/值、右键菜单、拖拽分隔与折叠 | 无 | P7 | 分页与帧切换夹具 |
+| T8-08 | Watch 与 Evaluate：Watch 添加/编辑/删除/子项/按工作区持久化、右键 Add to Watch、Evaluate Expression 输入与 Enter 求值、复制 | 无 | P7 | 断点暂停后表达式求值 |
+| T8-09 | 变量 hover 与异常：evaluateForHovers 能力/override、hover 显示运行时值、stop reason/异常信息 | 无 | P7 | 与 LSP hover 优先级测试 |
+| T8-10 | Disassembly/Registers/Flags：Source / Source+Disassembly / Disassembly 切换、指令视图、Registers/Flags 标签页 | 无 | P7 | 假服务器提供数据时显示 |
+| T8-11 | 浮动工具栏与布局：角落停靠/隐藏、菜单、拖动分隔、区域折叠、View 切换 | 无 | P7 | 位置持久化 |
+| T8-12 | 输出与终端集成：`debug:<target>` Output 通道、integratedTerminal console、外部终端、stdin/stdout 路由 | 无 | P7 | 输出通道与终端联动 |
+| T8-13 | 调试持久化：断点位置、Watch、launch 文件、工具栏停靠、每工作区状态 | 无 | P7 | 重启恢复测试 |
+
+### 12.9 T9 主题、外观、欢迎页、帮助与更新（→ P8）
+
+| 编号 | ttt 功能 | 现状 | 阶段 | 验收要点 |
+| --- | --- | --- | --- | --- |
+| T9-01 | 内置主题 22 套（Aurora/Bubblegum/Default Dark/Default Light/Dracula/High Contrast Dark/High Contrast Light/Hotline/Monokai/Neon Dark/Nord/One Dark/Patagonia/Rainy Day/Rainy Day Dark/Solarized Dark/Solarized Light/Turbo Vision/Ukiyo-e/Vermeer/Virtru Dark/Zenith）+ 默认 `lazyvim` 主题 | 部分（lazyvim 雏形） | P8 | 23 套全部通过对比度/可读性快照 |
+| T9-02 | 主题文件与完整 token 架构：自定义 themes 目录、default/success/danger/warning/conflict 语义色、语法 token、diff 全子项（含 merge current/incoming 强调）、terminal ANSI 16、边框/按钮、editor.highlight/highlightStrong/note、继承例外、bold/italic、空值原生色 | 部分（简化 palette override） | P8 | token 继承表逐条测试 |
+| T9-03 | 主题插件：`plugins/<plugin>/<theme>` 命名、禁用保留、卸载移除 | 部分（仅注册表登记） | P8 | 与插件生命周期联动测试 |
+| T9-04 | 主题选择器实时预览：Options > Theme / Switch Theme、方向键即时预览、Enter 确认、Esc 还原 | 无 | P8 | 光标移动实时换肤快照 |
+| T9-05 | 78 套扩展艺术主题包（01-vermeer … 78-acid）可选安装入口 | 无 | P8 | 主题包安装/列表/卸载 |
+| T9-06 | 图标/字体图标：`appearance.icons` nerd-font/plain、icon overrides 用户覆盖（文件/目录/扩展名）、图标主题插件 | 部分（静态 icon 表） | P8 | plain 模式无方块字符 |
+| T9-07 | 外观选项：边框样式（rounded/sharp/double/ASCII 等）、标签栏样式、行号栏样式、选区样式（editor/terminal/plugin）、首缩进参考线、尾随换行、透明背景、动画开关、指针形状（OSC22）、滚动条字形 legacy/block、括号配色、Markdown wrap、diff 外观开关 | 部分 | P8 | 每个选项状态回写+生效测试 |
+| T9-08 | 菜单条：File/Edit/Selection/View/Options/Help 菜单与 Alt 加速键、隐藏时仍可弹出、Alt+Shift+M 切换 | 无 | P8 | 菜单快照与按键测试 |
+| T9-09 | Options 全套子菜单：Appearance/Editor/Explorer/Diff Views/Git Files/Markdown/Terminal/Code Assist 的 toggles 与 picker，即时生效并写回 settings | 无 | P8 | 与设置 UI 双向一致 |
+| T9-10 | 状态栏完整：分支、诊断计数、LSP 指示、inline blame、Ln/Col、缩进 picker、语言 picker、换行 picker、Reload 提示、插件状态项、通知/更新 | 部分（原型最小字段） | P8 | 各区域字段接入快照 |
+| T9-11 | 欢迎页：LazyVim 视觉（渐变大字 Logo/菜单）+ ttt 结构（快捷入口、Favorites/Recent、版本/链接）、`--welcome`/`showOnHome`、`welcome.recentFolders` 落 state.json | 部分（Dashboard 原型） | P8 | 收藏/最近交互测试 |
+| T9-12 | 关于对话框：版本、平台、链接、更新入口 | 无 | P8 | 帧快照 |
+| T9-13 | Help 主题与快捷键帮助面板：welcome 主题、changes/explorer/search 帮助、快捷键提示 | 无 | P8 | 每面板可打开/关闭 |
+| T9-14 | 应用内更新：startupCheck、daily/everyLaunch、lastUpdateCheckAt 落 state.json、Check for Updates 对话框、显式下载安装/重启、失败静默、`--exec` 跳过 | 无 | P8 | 假更新服务器测试 |
+| T9-15 | 通知/Toast/对话框/抽屉统一视觉与行为：info/warn/error、自动消失、动作按钮、历史、confirm/show_info | 部分（toast/input/审批框原型） | P8 | 统一组件快照 |
+
+### 12.10 T10 插件系统与生态（→ P9）
+
+| 编号 | ttt 功能 | 现状 | 阶段 | 验收要点 |
+| --- | --- | --- | --- | --- |
+| T10-01 | 清单规范对齐能力：plugin.json 扩展至 themes/grammars/locales/lsp/formatter 声明、install 期落盘登记、apiVersion/engines、activationEvents、permissions（对照 ttt plugin.ttt.json 字段与语义） | 部分（P1 仅 6 类贡献点） | P9 | 字段映射表 + 校验器 |
+| T10-02 | 运行时：Lua 5.1 沙箱全量能力 + TypeScript/JSX→Lua SDK + 脚手架 | 部分（Lua 子集已落地） | P9 | TS 示例编译后在沙箱运行 |
+| T10-03 | 安装来源与优先级：用户/工作区/系统目录、plugins.systemDir、共享管理员批准、同名优先级、手动放置、从 URL 安装、社区注册表安装 | 部分（用户/工作区/系统/内置发现已有） | P9 | 共享批准/扩权测试 |
+| T10-04 | 插件面板：All/Featured/Plugins/Language/LSP/Formatter 分类、搜索、Installed 列表、详情、启用/停用/更新/卸载/重载、⋮ 菜单（Install from URL/Refresh/Help）、状态 ●/○、社区提示、更新按钮 ↑、失败提示 | 无（仅 P1 审批/重载骨干） | P9 | 面板全流程 UI 测试 |
+| T10-05 | 社区注册表：community-plugins.json 字段（name/displayName/author/description/repo/path/version/tags/featured/community）、加载/缓存/刷新/错误处理 | 无 | P9 | 索引夹具 + 安装路径 |
+| T10-06 | 权限全集：panel.sidebar/bottom/drawer/editor、commands、keybindings、editor.read/write、fs.read/write（作用域）、system.exec、system.env、terminal.control/read/palette、network.http/rpc、events.file/editor、settings/settings_keys、storage、clipboard.read、input、screen.read；审批/扩权重新确认/撤销/共享批准 | 部分（P1 14 项简版） | P9 | 每个权限允许/拒绝双测试 |
+| T10-07 | 注册与生命周期：`oen.register` 等价（sidebar/bottom/drawer/editor tabs、commands、keybindings、file handlers、events）、on_install/on_uninstall、热重载/单插件重载、失败隔离 | 部分（commands/views 注册骨架） | P9 | ttt 文档全部注册形态夹具 |
+| T10-08 | 面板/标签 API：sidebar 面板、bottom 面板、drawer、editor tab（open/focus/close）、show_panel/focus_panel、open_file/open_diff/open_readonly/open_changes/refresh_changes | 无 | P9 | 每 API 一条夹具测试 |
+| T10-09 | 浮层 API：notify、open_toast/close_toast、open_dialog/close_dialog、confirm、show_info | 部分（ui.notify 已有） | P9 | 对话框按钮回调/layout 测试 |
+| T10-10 | Widget API 20+ 控件：Label、Title、Key-Value List、Tree、List、Button、Checkbox、Input、VStack、HStack、ScrollView、Box、Divider、Dropdown、Progress、Table、Tabs、Pager、Markdown、Image；事件/焦点/选区样式/主题令牌 | 无 | P9 | 每控件快照/交互测试 |
+| T10-11 | 模块函数：log、set_status_item/remove、exec_command/list_commands、clipboard_read/write、plugin_dir、platform/arch/version/executable_path、graphics、set_timeout/set_interval/clear、debounce、markdown()、json、regex、text、debug helpers | 部分（log/clipboard? log 已有） | P9 | 每模块夹具测试 |
+| T10-12 | command_line 模块：初始化补全、提交、取消、键盘交互 | 无 | P9 | 交互序列测试 |
+| T10-13 | terminal 模块：term.spawn（shell/location editor/panel）、发送文本/按键、读取屏幕、关闭、列表、聚焦 | 无 | P9 | 与终端插件联动测试 |
+| T10-14 | 文件处理器：扩展名/文件名匹配、打开为自定义 tab/只读、事件、按语言高亮 | 无 | P9 | 自定义扩展夹具 |
+| T10-15 | 插件类型与安装期处理：主题（禁用保留/卸载移除）、语法（复制并写 editor.grammars、卸载清理）、语言包（31 语言目录、source/tttVersion/autoUpdate/commit 缓存、Settings→Languages 下载/切换/重启/逐条回退、Update languages on upgrade）、LSP 插件（写 lsp.servers）、Formatter 插件 | 无（仅注册表占位） | P9 | 语言包/语法/主题插件夹具 |
+| T10-16 | 插件状态与设置：plugins.enabled、plugins.selectionStyle、启用/审批/版本状态持久化、更新/回滚、插件数据目录与卸载清理选项 | 部分（P1 启用/授权/数据目录已有） | P9 | 重启持久化与回滚测试 |
+| T10-17 | 插件开发体验：单插件热重载、插件测试工具链、`--plugin`/debugRunCurrentFileAsPlugin 等价调试入口、开发者文档 | 部分（Refresh 全量重载） | P9 | 开发夹具流程测试 |
+| T10-18 | 可选 `require("ttt")` 兼容层：映射到等价 `oen` API（覆盖 ttt 文档常见调用，不保证 ABI 完全一致） | 无 | P9 | 兼容夹具（主题+面板+命令） |
+| T10-19 | 附加（不抵扣对齐项）：AI 扩展点与可选参考插件（providers/chat/completion/inline actions/context/tools/MCP） | 无 | P9 | 假提供者测试；默认不启用 |
+
+### 12.11 T11 平台、CLI、发布与对齐验收（→ P10，部分随 P3/P8）
+
+| 编号 | ttt 功能 | 现状 | 阶段 | 验收要点 |
+| --- | --- | --- | --- | --- |
+| T11-01 | CLI 参数全集：多文件夹/文件、file:line:col、`--workspace`、`--welcome`、stdin/`-`、PR URL、`--exec`、`--plugin` 等价、`--version`/help、解析错误提示 | 部分（基础 folder/file/--version） | P10 | 每种参数自动化测试 |
+| T11-02 | 单实例与 reuseWindow：IPC 向运行实例追加文件夹/文件（含混合参数）、bare/`--workspace` 新开、失败回退新开 | 无 | P10 | 双进程集成测试 |
+| T11-03 | 键盘修饰键与 macOS：keyboard.modifierKey（control+super/super）、Super 标签、Cmd 配置指引、Super 复制粘贴终端行为 | 无 | P10 | 键位解析表测试 |
+| T11-04 | 平台与构建：Windows/Linux/macOS 压缩包/安装脚本/版本注入、FreeBSD/Termux 评估、静态无 CGO | 部分（Windows 构建已有） | P10 | 三平台构建产物 |
+| T11-05 | 应用内更新落地：检查、下载、校验、替换二进制、重启恢复；与 T9-14 联动 | 无 | P10 | 假更新源端到端 |
+| T11-06 | 迁移工具：从 `~/.config/ttt` 导入 settings/keybindings/themes/plugins、`.ttt/` 工作区文件与 launch.json → `.oen/`；不破坏原文件；报告冲突 | 无 | P10 | 迁移夹具测试 |
+| T11-07 | 状态持久化：state.json 等价（布局/面板/侧栏/最近/更新检查/会话）、损坏恢复、原子写 | 无 | P10 | 读写/损坏恢复测试 |
+| T11-08 | 性能基准与回归：启动、按键延迟 p95、万行文件、大文件阈值、终端吞吐、搜索取消、插件懒激活、内存、空闲 CPU | 无 | P10 | 基准脚本纳入门禁 |
+| T11-09 | 对齐验收门禁：§12 全部编号勾选、自动化测试优先、手工冒烟脚本编号化、未勾选不得发 v1.0 | 无 | P10 | 验收看板/清单 |
+| T11-10 | 文档与社区：README、截图/GIF、插件作者指南与 API 参考、快捷键帮助、ttt 对照文档 | 部分 | P10 | 文档站/README 完整 |
+
+### 12.12 当前已完成资产对照（P0/P1）
+
+- `已有`：`core`/`editor` 文档模型、撤销、选区、智能括号配对、CRLF/BOM 原子保存（T1-01/T1-02 等基础）；
+  `internal/search`（rg + Go 回退）与工作区实时 grep 浮层（T4-01 原型）；`editor` 查找替换原语；
+  `internal/plugin` P1 内核（清单/校验/权限/注册表/状态/发现/Lua 沙箱/管理器/输出/审批/安全模式，对应 T10 子集）；
+  原型级语法、LSP 基础、Git 状态、Finder、主题引擎。
+- 迁移提示：P2 起把 `internal/app` 中硬编码的 LazyVim/Neovim 式交互（leader/which-key/grep 浮层等）替换为
+  §6.3 默认键位 + `ttt` 键位预设；已提交的查找替换原语与搜索服务分别在 T1-13/T4 中复用；P1 夹具插件持续作为回归基线。
+
