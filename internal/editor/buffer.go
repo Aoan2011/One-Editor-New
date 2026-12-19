@@ -26,11 +26,24 @@ type Buffer struct {
 	Now     func() time.Time
 	TabSize int
 	UseTabs bool
+	// AutoIndent / AutoDedent / AutoClose mirror the editor.* settings.
+	AutoIndent bool
+	AutoDedent bool
+	AutoClose  bool
+
+	// extra holds secondary cursors (multi-cursor editing); the primary
+	// cursor stays in Cursor/Sel/goalCol.
+	extra      []CursorView
+	cursorUndo [][]CursorView
+
+	// folds maps a folded header line to its hidden range. Edits clear it.
+	folds map[int]FoldRange
 }
 
 // NewBuffer wraps doc in an editable buffer.
 func NewBuffer(doc *core.Doc) *Buffer {
-	return &Buffer{Doc: doc, Hist: core.NewHistory(), goalCol: -1, Now: time.Now, TabSize: 4}
+	return &Buffer{Doc: doc, Hist: core.NewHistory(), goalCol: -1, Now: time.Now, TabSize: 4,
+		AutoIndent: true, AutoDedent: true, AutoClose: true}
 }
 
 // Load opens path into a buffer.
@@ -99,8 +112,10 @@ func (b *Buffer) SelectedText() string {
 	return sb.String()
 }
 
-// SelectAll selects the whole document.
+// SelectAll selects the whole document with a single cursor.
 func (b *Buffer) SelectAll() {
+	b.extra = nil
+	b.cursorUndo = nil
 	b.Sel = Selection{Active: true, Anchor: core.Pos{}}
 	last := len(b.Doc.Lines) - 1
 	b.Cursor = core.Pos{Line: last, Col: b.Doc.RuneLen(last)}
@@ -123,6 +138,7 @@ func (b *Buffer) moveToKeepGoal(p core.Pos) {
 
 // SetCursor moves the cursor to p, extending the selection when extend is set.
 func (b *Buffer) SetCursor(p core.Pos, extend bool) {
+	b.extra = nil
 	if extend && !b.Sel.Active {
 		b.Sel = Selection{Active: true, Anchor: b.Cursor}
 	}
@@ -134,6 +150,14 @@ func (b *Buffer) SetCursor(p core.Pos, extend bool) {
 
 // MoveLeft moves one rune left, wrapping to the previous line.
 func (b *Buffer) MoveLeft(extend bool) {
+	if len(b.extra) > 0 {
+		b.moveViews(func(v *CursorView) {
+			beginSelect(v, extend)
+			moveViewLeft(v, b.Doc)
+			v.GoalCol = -1
+		})
+		return
+	}
 	p := b.Cursor
 	switch {
 	case p.Col > 0:
@@ -147,6 +171,15 @@ func (b *Buffer) MoveLeft(extend bool) {
 
 // MoveRight moves one rune right, wrapping to the next line.
 func (b *Buffer) MoveRight(extend bool) {
+	if len(b.extra) > 0 {
+		b.moveViews(func(v *CursorView) {
+			beginSelect(v, extend)
+			moveViewRight(v, b.Doc)
+			v.GoalCol = -1
+		})
+		b.goalCol = -1
+		return
+	}
 	p := b.Cursor
 	n := b.Doc.RuneLen(p.Line)
 	switch {
@@ -161,10 +194,18 @@ func (b *Buffer) MoveRight(extend bool) {
 
 // MoveVertical moves by delta lines keeping the goal column.
 func (b *Buffer) MoveVertical(delta int, extend bool) {
+	if len(b.extra) > 0 {
+		b.moveViews(func(v *CursorView) {
+			beginSelect(v, extend)
+			b.moveViewVertical(v, delta)
+		})
+		return
+	}
 	if b.goalCol < 0 {
 		b.goalCol = b.Cursor.Col
 	}
 	line := min(max(b.Cursor.Line+delta, 0), len(b.Doc.Lines)-1)
+	line = b.skipHidden(line, delta)
 	col := min(b.goalCol, b.Doc.RuneLen(line))
 	if extend && !b.Sel.Active {
 		b.Sel = Selection{Active: true, Anchor: b.Cursor}
@@ -176,20 +217,50 @@ func (b *Buffer) MoveVertical(delta int, extend bool) {
 	b.Hist.BreakTyping()
 }
 
-// MoveToLineStart moves to the first rune (or first non-blank when smart).
+// MoveToLineStart implements smart Home: move to the first non-blank rune, or
+// to column 0 when already there.
 func (b *Buffer) MoveToLineStart(extend bool) {
-	p := core.Pos{Line: b.Cursor.Line, Col: 0}
+	if len(b.extra) > 0 {
+		b.moveViews(func(v *CursorView) {
+			beginSelect(v, extend)
+			moveViewLineStart(v, b.Doc)
+		})
+		return
+	}
+	p := core.Pos{Line: b.Cursor.Line, Col: smartLineStart(b.Doc.Lines[b.Cursor.Line], b.Cursor.Col)}
 	b.SetCursor(p, extend)
+}
+
+// MoveToLineStartHard moves to column 0.
+func (b *Buffer) MoveToLineStartHard(extend bool) {
+	if len(b.extra) > 0 {
+		b.moveViews(func(v *CursorView) {
+			beginSelect(v, extend)
+			v.Pos.Col = 0
+			v.GoalCol = -1
+		})
+		return
+	}
+	b.SetCursor(core.Pos{Line: b.Cursor.Line, Col: 0}, extend)
 }
 
 // MoveToLineEnd moves past the last rune.
 func (b *Buffer) MoveToLineEnd(extend bool) {
+	if len(b.extra) > 0 {
+		b.moveViews(func(v *CursorView) {
+			beginSelect(v, extend)
+			v.Pos.Col = b.Doc.RuneLen(v.Pos.Line)
+			v.GoalCol = -1
+		})
+		return
+	}
 	p := core.Pos{Line: b.Cursor.Line, Col: b.Doc.RuneLen(b.Cursor.Line)}
 	b.SetCursor(p, extend)
 }
 
 // MoveTo moves to line/col (clamped), used by mouse clicks and jumps.
 func (b *Buffer) MoveTo(line, col int, extend bool) {
+	b.extra = nil
 	if extend && !b.Sel.Active {
 		b.Sel = Selection{Active: true, Anchor: b.Cursor}
 	}
@@ -211,6 +282,7 @@ func (b *Buffer) apply(sl, sc, el, ec int, text string) {
 	start := core.Pos{Line: sl, Col: sc}
 	end := core.Pos{Line: endLine, Col: endCol}
 	b.Hist.Record(core.Edit{Start: start, End: end, Old: removed, New: text}, b.now())
+	b.folds = nil
 	b.Cursor = end
 	b.goalCol = -1
 }
@@ -225,8 +297,12 @@ func (b *Buffer) insert(text string) {
 	b.apply(b.Cursor.Line, b.Cursor.Col, b.Cursor.Line, b.Cursor.Col, text)
 }
 
-// InsertRune types one rune.
+// InsertRune types one rune at every cursor.
 func (b *Buffer) InsertRune(r rune) {
+	if len(b.extra) > 0 {
+		b.multiInsert(string(r))
+		return
+	}
 	if b.UseTabs && r == '\t' {
 		b.insert("\t")
 		return
@@ -235,10 +311,20 @@ func (b *Buffer) InsertRune(r rune) {
 }
 
 // InsertText inserts arbitrary text at the cursor (paste, completion accept).
-func (b *Buffer) InsertText(text string) { b.insert(text) }
+func (b *Buffer) InsertText(text string) {
+	if len(b.extra) > 0 {
+		b.multiInsert(text)
+		return
+	}
+	b.insert(text)
+}
 
 // InsertTab inserts spaces up to the next tab stop (or a tab character).
 func (b *Buffer) InsertTab() {
+	if len(b.extra) > 0 {
+		b.multiInsertTab()
+		return
+	}
 	size := b.TabSize
 	if size <= 0 {
 		size = 4
@@ -263,18 +349,24 @@ func leadingWhitespace(line string) string {
 	return string([]rune(line)[:n])
 }
 
-// InsertNewline splits the line and keeps the current indentation.
+// InsertNewline splits the line and keeps the current indentation, adding one
+// level after an opener when auto-indent is enabled.
 func (b *Buffer) InsertNewline() {
-	line := ""
-	if b.Cursor.Line < len(b.Doc.Lines) {
-		line = b.Doc.Lines[b.Cursor.Line]
+	if len(b.extra) > 0 {
+		b.multiInsertNewline()
+		return
 	}
-	indent := core.RuneSubstr(leadingWhitespace(line), 0, b.Cursor.Col)
+	cur := b.Cursor
+	indent := b.newlineIndent(cur, cur, b.AutoIndent, b.AutoDedent)
 	b.insert("\n" + indent)
 }
 
 // Backspace deletes the selection or the rune before the cursor.
 func (b *Buffer) Backspace() {
+	if len(b.extra) > 0 {
+		b.multiDelete(-1)
+		return
+	}
 	if s, e, ok := b.SelectionRange(); ok {
 		b.Sel.Active = false
 		b.apply(s.Line, s.Col, e.Line, e.Col, "")
@@ -292,6 +384,10 @@ func (b *Buffer) Backspace() {
 
 // Delete removes the selection or the rune at the cursor.
 func (b *Buffer) Delete() {
+	if len(b.extra) > 0 {
+		b.multiDelete(1)
+		return
+	}
 	if s, e, ok := b.SelectionRange(); ok {
 		b.Sel.Active = false
 		b.apply(s.Line, s.Col, e.Line, e.Col, "")
@@ -307,8 +403,27 @@ func (b *Buffer) Delete() {
 	}
 }
 
-// CutSelection removes and returns the selected text.
+// CutSelection removes and returns the selected text. With multiple cursors
+// every selection is cut and the pieces are joined with newlines.
 func (b *Buffer) CutSelection() string {
+	if len(b.extra) > 0 {
+		views := b.normalizeViews(b.views())
+		ves := make([]viewEdit, 0, len(views))
+		var parts []string
+		for i, v := range views {
+			s, e, hasSel := viewRange(v)
+			if !hasSel {
+				continue
+			}
+			parts = append(parts, b.rangeText(s, e))
+			ves = append(ves, viewEdit{view: i, edit: Edit{Start: s, End: e, Text: ""}, caret: -1})
+		}
+		if len(ves) == 0 {
+			return ""
+		}
+		b.setViews(b.applyViewEdits(views, ves))
+		return strings.Join(parts, "\n")
+	}
 	s, e, ok := b.SelectionRange()
 	if !ok {
 		return ""
@@ -323,6 +438,9 @@ func (b *Buffer) CutSelection() string {
 func (b *Buffer) Undo() bool {
 	p, ok := b.Hist.Undo(b.Doc)
 	if ok {
+		b.folds = nil
+		b.extra = nil
+		b.cursorUndo = nil
 		b.Sel.Active = false
 		b.Cursor = p
 		b.Cursor.Line, b.Cursor.Col = b.Doc.ClampPos(p.Line, p.Col)
@@ -335,6 +453,9 @@ func (b *Buffer) Undo() bool {
 func (b *Buffer) Redo() bool {
 	p, ok := b.Hist.Redo(b.Doc)
 	if ok {
+		b.folds = nil
+		b.extra = nil
+		b.cursorUndo = nil
 		b.Sel.Active = false
 		b.Cursor = p
 		b.Cursor.Line, b.Cursor.Col = b.Doc.ClampPos(p.Line, p.Col)

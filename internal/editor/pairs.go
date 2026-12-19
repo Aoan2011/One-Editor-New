@@ -1,5 +1,7 @@
 package editor
 
+import "github.com/one-editor-new/one-editor-new/internal/core"
+
 // closingFor maps opener runes to their closer. Quotes close themselves.
 var closingFor = map[rune]rune{
 	'(': ')', '[': ']', '{': '}',
@@ -20,7 +22,11 @@ func isWordRune(r rune) bool {
 //   - quotes skip pairing when they would wrap an existing word (apostrophes,
 //     adding quotes around a word).
 func (b *Buffer) InsertSmart(r rune) {
-	if b.HasSelection() {
+	if len(b.extra) > 0 {
+		b.multiInsertSmart(r)
+		return
+	}
+	if !b.AutoClose || b.HasSelection() {
 		b.InsertRune(r)
 		return
 	}
@@ -36,6 +42,13 @@ func (b *Buffer) InsertSmart(r rune) {
 	if isCloser(r) && next == r {
 		b.MoveRight(false)
 		return
+	}
+	if b.shouldDedentCloser(cur, r) {
+		prefix := core.RuneSubstr(b.Line(cur.Line), 0, cur.Col)
+		if reduced := b.dedentPrefix(prefix); reduced != prefix {
+			b.apply(cur.Line, 0, cur.Line, cur.Col, reduced+string(r))
+			return
+		}
 	}
 	closer, isOpener := closingFor[r]
 	if !isOpener {
@@ -57,6 +70,10 @@ func (b *Buffer) InsertSmart(r rune) {
 // BackspaceSmart deletes an empty pair "()" / "{}" / "[]" / quotes together;
 // otherwise it behaves like Backspace.
 func (b *Buffer) BackspaceSmart() {
+	if len(b.extra) > 0 {
+		b.multiBackspaceSmart()
+		return
+	}
 	if !b.HasSelection() {
 		cur := b.Cursor
 		runes := []rune(b.Line(cur.Line))
