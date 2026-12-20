@@ -46,7 +46,12 @@ $ make build && ./bin/oen .
   Run and Debug, Extensions; AI secondary-side-bar toggle and Settings at the
   bottom), a unified sidebar with view header, drag-to-resize sidebar width
   persisted to `explorerWidth`, and a secondary AI side bar slot (`Ctrl+Alt+B`)
-  that plugins will fill (P9). Sidebar views:
+  that plugins will fill (P9). Sidebar titles support three styles —
+  `label`, `label-icon` and `icon` (*View: Cycle Sidebar Title Style*,
+  persisted in `state.json`) — and each view header carries clickable action
+  buttons on the right (Explorer: new file, new folder, refresh, collapse all
+  folders, filter; Search: clear, collapse all, expand all, help; Source
+  Control: refresh; Extensions: reload plugins). Sidebar views:
   - **Explorer** — folder chevrons, devicons (empty folders included), git
     status badges (`M A D R ?`), selected-row pill, keyboard/mouse navigation,
     right-click file operations: **New File** (`a`, nested `dir/file` allowed),
@@ -55,7 +60,12 @@ $ make build && ./bin/oen .
     typed confirmation, moves to OS trash; dirty buffers are protected),
     **Copy Path** (`y`), **Reveal in File Manager**, **Refresh** (`r`).
     Multi-root workspaces show one collapsible group per folder (with that
-    folder's own git badges); nested roots stay independent. Single-child
+    folder's own git badges); nested roots stay independent (files under a
+    nested root belong to that root only and are skipped by the parent
+    folder's tree, search, replace and live grep). Duplicate copies preserve
+    symbolic links as links; Delete moves to the OS trash by default and
+    *Toggles → Delete to Trash / Permanently* switches to permanent deletion
+    with a typed `yes` confirmation (persisted in `state.json`). Single-child
     directory chains are compacted by default (`chain/one/two` on one row) and
     can be toggled off. `/` opens an inline tree filter across all roots with
     parent context rows, `Up`/`Down`, `Enter` to open, `Esc` to clear.
@@ -72,13 +82,19 @@ $ make build && ./bin/oen .
     (`←`/`→` or chevron click), jump with `Enter`, selection prefill, and
     option chips `Aa` (Alt+C case), `.*` (Alt+R regex), `ab` (Alt+W whole
     word), `inc`/`exc` (Ctrl+I/E comma-separated globs) and `✕` clear.
-    `Ctrl+H` opens an inline replace row right in the sidebar (`Tab` switches
-    query/replace inputs, `Enter` in the replace row replaces all hits,
-    `Esc` closes it); *Replace in Files* keeps a prompt flow when the view is
-    not focused and replaces across every workspace folder (literal, regex
-    with `$1`, smart-case, whole word, include/exclude), reloading clean open
-    tabs and leaving dirty buffers untouched with a warning. Commands:
-    `search.clear`, `search.collapseAll`, `search.expandAll`, `search.help`.
+    `Ctrl+H`, `Ctrl+I` and `Ctrl+E` (or clicking `inc`/`exc`) open inline
+    replace / include-glob / exclude-glob rows directly in the sidebar; typing
+    edits the focused input, `Tab`/`Shift+Tab` cycle through the visible
+    inputs, `Enter` in the replace row runs replace-all asynchronously
+    (progress in the summary line, `Esc` cancels between files and reports
+    partial results), `Alt+Enter` replaces only the selected match row, and
+    `Esc` closes all secondary inputs before leaving the sidebar. *Replace in
+    Files* keeps a prompt flow when the view is not focused and replaces
+    across every workspace folder (literal, regex with `$1`, smart-case,
+    whole word, include/exclude), reloading clean open tabs and leaving dirty
+    buffers untouched with a warning. Commands: `search.clear`,
+    `search.collapseAll`, `search.expandAll`, `search.help`,
+    `search.configureDebounce`.
   - **Source Control** — current branch and changed files with badges; `Enter`
     or click opens the file; `r` refreshes (`Ctrl+Shift+G`). In multi-root
     workspaces each repository is listed under its own folder header and the
@@ -489,11 +505,18 @@ truth (the numbered parity matrix lives in §12). Phases:
   Follow Active File, favorites, persisted layout/expanded folders, sidebar
   Search whole-word (`Alt+W`), inline replace row (`Ctrl+H`), multi-root
   grouping, collapse/expand/clear/help commands and configurable debounce,
-  recent files, Git Clone and Outline entry. Remaining in P3: Open in Terminal
-  (P4), inline include/exclude inputs and Tab cycling between them, search
-  progress/cancel for very large replaces, sidebar label/label-icon/icon title
-  styles, full ttt parity sign-off on the T3/T4 matrix (reuseWindow is P10,
-  breakpoints/Watch are P7)
+  recent files, Git Clone and Outline entry. Third batch: sidebar title styles
+  (`label`/`label-icon`/`icon`) with clickable view-title action buttons and
+  Collapse All Folders, nested-root independence across tree/quick open/
+  search/replace/grep, inline include/exclude rows with Tab/Shift+Tab cycling
+  and click-to-focus, replace-current (`Alt+Enter`) and asynchronous
+  replace-all with progress and `Esc` cancellation, `useTrash` permanent
+  delete toggle with typed confirmation, symlink-preserving directory
+  duplication, and the T3/T4 matrix sign-off in plan.md. Remaining P3 items
+  are later-phase carryovers or polish: Open in Terminal (P4), Explorer icon
+  toggle and staged dim, quick-open preview tabs, sidebar panel order
+  customization, replace preview/undo across files, welcome favorites (P8),
+  real Outline symbols (P6), reuseWindow (P10), breakpoints/Watch (P7)
 - **P4** terminal, panels and apps (T5): full VT/PTY emulator, panel/editor
   terminals, shortcut forwarding, shell integration, bottom/right panel,
   Output panel, Apps and Open With

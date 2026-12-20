@@ -939,12 +939,48 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   autoReveal/favorites/`/`筛选与 state 恢复、整词/内联替换/芯片/焦点/命令/debounce 持久化、最近文件/克隆/单文件窗口/
   stdin untitled/OpenFileAt/命令注册、gitignored 隐藏与持久化）。既有测试仅更新 Search 芯片数 5→6。
 
-#### P3 仍待完成
+#### P3 第三批已完成（2026-12-20）
 
-- 侧栏标签标题样式 label/label-icon/icon（T3-12 余项）；Search 内联 Include/Exclude 输入与 Tab 在三输入间循环（当前
-  仍走 prompt + Ctrl+I/E）、超大规模替换的进度/取消；Open in Terminal（P4 终端）；欢迎页收藏/最近（P8）；
-  Outline 真实符号（P6）；单实例 reuseWindow（P10）；断点/Watch 持久化（P7）。
-- 验收：在含多根/嵌套目录/忽略文件/未跟踪文件/非 ASCII 路径的工作区跑通；T3/T4 编号在矩阵中逐项签收。
+- **侧栏标题样式与视图操作按钮（T3-12、T3-08）**：`sidebarTitleStyle`（`label` / `label-icon` / `icon`，state.json
+  持久化，命令 `view.cycleSidebarTitleStyle` 循环）；`drawSidebarHeader` 绘制标题并在右侧对齐可点击操作按钮
+  （几何 `sidebarActionRects`，点击先于树/列表命中）：Explorer = New File、New Folder、Refresh、Collapse All
+  （`collapseAllFolders`，多根折叠根组）、Filter（`/`）；Search = Clear、Collapse All、Expand All、Help；
+  Source Control = Refresh；Extensions = Reload。点击标题空白行聚焦侧栏。`explorer.toggleUseTrash` 持久化。
+- **嵌套根独立**：`nestedRootRels` + `filterNestedPaths`——父根目录的 Explorer 树、快速打开、搜索/替换（每根
+  `searchOptionsForRoot` 追加 `<nested>/**` 排除）与实时 grep（按嵌套前缀剔除命中）都不再包含嵌套根下的文件；
+  嵌套文件只归属更深根（`rootForPath` 最长匹配），`SetWorkspaceFolders` 去重仍忽略 `nested/.` 这类重复。
+- **Search 内联 Include/Exclude 与焦点循环（T4-02）**：`searchView` 增加 `IncludeOpen`/`ExcludeOpen`，焦点常量
+  `searchFocusQuery/Replace/Include/Exclude`；`Ctrl+I`/`Ctrl+E` 与点击 `inc`/`exc` 芯片改为展开并聚焦内联输入行
+  （不再弹 prompt）；输入即防抖搜索，Backspace 逐字删除，Enter 回到查找输入；`Tab`/`Shift+Tab`（Backspace 键
+  `KeyBacktab`）在可见输入（查找→替换→包含→排除）间循环；`searchInputRects`/`searchInputIDs` 供点击聚焦；
+  `Esc` 一次关闭全部次级输入行并回到查找输入，再按才离开侧栏。
+- **单条替换与异步替换（T4-04）**：
+  - `internal/search.ReplaceAt`：按 1-based 行/列只替换一个匹配（字面量/整词/正则 `$1` 展开、保留 CRLF 与权限、
+    原子写）；替换输入中 `Alt+Enter` 或 `Search: Replace Current Match` 语义调用 `replaceCurrentSearchMatch`
+    （选中匹配行；文件头/根行给出提示；脏缓冲保留并标记 `diskChanged`）。
+  - `internal/search.ReplaceWithOptionsContext(ctx, …)`：逐文件检查取消并返回部分结果 + `ctx.Err()`；
+    `ReplaceWithOptions` 委托之。App `startReplaceInFiles`（替换行 `Enter`）在 goroutine 中逐根执行，进度写入
+    Search 摘要行（`Replacing in <root> (i/n)… · Esc cancel`），`Esc` 调 `cancelReplace()` 在文件间取消，
+    完成回调 `finishReplace` 统一重载干净标签、刷新树/git/结果并弹出成功/取消/跳过汇总；`replaceFn` 可注入测试。
+    同步 `replaceInFiles` 保留给 prompt 流程与直接调用测试。
+- **Explorer 删除/复制补全（T3-07）**：`useTrash` 开关（默认开，state.json 持久化，命令/根右键菜单
+  `explorer.toggleUseTrash`）；关闭后 Delete 输入 `yes` 确认永久删除（`os.RemoveAll`，不调用回收站后端，toast 警告）；
+  `copyTree` 保留符号链接（`Readlink`+`Symlink`，不再静默跳过）。
+- **测试**：`internal/search/extra_test.go`（整词字面量/正则/替换、`ReplaceAt` 字面量/整词/正则捕获/错误路径、
+  取消上下文）；`app/p3c_test.go`（侧栏标题样式循环与持久化/动作按钮点击/折叠全部/搜索视图动作、内联
+  include/exclude/Tab 循环/Backtab/点击聚焦/单条替换/异步进度与 Esc 取消、多根嵌套非 ASCII 验收夹具：树/快速打开/
+  搜索分组列号/筛选/跨根替换、useTrash 永久删除与持久化、目录复制保留符号链接）。既有 `p3b` 内联替换用例改为等待
+  异步完成 toast。
+- **矩阵签收**：§12.3 T3-01/02/03/05/06/07/11/13 标为完成，T3-08/09/10/12/14 标为部分并注明随后续阶段/余项；
+  §12.4 T4-01/02/03/05/06 标为完成，T4-04 标为部分（无预览确认与跨文件撤销，取消为文件间粒度）。
+
+#### P3 仍待完成（均为后续阶段项或细节余项）
+
+- Open in Terminal（P4 终端）；Explorer 图标显示开关与 staged 条目 dim（T3-09 余项）；快速打开预览标签语义
+  （T3-10 余项）；侧栏/面板顺序自定义（T3-12 余项）；Search 结果预览确认与跨文件撤销、大文件逐文件进度百分比
+  （T4-04 余项）；欢迎页收藏/最近（P8）；Outline 真实符号（P6）；单实例 reuseWindow（P10）；断点/Watch 持久化
+  （P7）。
+- 验收：多根/嵌套根/忽略文件/未跟踪文件/非 ASCII 路径夹具已由 `TestMultiRootNonASCIIAndNestedRootAcceptance` 等覆盖。
 
 ### P4 终端、面板与外部应用（T5）
 
@@ -1158,31 +1194,31 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 
 | 编号 | ttt 功能 | 现状 | 阶段 | 验收要点 |
 | --- | --- | --- | --- | --- |
-| T3-01 | CLI 打开语义：多个文件夹/文件参数混用、`file:line:col` 定位、`--workspace <file>`、`--welcome`、stdin 管道/`-` 生成未保存标签 | 部分（仅 folder/file） | P3 | 每种参数形态有测试 |
-| T3-02 | 多根工作区：explorer/search/changes 每根分组、Add/Remove Folder to Workspace、嵌套根独立、重复路径忽略、状态栏分支随活动文件所在根切换 | 无 | P3 | 两根仓库夹具测试 |
-| T3-03 | 工作区文件：`folders` 相对路径 JSON、Save Workspace As、`--workspace` 加载、`.oen` 目录迁移（P10） | 无 | P3 | 保存后重启/换目录加载 |
-| T3-04 | 单实例 reuseWindow（与 T11-02 同项，P10 统一验收，不阻塞 P3 其余项） | 无 | P10 | 见 T11-02 |
-| T3-05 | 克隆仓库：Git Clone 对话框（URL、目标目录、错误/进度） | 无 | P3 | 本地仓库夹具克隆 |
-| T3-06 | Explorer 树：目录优先排序、展开折叠、Enter/方向键、多根分组、紧凑目录 compactFolders、侧栏/键盘/鼠标操作 | 部分（原型） | P3 | 多根+紧凑目录快照 |
-| T3-07 | Explorer 文件操作：New File/Folder、Rename、Duplicate（`file copy.txt`/`copy 2.txt`/递归/symlink 保持）、Delete→系统回收站（Win 回收站/macOS Trash/Linux gio）且失败不降级、useTrash=false 永久删除确认 | 无 | P3 | 平台适配层 + 错误路径测试 |
-| T3-08 | Explorer 扩展动作：Open in Terminal、Reveal Active File（autoReveal 开关）、Refresh/New File 按钮、根收藏 Add/Remove Favorite、根右键菜单 | 部分（Reveal 原型） | P3 | 不抢焦点；自动跟随 |
-| T3-09 | Explorer 筛选与显示：`/` 或 Search in Folders 跨根过滤（父级上下文、Up/Down/Enter/Esc）、hidden、git-ignored、git 状态色/dim staged、图标开关 | 无 | P3 | 过滤匹配与上下文行 |
-| T3-10 | 快速打开（Ctrl+K P）：模糊匹配、多根、`?` 帮助主题入口、预览/固定打开语义 | 部分（fuzzy 原型） | P3 | 大工作区性能与匹配排序 |
-| T3-11 | 命令面板：完整命令注册表、分类/最近 10 条历史、按键提示、`?` 帮助主题、执行事件、插件命令合并 | 部分（原型硬编码+插件命令） | P3 | state.json 历史持久化 |
-| T3-12 | 侧边栏行为：面板顺序、宽度/拖拽调整、state.json 持久化、label/label-icon/icon 标签样式、Ctrl+B 切换、Ctrl+0 聚焦、视图标题操作按钮 | 部分（原型 explorer） | P3 | 重启恢复布局 |
-| T3-13 | 单文件/无工作区窗口语义：文件参数只开文件无工作区、相对路径按文件目录解析、路径补全基准、未命名缓冲使用工作区目录 | 部分 | P3 | 对照 ttt editor 链接规则 |
-| T3-14 | 工作区级状态：每根 git 分支、每工作区断点/Watch/会话/收藏（状态文件落盘） | 无 | P3 | 状态文件读写与损坏恢复 |
+| T3-01 | CLI 打开语义：多个文件夹/文件参数混用、`file:line:col` 定位、`--workspace <file>`、`--welcome`、stdin 管道/`-` 生成未保存标签 | 完成（P3；PR URL/`--exec` 等见 T11） | P3 | 每种参数形态有测试 |
+| T3-02 | 多根工作区：explorer/search/changes 每根分组、Add/Remove Folder to Workspace、嵌套根独立、重复路径忽略、状态栏分支随活动文件所在根切换 | 完成（P3） | P3 | 两根仓库夹具测试 |
+| T3-03 | 工作区文件：`folders` 相对路径 JSON、Save Workspace As、`--workspace` 加载、`.oen` 目录迁移（P10） | 完成（P3；目录迁移 P10） | P3 | 保存后重启/换目录加载 |
+| T3-04 | 单实例 reuseWindow（与 T11-02 同项，P10 统一验收，不阻塞 P3 其余项） | 未做（P10） | P10 | 见 T11-02 |
+| T3-05 | 克隆仓库：Git Clone 对话框（URL、目标目录、错误/进度） | 完成（P3） | P3 | 本地仓库夹具克隆 |
+| T3-06 | Explorer 树：目录优先排序、展开折叠、Enter/方向键、多根分组、紧凑目录 compactFolders、侧栏/键盘/鼠标操作 | 完成（P3） | P3 | 多根+紧凑目录快照 |
+| T3-07 | Explorer 文件操作：New File/Folder、Rename、Duplicate（`file copy.txt`/`copy 2.txt`/递归/symlink 保持）、Delete→系统回收站（Win 回收站/macOS Trash/Linux gio）且失败不降级、useTrash=false 永久删除确认 | 完成（P3） | P3 | 平台适配层 + 错误路径测试 |
+| T3-08 | Explorer 扩展动作：Open in Terminal、Reveal Active File（autoReveal 开关）、Refresh/New File 按钮、根收藏 Add/Remove Favorite、根右键菜单 | 部分（Reveal/autoReveal/收藏/标题按钮完成；Open in Terminal 随 P4） | P3 | 不抢焦点；自动跟随 |
+| T3-09 | Explorer 筛选与显示：`/` 或 Search in Folders 跨根过滤（父级上下文、Up/Down/Enter/Esc）、hidden、git-ignored、git 状态色/dim staged、图标开关 | 部分（过滤/hidden/git-ignored/状态色完成；图标开关与 dim staged 余） | P3 | 过滤匹配与上下文行 |
+| T3-10 | 快速打开（Ctrl+K P）：模糊匹配、多根、`?` 帮助主题入口、预览/固定打开语义 | 部分（模糊/多根/最近/帮助完成；预览标签语义余） | P3 | 大工作区性能与匹配排序 |
+| T3-11 | 命令面板：完整命令注册表、分类/最近 10 条历史、按键提示、`?` 帮助主题、执行事件、插件命令合并 | 完成（P3） | P3 | state.json 历史持久化 |
+| T3-12 | 侧边栏行为：面板顺序、宽度/拖拽调整、state.json 持久化、label/label-icon/icon 标签样式、Ctrl+B 切换、Ctrl+0 聚焦、视图标题操作按钮 | 部分（宽度/持久化/标题样式/快捷键/操作按钮完成；面板顺序自定义余） | P3 | 重启恢复布局 |
+| T3-13 | 单文件/无工作区窗口语义：文件参数只开文件无工作区、相对路径按文件目录解析、路径补全基准、未命名缓冲使用工作区目录 | 完成（P3；路径补全基准随 P6） | P3 | 对照 ttt editor 链接规则 |
+| T3-14 | 工作区级状态：每根 git 分支、每工作区断点/Watch/会话/收藏（状态文件落盘） | 部分（每根 git/会话/展开/收藏完成；断点/Watch 随 P7） | P3 | 状态文件读写与损坏恢复 |
 
 ### 12.4 T4 搜索（→ P3）
 
 | 编号 | ttt 功能 | 现状 | 阶段 | 验收要点 |
 | --- | --- | --- | --- | --- |
-| T4-01 | 侧边栏搜索视图（Ctrl+K F）：ripgrep 驱动（缺失 Go 回退）、按文件分组计数、命中高亮、多根、点击/Enter 跳转、空/无结果/错误态 | 部分（浮层 grep） | P3 | 大结果分页/截断提示 |
-| T4-02 | 搜索输入体验：Ctrl+K F/R 用单行选区预填、空/多行保留、切换面板保留、debounce 350ms 可配、Tab 在 search/include/exclude 间切换 | 部分 | P3 | 预填行为自动化测试 |
-| T4-03 | 搜索选项：Aa 大小写（Alt+C）、正则模式、include/exclude glob（`*.go`、`vendor/**`）、多根同时搜索 | 部分（仅大小写） | P3 | 与 ttt search 选项逐一对照 |
-| T4-04 | 跨文件替换（Ctrl+K R）：替换输入、替换当前/全部、未保存缓冲同步、结果预览/确认、可撤销 | 无 | P3 | 单步撤销/部分失败报告 |
-| T4-05 | 结果树操作：展开/折叠全部、清除结果、搜索快捷键帮助（search.help） | 无 | P3 | 键盘完整可达 |
-| T4-06 | 搜索命令齐全：search.find/replace/clear/findNext/findPrev/collapseAll/expandAll/help 等进入命令面板 | 无 | P3 | 命令 ID 对照 |
+| T4-01 | 侧边栏搜索视图（Ctrl+K F）：ripgrep 驱动（缺失 Go 回退）、按文件分组计数、命中高亮、多根、点击/Enter 跳转、空/无结果/错误态 | 完成（P3） | P3 | 大结果分页/截断提示 |
+| T4-02 | 搜索输入体验：Ctrl+K F/R 用单行选区预填、空/多行保留、切换面板保留、debounce 350ms 可配、Tab 在 search/include/exclude 间切换 | 完成（P3；默认 debounce 150ms 可配置） | P3 | 预填行为自动化测试 |
+| T4-03 | 搜索选项：Aa 大小写（Alt+C）、正则模式、include/exclude glob（`*.go`、`vendor/**`）、多根同时搜索 | 完成（P3；含整词 Alt+W） | P3 | 与 ttt search 选项逐一对照 |
+| T4-04 | 跨文件替换（Ctrl+K R）：替换输入、替换当前/全部、未保存缓冲同步、结果预览/确认、可撤销 | 部分（替换当前/全部/取消/脏保护/失败统计完成；预览确认与跨文件撤销余） | P3 | 单步撤销/部分失败报告 |
+| T4-05 | 结果树操作：展开/折叠全部、清除结果、搜索快捷键帮助（search.help） | 完成（P3） | P3 | 键盘完整可达 |
+| T4-06 | 搜索命令齐全：search.find/replace/clear/findNext/findPrev/collapseAll/expandAll/help 等进入命令面板 | 完成（P3） | P3 | 命令 ID 对照 |
 
 ### 12.5 T5 终端、面板与外部应用（→ P4）
 
