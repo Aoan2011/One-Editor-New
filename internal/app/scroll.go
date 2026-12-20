@@ -10,6 +10,10 @@ func (a *App) scrollActive(dir int, moveCursor bool) {
 	if t == nil || a.focus != focusEditor {
 		return
 	}
+	if t.wrap != nil {
+		a.scrollWrapped(t, dir, moveCursor)
+		return
+	}
 	h := a.geom.editorH
 	if h < 1 {
 		h = 20

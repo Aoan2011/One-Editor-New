@@ -27,7 +27,7 @@ func main() {
 		return
 	}
 
-	cfg := config.Load()
+	cfg, settingsStatus := config.LoadWithStatus()
 	cwd, err := os.Getwd()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "oen:", err)
@@ -47,6 +47,14 @@ func main() {
 		files = append(files, abs)
 	}
 
+	// Workspace settings (.oen/settings.json) override user settings for the
+	// keys they define.
+	cfg = config.LoadScoped(root)
+	notice := ""
+	if settingsStatus.Corrupt {
+		notice = "settings.json is invalid — backed up to " + filepath.Base(settingsStatus.Backup) + "; using defaults"
+	}
+
 	scr, err := term.Open()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "oen:", err)
@@ -54,7 +62,7 @@ func main() {
 	}
 	defer scr.Close()
 
-	a := app.NewWithOptions(scr, cfg, root, app.Options{SafeMode: *safeMode || *disablePlugins})
+	a := app.NewWithOptions(scr, cfg, root, app.Options{SafeMode: *safeMode || *disablePlugins, SettingsNotice: notice})
 	// Explicit file arguments take precedence over session restoration.
 	if cfg.RestoreTabs && len(files) == 0 {
 		a.RestoreSession()

@@ -892,3 +892,53 @@ func TestEditorConfigParsingGlobsAndPrecedence(t *testing.T) {
 		t.Fatalf("indent_size=tab = %d %v", size, useTabs)
 	}
 }
+
+func TestAutoSurroundSelectionsAndMultiCursor(t *testing.T) {
+	b := newTestBuffer("hello world")
+	b.SelectRange(0, 0, 0, 5)
+	b.InsertSmart('"')
+	if b.Line(0) != `"hello" world` {
+		t.Fatalf("surround = %q", b.Line(0))
+	}
+	if !b.HasSelection() || b.SelectedText() != "hello" {
+		t.Fatalf("inner selection = %q active=%v", b.SelectedText(), b.HasSelection())
+	}
+	if !b.Undo() || b.Line(0) != "hello world" {
+		t.Fatalf("undo surround = %q", b.Line(0))
+	}
+	// Brackets surround too, and typing an opener without a selection still pairs.
+	b.SelectRange(0, 6, 0, 11)
+	b.InsertSmart('(')
+	if b.Line(0) != "hello (world)" || b.SelectedText() != "world" {
+		t.Fatalf("paren surround = %q sel=%q", b.Line(0), b.SelectedText())
+	}
+	b.ClearSelection()
+	b.MoveTo(0, 0, false)
+	b.InsertSmart('[')
+	if b.Line(0) != "[]hello (world)" || b.Cursor.Col != 1 {
+		t.Fatalf("pair without selection = %q cursor=%+v", b.Line(0), b.Cursor)
+	}
+	// Multi-cursor: wrap both selections in one undo step.
+	m := newTestBuffer("foo bar foo")
+	m.MoveTo(0, 1, false)
+	m.SelectNextOccurrence()
+	m.SelectNextOccurrence()
+	m.InsertSmart('(')
+	if m.Line(0) != "(foo) bar (foo)" {
+		t.Fatalf("multi surround = %q", m.Line(0))
+	}
+	if m.CursorCount() != 2 || m.SelectedText() != "foo" {
+		t.Fatalf("multi inner selection = %q cursors=%d", m.SelectedText(), m.CursorCount())
+	}
+	if !m.Undo() || m.Line(0) != "foo bar foo" {
+		t.Fatalf("multi surround undo = %q", m.Line(0))
+	}
+	// AutoClose off replaces the selection instead of wrapping.
+	off := newTestBuffer("abc def")
+	off.AutoClose = false
+	off.SelectRange(0, 0, 0, 3)
+	off.InsertSmart('"')
+	if off.Line(0) != `" def` {
+		t.Fatalf("autoclose off selection = %q", off.Line(0))
+	}
+}

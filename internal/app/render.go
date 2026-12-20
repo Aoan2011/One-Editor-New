@@ -6,11 +6,8 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 
-	"github.com/one-editor-new/one-editor-new/internal/core"
 	"github.com/one-editor-new/one-editor-new/internal/editor"
 	"github.com/one-editor-new/one-editor-new/internal/fileicons"
-	"github.com/one-editor-new/one-editor-new/internal/git"
-	"github.com/one-editor-new/one-editor-new/internal/syntax"
 	"github.com/one-editor-new/one-editor-new/internal/theme"
 	"github.com/one-editor-new/one-editor-new/internal/ui"
 )
@@ -102,6 +99,7 @@ func (a *App) Render(c *ui.Canvas) {
 	a.drawFindBar(c)
 	a.drawInput(c)
 	a.drawApproval(c)
+	a.drawContextMenu(c)
 	a.drawToast(c)
 }
 
@@ -180,311 +178,6 @@ func (a *App) lineMatchesFor(lineIdx int) (all []editor.Match, cur editor.Match,
 		}
 	}
 	return all, cur, hasCur
-}
-
-// drawEditor paints the active tab: gutter, folded/wrapped lines, selections of
-// every cursor, search and bracket highlights and secondary carets.
-func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect, focused bool) {
-	th := a.th
-	if focused {
-		a.geom.editorX, a.geom.editorY, a.geom.editorW, a.geom.editorH = r.X, r.Y, r.W, r.H
-	}
-	if t == nil || r.W <= 0 || r.H <= 0 {
-		return
-	}
-	b := t.Buf
-	a.ensureVisible(t, r.H)
-	total := b.LineCount()
-	numW := 0
-	if a.cfg.ShowLineNumbers {
-		numW = max(2, len(itoa(total)))
-	}
-	gutterW := 3 + numW + 1 // git bar, sign, pad, number, gap
-	if !a.cfg.ShowLineNumbers {
-		gutterW = 3
-	}
-	if focused {
-		a.geom.gutterW = gutterW
-	}
-	textX := r.X + gutterW
-	textW := r.W - gutterW
-	if textW < 1 {
-		textW = 1
-	}
-	cur := b.Cursor
-	if cur.Col < t.Left {
-		t.Left = cur.Col
-	}
-	if cur.Col >= t.Left+textW {
-		t.Left = cur.Col - textW + 1
-	}
-	if t.Left < 0 {
-		t.Left = 0
-	}
-	if t.Syn != nil {
-		t.Syn.Sync(b.Doc.Lines, b.Doc.Version)
-	}
-	tabW := t.Buf.TabSize
-	if tabW <= 0 {
-		tabW = 4
-	}
-	spans := b.Selections()
-	selBg := th.Selection.GetBackground()
-	diagSev := map[int]int{}
-	for _, d := range t.Diags {
-		if d.Line < 0 || d.Line >= total {
-			continue
-		}
-		if cur, ok := diagSev[d.Line]; !ok || d.Severity < cur {
-			diagSev[d.Line] = d.Severity
-		}
-	}
-	// Secondary carets (primary carets use the terminal cursor).
-	caretCols := map[int]map[int]bool{}
-	carets := b.Carets()
-	if len(carets) > 1 {
-		for _, p := range carets[1:] {
-			if caretCols[p.Line] == nil {
-				caretCols[p.Line] = map[int]bool{}
-			}
-			caretCols[p.Line][p.Col] = true
-		}
-	}
-	// Bracket matching highlight when the editor is focused and no search bar
-	// covers the buffer.
-	var bracketPos [2]core.Pos
-	hasBracket := false
-	if focused && a.focus == focusEditor && a.findBar == nil && a.comp == nil {
-		if m := b.MatchBracketAt(cur); m.OK {
-			bracketPos = [2]core.Pos{m.Open, m.Close}
-			hasBracket = true
-		}
-	}
-
-	visRow := 0
-	for lineIdx := t.Top; lineIdx < total && visRow < r.H; lineIdx++ {
-		if b.IsHidden(lineIdx) {
-			continue
-		}
-		y := r.Y + visRow
-		visRow++
-		isCur := lineIdx == cur.Line && focused && a.focus == focusEditor
-		rowBg := th.BaseBg
-		rowStyle := th.EditorBg
-		if isCur && a.focus == focusEditor {
-			rowBg = th.ActiveLineBg
-			rowStyle = th.ActiveLineStyle
-		}
-		c.Fill(r.X, y, r.W, 1, rowStyle)
-
-		// Git gutter bar.
-		if t.HasGit {
-			ch, st := "", th.GitAdded
-			if lineIdx < len(t.GitDiff.Marks) {
-				switch t.GitDiff.Marks[lineIdx] {
-				case git.MarkAdded:
-					ch, st = glyphGitBar, th.GitAdded
-				case git.MarkModified:
-					ch, st = glyphGitBar, th.GitModified
-				}
-			}
-			if ch == "" && t.GitDiff.DeletedAfter[lineIdx] {
-				ch, st = glyphGitDeleted, th.GitDeleted
-			}
-			if ch != "" {
-				c.Set(r.X, y, ch, st.Background(rowBg))
-			}
-		}
-
-		// Diagnostic sign.
-		if sev, ok := diagSev[lineIdx]; ok {
-			ch, st := diagSign(sev, th)
-			c.Set(r.X+1, y, ch, st.Background(rowBg))
-		}
-
-		// Hybrid line numbers: absolute on the cursor line, distance elsewhere.
-		if a.cfg.ShowLineNumbers {
-			num := lineIdx - cur.Line
-			if num < 0 {
-				num = -num
-			}
-			numStyle := th.LineNumber.Background(rowBg)
-			if lineIdx == cur.Line {
-				num = lineIdx + 1
-				numStyle = th.LineNumberActive
-			}
-			digits := itoa(num)
-			c.Put(r.X+3+numW-ui.Width(digits), y, numW, digits, numStyle)
-		}
-
-		// Text with syntax, indent guides, selections and scroll.
-		line := b.Doc.Lines[lineIdx]
-		runes := []rune(line)
-		var synSpans []syntax.Span
-		if t.Syn != nil {
-			synSpans = t.Syn.Spans(lineIdx, line)
-		}
-		leadW := indentWidth(line, tabW)
-		guideStyle := th.IndentGuide.Background(rowBg)
-		if isCur {
-			guideStyle = th.IndentGuideActive.Background(rowBg)
-		}
-		// Selection flags per rune for every cursor's selection.
-		lineLen := len(runes)
-		var selRune []bool
-		contSel := false
-		for _, sp := range spans {
-			start, end := sp.Start, sp.End
-			if lineIdx < start.Line || lineIdx > end.Line {
-				continue
-			}
-			if lineIdx < end.Line {
-				// Selection continues on the next line: the newline is selected.
-				if lineIdx > start.Line || start.Col <= lineLen {
-					contSel = true
-				}
-			}
-			lo := 0
-			if lineIdx == start.Line {
-				lo = start.Col
-			}
-			hi := lineLen + 1
-			if lineIdx == end.Line {
-				hi = end.Col
-			}
-			if hi <= lo {
-				continue
-			}
-			if selRune == nil {
-				selRune = make([]bool, lineLen+1)
-			}
-			for i := lo; i < hi && i <= lineLen; i++ {
-				selRune[i] = true
-			}
-		}
-		// Search matches for this line.
-		lineMatches, curMatch, hasCurMatch := a.lineMatchesFor(lineIdx)
-		spanIdx := 0
-		vcol := 0
-		for ri, rr := range runes {
-			w := 1
-			text := string(rr)
-			isTab := rr == '\t'
-			if isTab {
-				w = tabW - vcol%tabW
-				if w < 1 {
-					w = 1
-				}
-				text = " "
-			} else {
-				w = ui.Width(text)
-				if w < 1 {
-					w = 1
-				}
-			}
-			if vcol+w <= t.Left {
-				vcol += w
-				continue
-			}
-			for spanIdx < len(synSpans) && synSpans[spanIdx].End <= ri {
-				spanIdx++
-			}
-			st := th.EditorBg
-			if spanIdx < len(synSpans) && synSpans[spanIdx].Start <= ri && ri < synSpans[spanIdx].End {
-				if s, ok := th.Syntax[synSpans[spanIdx].Cat]; ok {
-					st = s
-				}
-			}
-			st = st.Background(rowBg)
-			if selRune != nil && ri < len(selRune) && selRune[ri] {
-				st = st.Background(selBg)
-			}
-			// Search match highlights override the background.
-			for _, m := range lineMatches {
-				if ri >= m.Start && ri < m.End {
-					st = th.SearchMatch
-					if hasCurMatch && ri >= curMatch.Start && ri < curMatch.End {
-						st = th.SearchMatch.Bold(true).Underline(true)
-					}
-					break
-				}
-			}
-			// Bracket pair highlight.
-			if hasBracket && ((lineIdx == bracketPos[0].Line && ri == bracketPos[0].Col) || (lineIdx == bracketPos[1].Line && ri == bracketPos[1].Col)) {
-				st = th.SearchMatch.Bold(true)
-			}
-			sx := textX + vcol - t.Left
-			if sx >= textX+textW {
-				break
-			}
-			showGuides := a.cfg.ShowIndentGuides
-			if isTab {
-				for k := 0; k < w; k++ {
-					col := vcol + k
-					if col < t.Left {
-						continue
-					}
-					px := textX + col - t.Left
-					if px >= textX+textW {
-						break
-					}
-					if showGuides && col < leadW && col%tabW == 0 && !(selRune != nil && ri < len(selRune) && selRune[ri]) {
-						c.Set(px, y, "│", guideStyle)
-					} else {
-						c.Set(px, y, " ", st)
-					}
-				}
-			} else if showGuides && rr == ' ' && vcol < leadW && vcol%tabW == 0 && !(selRune != nil && ri < len(selRune) && selRune[ri]) {
-				c.Set(sx, y, "│", guideStyle)
-			} else {
-				c.Put(sx, y, max(1, textW-(sx-textX)), text, st)
-			}
-			// Secondary caret on this rune.
-			if caretCols[lineIdx] != nil && caretCols[lineIdx][ri] {
-				if sx >= textX && sx < textX+textW {
-					c.Set(sx, y, text, th.PopupKey)
-				}
-			}
-			vcol += w
-		}
-		// Caret at the end of the line (after the last rune).
-		if caretCols[lineIdx] != nil && caretCols[lineIdx][lineLen] {
-			endCol := vcol - t.Left
-			if endCol >= 0 && endCol < textW {
-				c.Set(textX+endCol, y, "▏", th.PopupKey)
-			}
-		}
-		// When any selection continues below this line, its newline is
-		// selected too: paint the rest of the row with the selection color.
-		if contSel {
-			lineVW := indentWidth(line, tabW)
-			for _, rr := range runes {
-				if rr == '\t' {
-					lineVW += tabW - lineVW%tabW
-				} else {
-					lineVW += max(1, ui.Width(string(rr)))
-				}
-			}
-			for col := max(lineVW, t.Left); col < t.Left+textW; col++ {
-				c.Set(textX+col-t.Left, y, " ", th.Selection)
-			}
-		}
-		// Fold placeholder after a folded header line.
-		if summary := b.FoldSummary(lineIdx); summary != "" {
-			lineVW := indentWidth(line, tabW)
-			for _, rr := range runes {
-				if rr == '\t' {
-					lineVW += tabW - lineVW%tabW
-				} else {
-					lineVW += max(1, ui.Width(string(rr)))
-				}
-			}
-			px := textX + lineVW + 1 - t.Left
-			if px >= textX && px < textX+textW {
-				c.Put(px, y, textW-(px-textX), " "+summary, th.PopupMuted.Background(rowBg))
-			}
-		}
-	}
 }
 
 func indentWidth(line string, tabW int) int {
@@ -568,8 +261,24 @@ func (a *App) drawBufferlineIn(c *ui.Canvas, g *Group, focused bool, x, y, w int
 	if w <= 0 {
 		return
 	}
-	c.Fill(x, y, w, 1, th.TabBar)
 	g.tabRects = g.tabRects[:0]
+	style := a.cfg.TabBarStyle
+	hidden := style == "hidden" || (style == "auto-hide" && !a.tabBarHover)
+	if hidden {
+		// Hidden / collapsed tab bar: a single divider row. Tabs still exist
+		// and every keyboard and palette tab action keeps working; there are
+		// no tab mouse targets while hidden.
+		c.Fill(x, y, w, 1, th.TabBar)
+		for dx := 0; dx < w; dx++ {
+			c.Set(x+dx, y, "─", th.TabSeparator)
+		}
+		if focused {
+			a.geom.tabRects = a.geom.tabRects[:0]
+			a.geom.tabY = y
+		}
+		return
+	}
+	c.Fill(x, y, w, 1, th.TabBar)
 	if focused {
 		a.geom.tabRects = a.geom.tabRects[:0]
 		a.geom.tabY = y

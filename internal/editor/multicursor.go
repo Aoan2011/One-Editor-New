@@ -437,6 +437,14 @@ func (b *Buffer) multiInsertSmart(r rune) {
 		return
 	}
 	views := b.normalizeViews(b.views())
+	for _, v := range views {
+		if v.Sel.Active && v.Sel.Anchor != v.Pos {
+			if b.smartMultiWithSelections(r) {
+				return
+			}
+			break
+		}
+	}
 	ves := make([]viewEdit, 0, len(views))
 	for i, v := range views {
 		s, e, hasSel := viewRange(v)

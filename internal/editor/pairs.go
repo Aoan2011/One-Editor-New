@@ -26,7 +26,14 @@ func (b *Buffer) InsertSmart(r rune) {
 		b.multiInsertSmart(r)
 		return
 	}
-	if !b.AutoClose || b.HasSelection() {
+	if b.HasSelection() {
+		if b.AutoClose && b.wrapSelections(r) {
+			return
+		}
+		b.InsertRune(r)
+		return
+	}
+	if !b.AutoClose {
 		b.InsertRune(r)
 		return
 	}

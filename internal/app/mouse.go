@@ -4,14 +4,16 @@ import (
 	"time"
 
 	"github.com/gdamore/tcell/v3"
-
-	"github.com/one-editor-new/one-editor-new/internal/core"
 )
 
 func (a *App) handleMouse(mev *tcell.EventMouse) {
 	mx, my := mev.Position()
 	btn := mev.Buttons()
 	if a.pendingApproval() != nil {
+		return
+	}
+	if a.menu != nil {
+		a.mouseMenu(mx, my, btn)
 		return
 	}
 	if a.palette != nil {
@@ -48,6 +50,10 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 		if btn&tcell.Button1 != 0 && !a.geom.findRect.Contains(mx, my) {
 			a.closeFindBar()
 		} else {
+			if btn == tcell.ButtonNone {
+				a.updateLinkHover(a.ActiveTab(), mx, my, mev.Modifiers())
+				a.updateTabBarHover(mx, my)
+			}
 			return
 		}
 	}
@@ -65,6 +71,8 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 	}
 	if btn == tcell.ButtonNone {
 		a.dragging = false
+		a.updateLinkHover(t, mx, my, mev.Modifiers())
+		a.updateTabBarHover(mx, my)
 		return
 	}
 	if btn&tcell.WheelUp != 0 || btn&tcell.WheelDown != 0 {
@@ -79,6 +87,10 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 		if t != nil {
 			a.scrollTab(t, delta)
 		}
+		return
+	}
+	if btn&tcell.Button3 != 0 {
+		a.handleRightClick(mx, my)
 		return
 	}
 	if btn&tcell.Button1 == 0 {
@@ -183,13 +195,18 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 	if t != nil && body.Contains(mx, my) && mx >= a.geom.editorX+a.geom.gutterW {
 		a.focus = focusEditor
 		mods := mev.Modifiers()
+		if mods&tcell.ModCtrl != 0 {
+			// Ctrl+click follows the link under the pointer.
+			if a.activateLinkAt(t, mx, my) {
+				return
+			}
+		}
 		extend := mods&tcell.ModShift != 0
 		if mods&tcell.ModAlt != 0 {
 			// Alt+Click adds a cursor at the clicked position.
-			line := a.editorLineAt(t, my-a.geom.editorY)
-			col := t.Left + (mx - a.geom.editorX - a.geom.gutterW)
-			line, col = t.Buf.Doc.ClampPos(line, col)
-			t.Buf.AddCursorAt(core.Pos{Line: line, Col: col})
+			if p, ok := a.bufferPosAt(t, mx, my); ok {
+				t.Buf.AddCursorAt(p)
+			}
 			return
 		}
 		if !extend {
@@ -197,6 +214,52 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 		}
 		a.setCursorFromMouse(t, mx, my, extend)
 	}
+}
+
+// updateTabBarHover tracks whether the pointer is on a tab strip edge so
+// auto-hide tab bars can expand and collapse.
+func (a *App) updateTabBarHover(mx, my int) {
+	hover := false
+	if len(a.tabs) > 0 {
+		if len(a.groups) > 1 {
+			for _, g := range a.groups {
+				if my == g.Y && mx >= g.X && mx < g.X+g.W {
+					hover = true
+					break
+				}
+			}
+		} else {
+			hover = my == a.geom.tabY
+		}
+	}
+	a.tabBarHover = hover
+}
+
+// handleRightClick opens the context menu for a tab or the editor area.
+func (a *App) handleRightClick(mx, my int) {
+	if len(a.tabs) == 0 {
+		return
+	}
+	a.syncGroup()
+	for gi, g := range a.groups {
+		for i, r := range g.tabRects {
+			if r.Contains(mx, my) {
+				a.openTabContextMenu(g.Tabs[i], gi, mx, my)
+				return
+			}
+		}
+	}
+	gi := a.groupIndexAt(mx, my)
+	if gi < 0 {
+		return
+	}
+	a.switchGroup(gi)
+	if mx < a.geom.editorX+a.geom.gutterW || mx >= a.geom.editorX+a.geom.editorW ||
+		my < a.geom.editorY || my >= a.geom.editorY+a.geom.editorH {
+		return
+	}
+	a.focus = focusEditor
+	a.openEditorContextMenu(a.ActiveTab(), mx, my)
 }
 
 // mouseTabClick handles a press on a tab of the focused group.
@@ -391,6 +454,24 @@ func (a *App) editorLineAt(t *Tab, rowOff int) int {
 
 func (a *App) scrollTab(t *Tab, delta int) {
 	t.freeScroll = false
+	if w := t.wrap; w != nil && w.totalRows > 0 {
+		h := a.geom.editorH
+		if h < 1 {
+			h = 20
+		}
+		curRow, curX := w.posOf(t.Buf.Cursor.Line, t.Buf.Cursor.Col, w.tabW, t.Buf.Doc.Lines)
+		maxTop := max(0, w.totalRows-h)
+		top := clampInt(t.Top+delta, 0, maxTop)
+		t.Top = top
+		if curRow < top {
+			line, col := w.colAt(top, curX, t.Buf.Doc.Lines)
+			t.Buf.MoveTo(line, col, false)
+		} else if curRow >= top+h {
+			line, col := w.colAt(min(top+h-1, w.totalRows-1), curX, t.Buf.Doc.Lines)
+			t.Buf.MoveTo(line, col, false)
+		}
+		return
+	}
 	a.ensureVisible(t, a.geom.editorH)
 	top := t.Top + delta
 	maxTop := max(0, t.Buf.LineCount()-1)

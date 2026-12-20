@@ -82,6 +82,11 @@ type Tab struct {
 	mtime       time.Time
 	diskChanged bool
 
+	// Soft-wrap cache and bracket colorization cache.
+	wrap           *wrapLayout
+	bracketVersion int
+	bracketHits    [][]editor.BracketHit
+
 	lspVersion   int
 	editSeq      int
 	suppressAuto bool
@@ -161,6 +166,13 @@ type App struct {
 	dragSplit   *splitNode
 	nextGroupID int
 
+	// Soft-wrap visual-row goal cell, Ctrl-hover link and context menu.
+	wrapGoalX   int
+	linkHover   *linkHover
+	menu        *contextMenu
+	tabBarHover bool
+	openURLFunc func(string) error
+
 	// Tab drag state (T2-03).
 	dragTab    *Tab
 	dragFrom   *Group
@@ -236,6 +248,7 @@ type geometry struct {
 	panelRect          Rect
 	groupRects         []Rect
 	dividerRects       []Rect
+	menuRect           Rect
 	completionRowRects []Rect
 }
 
@@ -249,6 +262,9 @@ type Options struct {
 	SystemDir string
 	// TrustWorkspace allows plugins under <root>/.oen/plugins to load.
 	TrustWorkspace bool
+	// SettingsNotice is shown as a warning toast on startup (for example when
+	// settings.json was corrupt and got backed up).
+	SettingsNotice string
 }
 
 // New builds an App for root (absolute path). The screen may be nil for
@@ -276,12 +292,23 @@ func NewWithOptions(scr *term.Screen, cfg config.Settings, root string, opts Opt
 		updates:        make(chan func(), 64),
 		now:            time.Now,
 		menuVisible:    cfg.MenuBarVisible(),
+		wrapGoalX:      -1,
 	}
 	a.keyres = a.loadKeymap()
+	if opts.SettingsNotice != "" {
+		a.toastAsync(opts.SettingsNotice)
+	}
 	a.initPlugins(opts)
 	a.reloadTree()
 	a.refreshGit()
 	return a
+}
+
+// toastAsync stores a toast during construction before the screen loop starts.
+func (a *App) toastAsync(text string) {
+	a.toastText = text
+	a.toastKind = toastWarn
+	a.toastTill = a.now().Add(6 * time.Second)
 }
 
 // ClosePlugins releases every plugin Lua runtime.
@@ -360,13 +387,16 @@ func (a *App) draw() {
 // positionCursor shows the terminal cursor on the editor caret, or hides it
 // while an overlay owns the keyboard.
 func (a *App) positionCursor() {
-	if a.palette != nil || a.input != nil || a.findBar != nil || a.pendingApproval() != nil || len(a.tabs) == 0 || a.active >= len(a.tabs) || a.focus != focusEditor {
+	if a.palette != nil || a.input != nil || a.findBar != nil || a.menu != nil || a.pendingApproval() != nil || len(a.tabs) == 0 || a.active >= len(a.tabs) || a.focus != focusEditor {
 		a.scr.ShowCursor(-1, -1)
 		return
 	}
 	t := a.tabs[a.active]
-	x := a.geom.editorX + a.geom.gutterW + t.Buf.Cursor.Col - t.Left
-	y := a.geom.editorY + t.Buf.Cursor.Line - t.Top
+	if t == nil {
+		a.scr.ShowCursor(-1, -1)
+		return
+	}
+	x, y := a.bufferScreenPos(t, t.Buf.Cursor)
 	if x < a.geom.editorX+a.geom.gutterW || x >= a.geom.editorX+a.geom.editorW || y < a.geom.editorY || y >= a.geom.editorY+a.geom.editorH {
 		a.scr.ShowCursor(-1, -1)
 		return
@@ -604,6 +634,13 @@ func (a *App) scrollPercent(t *Tab) int {
 	if t == nil {
 		return 100
 	}
+	if w := t.wrap; w != nil {
+		if w.totalRows <= 1 || (a.geom.editorH > 0 && w.totalRows <= a.geom.editorH) {
+			return 100
+		}
+		p := t.Top * 100 / max(1, w.totalRows-1)
+		return min(max(p, 0), 100)
+	}
 	total := t.Buf.LineCount()
 	if total <= 1 || (a.geom.editorH > 0 && total <= a.geom.editorH) {
 		return 100
@@ -775,15 +812,13 @@ func (a *App) ensureVisible(t *Tab, h int) {
 	}
 }
 
-// setCursorFromMouse maps a text-area cell to a buffer position.
+// setCursorFromMouse maps a text-area cell to a buffer position using the
+// wrap/fold aware mapping.
 func (a *App) setCursorFromMouse(t *Tab, mx, my int, extend bool) {
-	line := a.editorLineAt(t, my-a.geom.editorY)
-	col := t.Left + (mx - a.geom.editorX - a.geom.gutterW)
-	if col < 0 {
-		col = 0
+	p, ok := a.bufferPosAt(t, mx, my)
+	if !ok {
+		return
 	}
-	if n := t.Buf.RuneLen(line); col > n {
-		col = n
-	}
-	t.Buf.MoveTo(line, col, extend)
+	a.wrapGoalX = -1
+	t.Buf.MoveTo(p.Line, p.Col, extend)
 }

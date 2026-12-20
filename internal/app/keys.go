@@ -99,6 +99,10 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 		a.handleApprovalKey(ev)
 		return
 	}
+	if a.menu != nil {
+		a.handleMenuKey(ev)
+		return
+	}
 	if a.input != nil {
 		a.handleInputKey(ev)
 		return
@@ -260,6 +264,29 @@ func (a *App) handleEditorKey(ev *tcell.EventKey) {
 	extend := ev.Modifiers()&tcell.ModShift != 0
 	if ev.Key() != tcell.KeyEscape {
 		t.freeScroll = false
+	}
+	// Soft-wrap aware vertical navigation keeps the goal cell across rows.
+	switch ev.Key() {
+	case tcell.KeyUp, tcell.KeyDown, tcell.KeyPgUp, tcell.KeyPgDn:
+	default:
+		a.wrapGoalX = -1
+	}
+	if t.wrap != nil && b.CursorCount() == 1 {
+		delta := 0
+		switch ev.Key() {
+		case tcell.KeyUp:
+			delta = -1
+		case tcell.KeyDown:
+			delta = 1
+		case tcell.KeyPgUp:
+			delta = -max(1, a.geom.editorH-1)
+		case tcell.KeyPgDn:
+			delta = max(1, a.geom.editorH-1)
+		}
+		if delta != 0 {
+			a.moveVisual(t, delta, extend)
+			return
+		}
 	}
 	if t.ReadOnly {
 		switch ev.Key() {

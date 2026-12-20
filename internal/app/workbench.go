@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/one-editor-new/one-editor-new/internal/config"
-	"github.com/one-editor-new/one-editor-new/internal/keymap"
+	"github.com/one-editor-new/one-editor-new/internal/theme"
 )
 
 // openGotoLine asks for a 1-based line (accepting an optional leading colon)
@@ -80,100 +80,263 @@ func (a *App) applyAutoFlags() {
 	}
 }
 
-// openSettingsPalette shows the minimal settings editor: each entry toggles
-// its value immediately and writes settings.json.
+// settingSectionLabel maps a schema section to its palette prefix.
+func settingSectionLabel(section string) string {
+	switch section {
+	case "editor":
+		return "Editor"
+	case "appearance":
+		return "Appearance"
+	case "files":
+		return "Files"
+	case "keymap":
+		return "Keymap"
+	default:
+		return "General"
+	}
+}
+
+// settingPaletteLabel returns the palette label for a schema entry.
+func settingPaletteLabel(e config.SchemaEntry) string {
+	if e.Key == "keymapPreset" {
+		return "Keymap: Preset"
+	}
+	return settingSectionLabel(e.Section) + ": " + e.Title
+}
+
+// openSettingsPalette shows the schema-driven settings editor: every entry in
+// config.Schema() with its current value. Booleans toggle, enums cycle, and
+// numbers/strings prompt for a value; every change is written to
+// settings.json immediately.
 func (a *App) openSettingsPalette() {
-	boolLabel := func(v bool) string {
-		if v {
-			return "On"
+	items := make([]PaletteItem, 0, len(config.Schema())+3)
+	for _, e := range config.Schema() {
+		key := e.Key
+		val, _ := config.GetSetting(a.cfg, key)
+		icon, color := "\uf013", "blue"
+		switch e.Kind {
+		case config.KindEnum:
+			icon, color = "\uf0dc", "mauve"
+		case config.KindInt:
+			icon, color = "\uf3a5", "green"
+		case config.KindString:
+			icon, color = "\uf031", "yellow"
 		}
-		return "Off"
+		items = append(items, PaletteItem{
+			Label:     settingPaletteLabel(e),
+			Detail:    val,
+			Icon:      icon,
+			IconColor: color,
+			Run:       func() { a.cycleSetting(key) },
+		})
 	}
-	toggleItem := func(label string, cur bool, apply func() bool) PaletteItem {
-		return PaletteItem{
-			Label:     label,
-			Detail:    boolLabel(cur),
-			Icon:      "\uf013",
-			IconColor: "blue",
-			Run: func() {
-				nv := apply()
-				a.saveSettings()
-				a.toast(label+": "+boolLabel(nv), toastInfo)
-			},
-		}
-	}
-	items := []PaletteItem{
-		toggleItem("Editor: Word Wrap", a.cfg.WordWrap, func() bool {
-			a.cfg.WordWrap = !a.cfg.WordWrap
-			return a.cfg.WordWrap
-		}),
-		toggleItem("Editor: Auto Indent", a.cfg.AutoIndentOn(), func() bool {
-			nv := toggleBool(&a.cfg.AutoIndent, true)
-			a.applyAutoFlags()
-			return nv
-		}),
-		toggleItem("Editor: Auto Dedent", a.cfg.AutoDedentOn(), func() bool {
-			nv := toggleBool(&a.cfg.AutoDedent, true)
-			a.applyAutoFlags()
-			return nv
-		}),
-		toggleItem("Editor: Auto Closing Brackets", a.cfg.AutoCloseOn(), func() bool {
-			nv := toggleBool(&a.cfg.AutoClose, true)
-			a.applyAutoFlags()
-			return nv
-		}),
-		toggleItem("Editor: Bracket Pair Colorization", a.cfg.BracketPairColorization, func() bool {
-			a.cfg.BracketPairColorization = !a.cfg.BracketPairColorization
-			return a.cfg.BracketPairColorization
-		}),
-		toggleItem("Editor: Full Line Selection", a.cfg.FullLineSelection, func() bool {
-			a.cfg.FullLineSelection = !a.cfg.FullLineSelection
-			return a.cfg.FullLineSelection
-		}),
-		toggleItem("Editor: Show Line Numbers", a.cfg.ShowLineNumbers, func() bool {
-			a.cfg.ShowLineNumbers = !a.cfg.ShowLineNumbers
-			return a.cfg.ShowLineNumbers
-		}),
-		toggleItem("Editor: Show Indent Guides", a.cfg.ShowIndentGuides, func() bool {
-			a.cfg.ShowIndentGuides = !a.cfg.ShowIndentGuides
-			return a.cfg.ShowIndentGuides
-		}),
-		toggleItem("Editor: Restore Workspace Tabs", a.cfg.RestoreTabs, func() bool {
-			a.cfg.RestoreTabs = !a.cfg.RestoreTabs
-			return a.cfg.RestoreTabs
-		}),
-		toggleItem("Files: Auto Reload Changed Files", a.cfg.AutoReloadOn(), func() bool {
-			nv := toggleBool(&a.cfg.AutoReload, true)
-			return nv
-		}),
-		toggleItem("Appearance: Menu Bar", a.menuVisible, func() bool {
-			a.toggleMenuBar()
-			return a.menuVisible
-		}),
-		{Label: "Keymap: Preset", Detail: a.cfg.KeymapPreset, Icon: "\uf11c", IconColor: "yellow", Run: func() {
-			if a.cfg.KeymapPreset == keymap.PresetTTT {
-				a.cfg.KeymapPreset = keymap.PresetVSCode
-			} else {
-				a.cfg.KeymapPreset = keymap.PresetTTT
-			}
-			a.keyres = a.loadKeymap()
-			a.saveSettings()
-			a.toast("Keymap preset: "+a.cfg.KeymapPreset, toastInfo)
-		}},
-		{Label: "Appearance: Tab Bar Style", Detail: a.cfg.TabBarStyle, Icon: "\uf013", IconColor: "blue", Run: func() {
-			switch a.cfg.TabBarStyle {
-			case "extended":
-				a.cfg.TabBarStyle = "hidden"
-			case "hidden":
-				a.cfg.TabBarStyle = "auto-hide"
-			default:
-				a.cfg.TabBarStyle = "extended"
-			}
-			a.saveSettings()
-			a.toast("Tab bar style: "+a.cfg.TabBarStyle, toastInfo)
-		}},
-	}
+	items = append(items,
+		PaletteItem{Label: "Open Settings (JSON)", Detail: "settings.json", Icon: "\uf15c", IconColor: "yellow", Run: a.openSettingsJSON},
+		PaletteItem{Label: "Open Workspace Settings (JSON)", Detail: ".oen/settings.json", Icon: "\uf15c", IconColor: "yellow", Run: a.openWorkspaceSettingsJSON},
+		PaletteItem{Label: "Reload Settings", Detail: "from disk", Icon: "\uf021", IconColor: "blue", Run: a.reloadSettings},
+	)
 	a.openPalette("Settings", "settings", items)
+}
+
+// cycleSetting edits one schema setting: booleans toggle, enums cycle, ints
+// and strings prompt for a value. Changes apply immediately and are saved.
+func (a *App) cycleSetting(key string) {
+	sc, ok := config.FindSchema(key)
+	if !ok {
+		return
+	}
+	cur, _ := config.GetSetting(a.cfg, key)
+	switch sc.Kind {
+	case config.KindBool:
+		nv := cur != "On"
+		switch key {
+		case "useTabs":
+			a.cfg.UseTabs = nv
+		case "showExplorer":
+			a.cfg.ShowExplorer = nv
+			a.sidebarVisible = nv
+		case "wordWrap":
+			a.cfg.WordWrap = nv
+		case "autoIndent":
+			a.cfg.AutoIndent = &nv
+			a.applyAutoFlags()
+		case "autoDedent":
+			a.cfg.AutoDedent = &nv
+			a.applyAutoFlags()
+		case "autoClose":
+			a.cfg.AutoClose = &nv
+			a.applyAutoFlags()
+		case "bracketPairColorization":
+			a.cfg.BracketPairColorization = nv
+		case "fullLineSelection":
+			a.cfg.FullLineSelection = nv
+		case "restoreTabs":
+			a.cfg.RestoreTabs = nv
+		case "showMenuBar":
+			a.menuVisible = nv
+			a.cfg.ShowMenuBar = &a.menuVisible
+		case "showPanel":
+			a.cfg.ShowPanel = nv
+			a.panelVisible = nv
+		case "autoReload":
+			a.cfg.AutoReload = &nv
+		case "showLineNumbers":
+			a.cfg.ShowLineNumbers = nv
+		case "showIndentGuides":
+			a.cfg.ShowIndentGuides = nv
+		case "showTrailingNewline":
+			a.cfg.ShowTrailingNewline = nv
+		case "highlightActiveSplit":
+			a.cfg.HighlightSplit = &nv
+		}
+		a.saveSettings()
+		if v, ok := config.GetSetting(a.cfg, key); ok {
+			a.toast(settingPaletteLabel(sc)+": "+v, toastInfo)
+		}
+	case config.KindEnum:
+		idx := 0
+		for i, v := range sc.Enum {
+			if v == cur {
+				idx = i
+				break
+			}
+		}
+		nv := sc.Enum[(idx+1)%len(sc.Enum)]
+		switch key {
+		case "keymapPreset":
+			a.cfg.KeymapPreset = nv
+			a.keyres = a.loadKeymap()
+		case "wordWrapBreak":
+			a.cfg.WordWrapBreak = nv
+		case "tabBarStyle":
+			a.cfg.TabBarStyle = nv
+		case "theme":
+			a.cfg.Theme = nv
+			a.th = theme.Load(nv)
+		}
+		a.saveSettings()
+		a.toast(settingPaletteLabel(sc)+": "+nv, toastInfo)
+	case config.KindInt:
+		a.openInput(settingPaletteLabel(sc)+" (current "+cur+")", cur, func(in string) {
+			n, err := strconv.Atoi(strings.TrimSpace(in))
+			if err != nil {
+				a.toast("Invalid number: "+in, toastWarn)
+				return
+			}
+			if (sc.Min > 0 && n < sc.Min) || (sc.Max > 0 && n > sc.Max) {
+				a.toast("Value out of range for "+sc.Key, toastWarn)
+				return
+			}
+			a.setIntSetting(key, n)
+			a.saveSettings()
+			if v, ok := config.GetSetting(a.cfg, key); ok {
+				a.toast(settingPaletteLabel(sc)+": "+v, toastInfo)
+			}
+		})
+	case config.KindString:
+		a.openInput(settingPaletteLabel(sc), cur, func(in string) {
+			in = strings.TrimSpace(in)
+			if in == "" {
+				return
+			}
+			if key == "theme" {
+				a.cfg.Theme = in
+				a.th = theme.Load(in)
+			}
+			a.saveSettings()
+			a.toast(settingPaletteLabel(sc)+": "+in, toastInfo)
+		})
+	}
+}
+
+// setIntSetting assigns an integer schema setting.
+func (a *App) setIntSetting(key string, n int) {
+	switch key {
+	case "tabSize":
+		a.cfg.TabSize = n
+	case "explorerWidth":
+		a.cfg.ExplorerWidth = n
+	case "wordWrapColumn":
+		a.cfg.WordWrapColumn = n
+	case "autoReloadMaxMB":
+		a.cfg.AutoReloadMaxMB = n
+	case "largeFileHighlightMB":
+		a.cfg.LargeFileHighlightMB = n
+	case "largeFileReadOnlyMB":
+		a.cfg.LargeFileReadOnlyMB = n
+	}
+}
+
+// ensureFile creates path with initial contents when it does not exist.
+func ensureFile(path, initial string) error {
+	if _, err := os.Stat(path); err == nil {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(initial), 0o644)
+}
+
+// openSettingsJSON opens the user settings file for editing (creating it when
+// missing).
+func (a *App) openSettingsJSON() {
+	path := config.Path()
+	if err := ensureFile(path, "{\n}\n"); err != nil {
+		a.toast("Cannot create settings.json: "+err.Error(), toastError)
+		return
+	}
+	if err := a.OpenPath(path); err != nil {
+		a.toast("Cannot open settings.json: "+err.Error(), toastError)
+	}
+}
+
+// openWorkspaceSettingsJSON opens <root>/.oen/settings.json (creating it when
+// missing) for workspace-scoped overrides.
+func (a *App) openWorkspaceSettingsJSON() {
+	if a.root == "" {
+		a.toast("No workspace folder is open", toastWarn)
+		return
+	}
+	path := config.WorkspacePath(a.root)
+	if err := ensureFile(path, "{\n}\n"); err != nil {
+		a.toast("Cannot create workspace settings: "+err.Error(), toastError)
+		return
+	}
+	if err := a.OpenPath(path); err != nil {
+		a.toast("Cannot open workspace settings: "+err.Error(), toastError)
+	}
+}
+
+// openKeybindingsJSON opens keybindings.json for editing (creating it when
+// missing).
+func (a *App) openKeybindingsJSON() {
+	path := filepath.Join(theme.Dir(), "keybindings.json")
+	if err := ensureFile(path, "[\n]\n"); err != nil {
+		a.toast("Cannot create keybindings.json: "+err.Error(), toastError)
+		return
+	}
+	if err := a.OpenPath(path); err != nil {
+		a.toast("Cannot open keybindings.json: "+err.Error(), toastError)
+	}
+}
+
+// reloadSettings re-reads user and workspace settings from disk and applies
+// them to the running editor.
+func (a *App) reloadSettings() {
+	a.cfg = config.LoadScoped(a.root)
+	a.th = theme.Load(a.cfg.Theme)
+	a.keyres = a.loadKeymap()
+	a.applyAutoFlags()
+	a.menuVisible = a.cfg.MenuBarVisible()
+	a.sidebarVisible = a.cfg.ShowExplorer
+	for _, g := range a.groups {
+		for _, t := range g.Tabs {
+			t.wrap = nil
+			t.bracketHits = nil
+		}
+	}
+	a.toast("Settings reloaded", toastInfo)
 }
 
 // watchFiles checks open file tabs for external modifications (T1-16).

@@ -1,0 +1,493 @@
+package config
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+)
+
+// WorkspacePath returns the path of the workspace settings overlay for root.
+func WorkspacePath(root string) string {
+	return filepath.Join(root, ".oen", "settings.json")
+}
+
+// WorkspaceStatus describes the state of a workspace settings overlay.
+type WorkspaceStatus struct {
+	Exists  bool
+	Corrupt bool
+	Error   string
+	Path    string
+}
+
+// wrapOverridePatch mirrors WrapOverride with a pointer break string so an
+// explicit empty string can be distinguished from an absent key.
+type wrapOverridePatch struct {
+	WordWrap       *bool   `json:"wordWrap,omitempty"`
+	WordWrapColumn *int    `json:"wordWrapColumn,omitempty"`
+	WordWrapBreak  *string `json:"wordWrapBreak,omitempty"`
+}
+
+// workspaceOverlay is the partial shape of a workspace settings file. Every
+// scalar field is a pointer so absent keys (nil) can be told apart from
+// explicit zero values.
+type workspaceOverlay struct {
+	Theme                   *string                      `json:"theme,omitempty"`
+	TabSize                 *int                         `json:"tabSize,omitempty"`
+	UseTabs                 *bool                        `json:"useTabs,omitempty"`
+	ShowExplorer            *bool                        `json:"showExplorer,omitempty"`
+	ExplorerWidth           *int                         `json:"explorerWidth,omitempty"`
+	LSP                     map[string]string            `json:"lsp,omitempty"`
+	KeymapPreset            *string                      `json:"keymapPreset,omitempty"`
+	WordWrap                *bool                        `json:"wordWrap,omitempty"`
+	WordWrapColumn          *int                         `json:"wordWrapColumn,omitempty"`
+	WordWrapBreak           *string                      `json:"wordWrapBreak,omitempty"`
+	AutoIndent              *bool                        `json:"autoIndent,omitempty"`
+	AutoDedent              *bool                        `json:"autoDedent,omitempty"`
+	AutoClose               *bool                        `json:"autoClose,omitempty"`
+	BracketPairColorization *bool                        `json:"bracketPairColorization,omitempty"`
+	FullLineSelection       *bool                        `json:"fullLineSelection,omitempty"`
+	RestoreTabs             *bool                        `json:"restoreTabs,omitempty"`
+	ShowMenuBar             *bool                        `json:"showMenuBar,omitempty"`
+	ShowPanel               *bool                        `json:"showPanel,omitempty"`
+	AutoReload              *bool                        `json:"autoReload,omitempty"`
+	AutoReloadMaxMB         *int                         `json:"autoReloadMaxMB,omitempty"`
+	LargeFileHighlightMB    *int                         `json:"largeFileHighlightMB,omitempty"`
+	LargeFileReadOnlyMB     *int                         `json:"largeFileReadOnlyMB,omitempty"`
+	ShowLineNumbers         *bool                        `json:"showLineNumbers,omitempty"`
+	ShowIndentGuides        *bool                        `json:"showIndentGuides,omitempty"`
+	ShowTrailingNewline     *bool                        `json:"showTrailingNewline,omitempty"`
+	TabBarStyle             *string                      `json:"tabBarStyle,omitempty"`
+	HighlightSplit          *bool                        `json:"highlightActiveSplit,omitempty"`
+	LanguageOverrides       map[string]wrapOverridePatch `json:"languageOverrides,omitempty"`
+}
+
+// LoadScoped returns the user settings with the workspace overlay for root
+// applied on top. An empty root or a missing or malformed workspace file
+// yields the plain user settings. Comments and trailing commas are accepted
+// in the workspace file; unknown keys are ignored.
+func LoadScoped(root string) Settings {
+	s, _ := LoadScopedStatus(root)
+	return s
+}
+
+// LoadScopedStatus is LoadScoped plus a description of the workspace file.
+// Malformed JSONC or read errors in the workspace file never fail the load:
+// the user settings are returned and the problem is reported in the status.
+func LoadScopedStatus(root string) (Settings, WorkspaceStatus) {
+	base := Load()
+	if root == "" {
+		return base, WorkspaceStatus{}
+	}
+	path := WorkspacePath(root)
+	status := WorkspaceStatus{Path: path}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			status.Error = err.Error()
+		}
+		return base, status
+	}
+	status.Exists = true
+	var ov workspaceOverlay
+	if err := json.Unmarshal(stripJSONC(data), &ov); err != nil {
+		status.Corrupt = true
+		status.Error = err.Error()
+		return base, status
+	}
+	merged := applyOverlay(base, &ov)
+	merged.normalize()
+	return merged, status
+}
+
+// applyOverlay merges the keys present in ov onto base, leaving keys absent
+// from ov untouched.
+func applyOverlay(base Settings, ov *workspaceOverlay) Settings {
+	s := base
+	if ov.Theme != nil {
+		s.Theme = *ov.Theme
+	}
+	if ov.TabSize != nil {
+		s.TabSize = *ov.TabSize
+	}
+	if ov.UseTabs != nil {
+		s.UseTabs = *ov.UseTabs
+	}
+	if ov.ShowExplorer != nil {
+		s.ShowExplorer = *ov.ShowExplorer
+	}
+	if ov.ExplorerWidth != nil {
+		s.ExplorerWidth = *ov.ExplorerWidth
+	}
+	if ov.LSP != nil {
+		merged := make(map[string]string, len(base.LSP)+len(ov.LSP))
+		for k, v := range base.LSP {
+			merged[k] = v
+		}
+		// Overlay entries replace base entries per key; nothing is deleted.
+		for k, v := range ov.LSP {
+			merged[k] = v
+		}
+		s.LSP = merged
+	} else if base.LSP != nil {
+		s.LSP = cloneStringMap(base.LSP)
+	}
+	if ov.KeymapPreset != nil {
+		s.KeymapPreset = *ov.KeymapPreset
+	}
+	if ov.WordWrap != nil {
+		s.WordWrap = *ov.WordWrap
+	}
+	if ov.WordWrapColumn != nil {
+		s.WordWrapColumn = *ov.WordWrapColumn
+	}
+	if ov.WordWrapBreak != nil {
+		s.WordWrapBreak = *ov.WordWrapBreak
+	}
+	if ov.AutoIndent != nil {
+		s.AutoIndent = cloneBoolPtr(ov.AutoIndent)
+	}
+	if ov.AutoDedent != nil {
+		s.AutoDedent = cloneBoolPtr(ov.AutoDedent)
+	}
+	if ov.AutoClose != nil {
+		s.AutoClose = cloneBoolPtr(ov.AutoClose)
+	}
+	if ov.BracketPairColorization != nil {
+		s.BracketPairColorization = *ov.BracketPairColorization
+	}
+	if ov.FullLineSelection != nil {
+		s.FullLineSelection = *ov.FullLineSelection
+	}
+	if ov.RestoreTabs != nil {
+		s.RestoreTabs = *ov.RestoreTabs
+	}
+	if ov.ShowMenuBar != nil {
+		s.ShowMenuBar = cloneBoolPtr(ov.ShowMenuBar)
+	}
+	if ov.ShowPanel != nil {
+		s.ShowPanel = *ov.ShowPanel
+	}
+	if ov.AutoReload != nil {
+		s.AutoReload = cloneBoolPtr(ov.AutoReload)
+	}
+	if ov.AutoReloadMaxMB != nil {
+		s.AutoReloadMaxMB = *ov.AutoReloadMaxMB
+	}
+	if ov.LargeFileHighlightMB != nil {
+		s.LargeFileHighlightMB = *ov.LargeFileHighlightMB
+	}
+	if ov.LargeFileReadOnlyMB != nil {
+		s.LargeFileReadOnlyMB = *ov.LargeFileReadOnlyMB
+	}
+	if ov.ShowLineNumbers != nil {
+		s.ShowLineNumbers = *ov.ShowLineNumbers
+	}
+	if ov.ShowIndentGuides != nil {
+		s.ShowIndentGuides = *ov.ShowIndentGuides
+	}
+	if ov.ShowTrailingNewline != nil {
+		s.ShowTrailingNewline = *ov.ShowTrailingNewline
+	}
+	if ov.TabBarStyle != nil {
+		s.TabBarStyle = *ov.TabBarStyle
+	}
+	if ov.HighlightSplit != nil {
+		s.HighlightSplit = cloneBoolPtr(ov.HighlightSplit)
+	}
+	s.LanguageOverrides = mergeLanguageOverrides(base.LanguageOverrides, ov.LanguageOverrides)
+	return s
+}
+
+func cloneBoolPtr(p *bool) *bool {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func cloneIntPtr(p *int) *int {
+	if p == nil {
+		return nil
+	}
+	v := *p
+	return &v
+}
+
+func cloneStringMap(m map[string]string) map[string]string {
+	if m == nil {
+		return nil
+	}
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+func cloneWrapOverride(ov WrapOverride) WrapOverride {
+	return WrapOverride{
+		WordWrap:       cloneBoolPtr(ov.WordWrap),
+		WordWrapColumn: cloneIntPtr(ov.WordWrapColumn),
+		WordWrapBreak:  ov.WordWrapBreak,
+	}
+}
+
+// mergeLanguageOverrides merges per-language overrides field by field. A
+// language key present in patch stays present even when the patch is empty,
+// so an explicit "markdown": {} keeps the language entry.
+func mergeLanguageOverrides(base map[string]WrapOverride, patch map[string]wrapOverridePatch) map[string]WrapOverride {
+	if base == nil && patch == nil {
+		return nil
+	}
+	out := make(map[string]WrapOverride, len(base)+len(patch))
+	for lang, ov := range base {
+		out[lang] = cloneWrapOverride(ov)
+	}
+	for lang, p := range patch {
+		ov := out[lang]
+		if p.WordWrap != nil {
+			ov.WordWrap = cloneBoolPtr(p.WordWrap)
+		}
+		if p.WordWrapColumn != nil {
+			ov.WordWrapColumn = cloneIntPtr(p.WordWrapColumn)
+		}
+		if p.WordWrapBreak != nil {
+			ov.WordWrapBreak = *p.WordWrapBreak
+		}
+		out[lang] = ov
+	}
+	return out
+}
+
+// workspaceSave is the shape written by SaveScoped. Only keys that differ
+// from the user settings are populated; pointers with omitempty keep explicit
+// false, zero and empty-string values.
+type workspaceSave struct {
+	Theme                   *string                 `json:"theme,omitempty"`
+	TabSize                 *int                    `json:"tabSize,omitempty"`
+	UseTabs                 *bool                   `json:"useTabs,omitempty"`
+	ShowExplorer            *bool                   `json:"showExplorer,omitempty"`
+	ExplorerWidth           *int                    `json:"explorerWidth,omitempty"`
+	LSP                     map[string]string       `json:"lsp,omitempty"`
+	KeymapPreset            *string                 `json:"keymapPreset,omitempty"`
+	WordWrap                *bool                   `json:"wordWrap,omitempty"`
+	WordWrapColumn          *int                    `json:"wordWrapColumn,omitempty"`
+	WordWrapBreak           *string                 `json:"wordWrapBreak,omitempty"`
+	AutoIndent              *bool                   `json:"autoIndent,omitempty"`
+	AutoDedent              *bool                   `json:"autoDedent,omitempty"`
+	AutoClose               *bool                   `json:"autoClose,omitempty"`
+	BracketPairColorization *bool                   `json:"bracketPairColorization,omitempty"`
+	FullLineSelection       *bool                   `json:"fullLineSelection,omitempty"`
+	RestoreTabs             *bool                   `json:"restoreTabs,omitempty"`
+	ShowMenuBar             *bool                   `json:"showMenuBar,omitempty"`
+	ShowPanel               *bool                   `json:"showPanel,omitempty"`
+	AutoReload              *bool                   `json:"autoReload,omitempty"`
+	AutoReloadMaxMB         *int                    `json:"autoReloadMaxMB,omitempty"`
+	LargeFileHighlightMB    *int                    `json:"largeFileHighlightMB,omitempty"`
+	LargeFileReadOnlyMB     *int                    `json:"largeFileReadOnlyMB,omitempty"`
+	ShowLineNumbers         *bool                   `json:"showLineNumbers,omitempty"`
+	ShowIndentGuides        *bool                   `json:"showIndentGuides,omitempty"`
+	ShowTrailingNewline     *bool                   `json:"showTrailingNewline,omitempty"`
+	TabBarStyle             *string                 `json:"tabBarStyle,omitempty"`
+	HighlightSplit          *bool                   `json:"highlightActiveSplit,omitempty"`
+	LanguageOverrides       map[string]WrapOverride `json:"languageOverrides,omitempty"`
+}
+
+func boolDiff(v, base bool) *bool {
+	if v == base {
+		return nil
+	}
+	b := v
+	return &b
+}
+
+func intDiff(v, base int) *int {
+	if v == base {
+		return nil
+	}
+	b := v
+	return &b
+}
+
+func stringDiff(v, base string) *string {
+	if v == base {
+		return nil
+	}
+	b := v
+	return &b
+}
+
+// ptrBoolDiff treats a nil overlay pointer as "inherit". A non-nil value is
+// written when the base is nil or holds a different value.
+func ptrBoolDiff(v, base *bool) *bool {
+	if v == nil {
+		return nil
+	}
+	if base != nil && *base == *v {
+		return nil
+	}
+	b := *v
+	return &b
+}
+
+// lspDiff returns the LSP entries that are new or differ from base. Removing
+// a base entry is not representable in the overlay and is ignored.
+func lspDiff(v, base map[string]string) map[string]string {
+	var out map[string]string
+	for k, val := range v {
+		if bv, ok := base[k]; !ok || bv != val {
+			if out == nil {
+				out = make(map[string]string)
+			}
+			out[k] = val
+		}
+	}
+	return out
+}
+
+// languageOverridesDiff returns the full language entries from v that are
+// absent from base or differ from base's entry.
+func languageOverridesDiff(v, base map[string]WrapOverride) map[string]WrapOverride {
+	var out map[string]WrapOverride
+	for lang, ov := range v {
+		if baseOv, ok := base[lang]; ok && reflect.DeepEqual(ov, baseOv) {
+			continue
+		}
+		if out == nil {
+			out = make(map[string]WrapOverride)
+		}
+		out[lang] = cloneWrapOverride(ov)
+	}
+	return out
+}
+
+func diffWorkspace(s, base Settings) workspaceSave {
+	return workspaceSave{
+		Theme:                   stringDiff(s.Theme, base.Theme),
+		TabSize:                 intDiff(s.TabSize, base.TabSize),
+		UseTabs:                 boolDiff(s.UseTabs, base.UseTabs),
+		ShowExplorer:            boolDiff(s.ShowExplorer, base.ShowExplorer),
+		ExplorerWidth:           intDiff(s.ExplorerWidth, base.ExplorerWidth),
+		LSP:                     lspDiff(s.LSP, base.LSP),
+		KeymapPreset:            stringDiff(s.KeymapPreset, base.KeymapPreset),
+		WordWrap:                boolDiff(s.WordWrap, base.WordWrap),
+		WordWrapColumn:          intDiff(s.WordWrapColumn, base.WordWrapColumn),
+		WordWrapBreak:           stringDiff(s.WordWrapBreak, base.WordWrapBreak),
+		AutoIndent:              ptrBoolDiff(s.AutoIndent, base.AutoIndent),
+		AutoDedent:              ptrBoolDiff(s.AutoDedent, base.AutoDedent),
+		AutoClose:               ptrBoolDiff(s.AutoClose, base.AutoClose),
+		BracketPairColorization: boolDiff(s.BracketPairColorization, base.BracketPairColorization),
+		FullLineSelection:       boolDiff(s.FullLineSelection, base.FullLineSelection),
+		RestoreTabs:             boolDiff(s.RestoreTabs, base.RestoreTabs),
+		ShowMenuBar:             ptrBoolDiff(s.ShowMenuBar, base.ShowMenuBar),
+		ShowPanel:               boolDiff(s.ShowPanel, base.ShowPanel),
+		AutoReload:              ptrBoolDiff(s.AutoReload, base.AutoReload),
+		AutoReloadMaxMB:         intDiff(s.AutoReloadMaxMB, base.AutoReloadMaxMB),
+		LargeFileHighlightMB:    intDiff(s.LargeFileHighlightMB, base.LargeFileHighlightMB),
+		LargeFileReadOnlyMB:     intDiff(s.LargeFileReadOnlyMB, base.LargeFileReadOnlyMB),
+		ShowLineNumbers:         boolDiff(s.ShowLineNumbers, base.ShowLineNumbers),
+		ShowIndentGuides:        boolDiff(s.ShowIndentGuides, base.ShowIndentGuides),
+		ShowTrailingNewline:     boolDiff(s.ShowTrailingNewline, base.ShowTrailingNewline),
+		TabBarStyle:             stringDiff(s.TabBarStyle, base.TabBarStyle),
+		HighlightSplit:          ptrBoolDiff(s.HighlightSplit, base.HighlightSplit),
+		LanguageOverrides:       languageOverridesDiff(s.LanguageOverrides, base.LanguageOverrides),
+	}
+}
+
+// SaveScoped writes the keys of s that differ from the user settings into the
+// workspace overlay at .oen/settings.json under root. The file is plain JSON
+// with two-space indentation and a trailing newline; the parent directory is
+// created when needed. If nothing differs, any existing workspace file is
+// removed. Pointer bools with a nil value are treated as "inherit" and are
+// never written.
+func SaveScoped(root string, s Settings) error {
+	if root == "" {
+		return errors.New("config: empty workspace root")
+	}
+	base := Load()
+	ov := diffWorkspace(s, base)
+	path := WorkspacePath(root)
+	if reflect.DeepEqual(ov, workspaceSave{}) {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	data, err := json.MarshalIndent(ov, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".oen-workspace-*")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		os.Remove(name)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(name)
+		return err
+	}
+	if err := os.Rename(name, path); err != nil {
+		os.Remove(name)
+		return err
+	}
+	return nil
+}
+
+// RemoveWorkspace deletes the workspace settings overlay for root. A missing
+// file is not an error.
+func RemoveWorkspace(root string) error {
+	if root == "" {
+		return errors.New("config: empty workspace root")
+	}
+	if err := os.Remove(WorkspacePath(root)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+// LoadStatus describes the outcome of reading the user settings file.
+type LoadStatus struct {
+	Missing bool
+	Corrupt bool
+	Backup  string // path of the backup copy when Corrupt
+	Error   string
+}
+
+// LoadWithStatus reads the user settings file, backing up a malformed file to
+// settings.json.bak beside it (overwriting an older backup) before returning
+// defaults. Comments and trailing commas are accepted.
+func LoadWithStatus() (Settings, LoadStatus) {
+	s := Default()
+	data, err := os.ReadFile(Path())
+	if err != nil {
+		if os.IsNotExist(err) {
+			return s, LoadStatus{Missing: true}
+		}
+		return s, LoadStatus{Error: err.Error()}
+	}
+	if err := json.Unmarshal(stripJSONC(data), &s); err != nil {
+		status := LoadStatus{Corrupt: true, Error: err.Error()}
+		backup := filepath.Join(filepath.Dir(Path()), "settings.json.bak")
+		if werr := os.WriteFile(backup, data, 0o644); werr != nil {
+			status.Error = err.Error() + "; backup failed: " + werr.Error()
+		} else {
+			status.Backup = backup
+		}
+		return Default(), status
+	}
+	s.normalize()
+	return s, LoadStatus{}
+}
