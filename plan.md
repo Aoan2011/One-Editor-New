@@ -878,16 +878,73 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   CRUD/右键菜单/脏保护/重命名重定向/连续复制命名/回收站注入、帮助主题与命令历史持久化、Search 视图
   结果树/选项/折叠/glob/正则错误/预填/跳转/防抖时序/替换流程与 toast、空目录建树（通过新建空目录选中断言）。
 
+#### P3 第二批已完成（2026-12-20）
+
+- **多根工作区（T3-02）**：
+  - `App` 增加 `roots`/`rootNames`/`workspaceFile`（`roots[0]` 与既有 `root` 保持一致，单根路径全部沿用旧逻辑）。
+    `workspace.go`：`workspaceRoots`、`rootForPath`（嵌套根取最长匹配，保持独立）、`SetWorkspaceFolders`、
+    `addWorkspaceFolder`/`removeWorkspaceFolder`（重复路径忽略、禁止移除最后一个根）、`expandedKey`（根 0 仍为
+    bare 相对路径，根 >0 用 `\x00<root>\x00` 前缀，删除根 0 时迁移前缀键）、`workspaceSessionKey`。
+  - Explorer 树每个根一行可折叠分组（`TreeNode.Root`/`TreeRow.Root`），目录展开状态按根隔离，根右键菜单含
+    Add/Remove Folder to Workspace、Add/Remove Favorite、Reveal、hidden/compact/gitignored 开关；快捷打开/激活/重命名/
+    复制/删除/新建均按行所属根解析绝对路径；`openExplorerFileToSide` 同步修正。
+  - 快速打开（`Ctrl+P`）跨根列出文件（Detail 前缀根名），最近文件优先且不重复，Run 打开对应根绝对路径。
+  - Search 侧栏与实时 grep 跨所有根：`search.Match.Root` 标记来源根（`internal/search` 仅新增字段，单根语义不变），
+    侧栏结果树在多根时插入根分组头行（可折叠，摘要显示 `N folders`），文件折叠键 `itoa(root)+":"+path`（单根仍为
+    `path`），Enter/点击跳转用 `openLocationInRoot`；跨根替换 `replaceInFiles` 逐根 `ReplaceWithOptions` 聚合、
+    按绝对路径重载干净标签；grep 浮层按总上限 500 条聚合各根命中。
+  - Git：`gitByRoot` 缓存每根 branch/isGit/entries；`refreshGit`/`refreshGitAsync` 遍历所有根；多根时
+    `applyActiveGit` 在 `syncGroup`/切换标签/分组/鼠标切组/缓冲区切换后把活动标签所在根的 branch/entries 镜像到
+    状态栏字段；`updateGitDiff` 按标签所属根计算；Changes 视图多根时每仓库一个根头行 + 文件行（单根仍直接读
+    `gitEntries`，注入式测试不受影响）；Explorer 徽标读取行所属根的状态。
+- **工作区文件（T3-03）**：`internal/config/workspacefile.go`——`{"folders":[{"path":"app","name":"可选"}]}` JSONC，
+  `LoadWorkspaceFile` 相对工作区文件目录解析、去重、跳过不存在/非目录、无有效根报错；`SaveWorkspaceFile` 原子写、
+  路径尽量存为相对（slash）并省略默认 name。App：`OpenWorkspaceFile`、`SaveWorkspaceAs`（命令
+  `workspace.saveAs`/`workspace.openWorkspace`）、工作区显示名取文件名；多根会话以 `workspace:<file>` 为键落盘/恢复。
+- **CLI 打开语义（T3-01、T3-13）**：`cmd/oen/launch.go` + `main.go` 重写——`--workspace <file>`、`--welcome`
+  （跳过会话恢复）、`--safe-mode`/`--disable-plugins`、`--version`/`-h`；位置参数任意混用文件夹/文件，文件支持
+  `file:line`、`file:line:col`（`splitLocation`：字面存在优先、从右剥离数字后缀、保留 Windows 盘符、
+  `weird:12` 这类真实文件优先），`--workspace` 的 folders 与位置 folder 参数去重；`-` 或「stdin 为管道且无位置参数且
+  非 --welcome」读取 stdin 打开未保存 untitled 标签（`App.OpenUntitledText`）；仅文件参数进入单文件窗口
+  （`App.SetSingleFileFiles`：工作区根=首文件目录、Explorer/快速打开只列显式文件、不写会话）；`App.OpenFileAt` 打开并定位。
+- **Explorer 扩展（T3-06/08/09/12）**：
+  - `compactFolders`（默认开，state.json 持久化）：`compactTree` 把单子目录链折叠为 `a/b/c` 单行（`CompactName`），
+    展开/折叠/过滤/图标仍按顶层 rel；关闭后恢复逐级行。
+  - hidden 切换：`finder.WalkOpts`/`WalkDirsOpts`（includeHidden 时显示除 `.git` 外的点目录）；`explorer.toggleHidden`。
+  - git-ignored 切换：`git.Ignored`（`git ls-files -z --others --ignored --exclude-standard`）+
+    `filterIgnoredPaths`（隐藏被忽略文件及内容全被忽略的目录）；`explorer.toggleGitIgnored`，默认显示（关闭）。
+  - `/` 内联筛选：`treeFilter`/`treeFilterEditing`，`filterNode` 生成裁剪树（保留祖先上下文行，直接命中行标
+    `FilterMatch`，绘制时上下文行 dim），跨根过滤，选中首个直接命中；编辑态 Up/Down/Enter（打开并保留筛选）/Esc
+    （清空）/Backspace；继续 Esc 清空。
+  - `Reveal in File Manager`：`defaultReveal`（Windows `explorer /select,`、macOS `open -R`、Linux `xdg-open`），
+    `revealFunc` 可注入；`autoReveal`（Follow Active File，默认开）在打开/切标签/切组/缓冲区切换时定位树行且不抢焦点；
+    根收藏 `favoriteFolders`；`state.json` 新增 `recentFiles`、`sidebarView`、`sidebarVisible`、`explorer{showHidden,
+    compactFolders,autoReveal,hideGitIgnored}`、`expanded`（按工作区键存展开键列表）、`favoriteFolders`、
+    `searchDebounceMs`（损坏仍忽略）。`toggleTreeDir`/`showSidebarView`/`selectActivityView`/`toggleSidebar` 触发落盘。
+- **Search 增强（T4-02/03/04/05/06）**：
+  - `search.Options.WholeWord` 实装：字面量 `occurrencesWholeWord`（词=字母/数字/下划线）、正则包裹 `\b(?:…)\b`、
+    rg 加 `--word-regexp`、`ReplaceWithOptions` 同步；侧栏新增 `ab` 芯片（Alt+W）。
+  - 内联替换行：`searchView.ReplaceOpen/Replace/Focus`，`Ctrl+H` 打开并聚焦替换输入，`Tab` 在查找/替换输入间切换，
+    替换行 `Enter` 执行 `replaceInFiles`，`Esc` 先关替换行；`searchInputRects` 支持点击切换焦点；`searchReplaceFlow`
+    在 Search 视图可见且有查询时走内联行，否则保留 prompt 流程（空查询流程不变）。
+  - 命令 `search.clear`/`search.collapseAll`/`search.expandAll`/`search.help`/`search.configureDebounce`（持久化
+    debounce，默认仍 150ms 以保持既有测试时序）。
+- **快速打开/导航（T3-05/10/11）**：`recordRecentFile`（OpenPath 调用，最多 12 条持久化），Find File 空查询最近文件在前、
+  工作区列表去重；`view.outline` 入口占位（符号数据 P6）；`git.Clone` + `git.clone` 命令（URL→目标目录两步输入，
+  异步克隆，成功加入工作区，失败 toast，`cloneFn` 可注入）。
+- **测试**：`cmd/oen/launch_test.go`（混用参数、重复根、`--workspace`/`--welcome`/`-`/错误、`file:line[:col]`、
+  Windows 盘符、stdin 判定）；`config/workspacefile_test.go`（相对路径往返、JSONC/重复/缺失/绝对回退）；
+  `git_test.go` 增 `Ignored`/`Clone` 参数校验；`app/p3b_test.go`（多根树/折叠/快捷打开/增删根、多根搜索分组/折叠/跳转/
+  替换/grep、两 git 仓库分支跟随与 Changes 分组、工作区文件保存/重启恢复/多根会话、Explorer compact/hidden/reveal/
+  autoReveal/favorites/`/`筛选与 state 恢复、整词/内联替换/芯片/焦点/命令/debounce 持久化、最近文件/克隆/单文件窗口/
+  stdin untitled/OpenFileAt/命令注册、gitignored 隐藏与持久化）。既有测试仅更新 Search 芯片数 5→6。
+
 #### P3 仍待完成
 
-- 多根工作区与 `.oen` 工作区文件、CLI 打开多根/文件:行:列/单文件窗口语义；Search/Explorer/Git 的多根分组。
-- Explorer：compact folders（单子目录折叠链）、hidden/gitignored 切换、筛选 `/`/Search in Folders、
-  Open in Terminal（P4 终端）、Reveal（平台文件管理器）、Follow Active File(自动定位)、侧边栏布局持久化。
-- Search：内联替换输入（当前替换走 prompt 流程）、整词匹配开关、多根分组、搜索帮助与清空历史等细节；
-  大工作区替换的进度/取消。
-- 快速打开：文件最近打开历史、帮助主题与命令历史的更多交互；欢迎页收藏/最近（P8）；Outline 入口（P6 符号）；
-  克隆仓库命令；单实例 reuseWindow（P10）。
-- 验收：在含多根/嵌套目录/忽略文件/未跟踪文件/非 ASCII 路径的工作区跑通；T3/T4 编号逐项勾选。
+- 侧栏标签标题样式 label/label-icon/icon（T3-12 余项）；Search 内联 Include/Exclude 输入与 Tab 在三输入间循环（当前
+  仍走 prompt + Ctrl+I/E）、超大规模替换的进度/取消；Open in Terminal（P4 终端）；欢迎页收藏/最近（P8）；
+  Outline 真实符号（P6）；单实例 reuseWindow（P10）；断点/Watch 持久化（P7）。
+- 验收：在含多根/嵌套目录/忽略文件/未跟踪文件/非 ASCII 路径的工作区跑通；T3/T4 编号在矩阵中逐项签收。
 
 ### P4 终端、面板与外部应用（T5）
 

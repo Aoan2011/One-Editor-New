@@ -53,18 +53,36 @@ $ make build && ./bin/oen .
     **New Folder** (`A`), **Rename** (`F2`, retargets open tabs), **Duplicate**
     (`d`, `name copy.ext`, `name copy 2.ext`), **Delete (Trash)** (`Delete`,
     typed confirmation, moves to OS trash; dirty buffers are protected),
-    **Copy Path** (`y`), **Refresh** (`r`).
+    **Copy Path** (`y`), **Reveal in File Manager**, **Refresh** (`r`).
+    Multi-root workspaces show one collapsible group per folder (with that
+    folder's own git badges); nested roots stay independent. Single-child
+    directory chains are compacted by default (`chain/one/two` on one row) and
+    can be toggled off. `/` opens an inline tree filter across all roots with
+    parent context rows, `Up`/`Down`, `Enter` to open, `Esc` to clear.
+    Right-click a folder header for *Add/Remove Folder from Workspace*,
+    *Add/Remove Favorite*, *Show/Hide Hidden Files*, *Hide/Show Git-Ignored
+    Files* and *Compact Folders*; Follow Active File (`autoReveal`) keeps the
+    active tab selected without stealing focus. Display toggles, expanded
+    folders per workspace, favorites and the active sidebar view persist in
+    `state.json`.
   - **Search** — full inline search view (`Ctrl+Shift+F`): type to query with a
-    150ms debounce, results grouped by file with counts and matched-rune
-    highlights, expand/collapse groups (`←`/`→` or chevron click), jump with
-    `Enter`, selection prefill, and option chips `Aa` (Alt+C case), `.*`
-    (Alt+R regex), `inc`/`exc` (Ctrl+I/E comma-separated globs) and `✕`
-    clear. `Ctrl+H` or *Replace in Files* prompts for find/replace text and
-    replaces across workspace files (literal, regex with `$1`, smart-case,
-    include/exclude), reloading clean open tabs and leaving dirty buffers
-    untouched with a warning.
+    150ms debounce (configurable via *Search: Set Debounce Delay*), results
+    grouped by workspace folder (multi-root) then file with counts and
+    matched-rune highlights, expand/collapse groups and folder headers
+    (`←`/`→` or chevron click), jump with `Enter`, selection prefill, and
+    option chips `Aa` (Alt+C case), `.*` (Alt+R regex), `ab` (Alt+W whole
+    word), `inc`/`exc` (Ctrl+I/E comma-separated globs) and `✕` clear.
+    `Ctrl+H` opens an inline replace row right in the sidebar (`Tab` switches
+    query/replace inputs, `Enter` in the replace row replaces all hits,
+    `Esc` closes it); *Replace in Files* keeps a prompt flow when the view is
+    not focused and replaces across every workspace folder (literal, regex
+    with `$1`, smart-case, whole word, include/exclude), reloading clean open
+    tabs and leaving dirty buffers untouched with a warning. Commands:
+    `search.clear`, `search.collapseAll`, `search.expandAll`, `search.help`.
   - **Source Control** — current branch and changed files with badges; `Enter`
-    or click opens the file; `r` refreshes (`Ctrl+Shift+G`).
+    or click opens the file; `r` refreshes (`Ctrl+Shift+G`). In multi-root
+    workspaces each repository is listed under its own folder header and the
+    status-bar branch follows the active tab's repository.
   - **Run and Debug** — placeholder with P7 debugger entry points.
   - **Extensions** — installed plugins with state dots and versions; `Enter`
     or click enables/disables; `r` reloads; `Ctrl+Shift+X`.
@@ -109,8 +127,9 @@ $ make build && ./bin/oen .
 - **LSP** — lazily launched per language (`gopls` by default for Go):
   auto-completion popup with kind icons and a documentation pane, hover
   popups, go-to-definition, and pushed diagnostics in the gutter and status line.
-- **Git** — branch pill, per-file badges and added/modified/deleted gutter bars
-  computed against `HEAD`.
+- **Git** — branch pill (follows the active tab's folder in multi-root
+  workspaces), per-file badges and added/modified/deleted gutter bars computed
+  against `HEAD`, and *Git: Clone Repository…*.
 - **Command registry & palettes** — every action goes through one command
   registry; fuzzy file finder, buffer switcher, command palette (with live
   shortcut hints, plugin commands merged), editable keymap palette and settings
@@ -133,9 +152,25 @@ $ make build && ./bin/oen .
   highlighted hits; `Enter` jumps to the file, line and column.
 - **Quick open help & history** — typing `?` in Find File (`Ctrl+P`) or the
   command palette switches to searchable Help Topics (shortcuts, commands,
-  multi-cursor, search, settings, Explorer actions, …). The command palette
-  lists recently used commands first (MRU, persisted in `state.json`), so the
-  palette shortcut followed by `Enter` repeats the last command.
+  multi-cursor, search, settings, multi-root workspaces, clone, Explorer
+  actions, …). Find File lists recently opened files first on an empty query
+  (persisted in `state.json`, across workspaces) and searches every workspace
+  folder with root-prefixed paths. The command palette lists recently used
+  commands first (MRU, persisted in `state.json`), so the palette shortcut
+  followed by `Enter` repeats the last command. *Outline: Show Symbols* is the
+  entry point for the P6 symbol outline; *Git: Clone Repository…* prompts for a
+  URL and target directory, clones asynchronously and adds the clone to the
+  workspace.
+- **Multi-root workspaces & CLI** — `Workspace: Add Folder to Workspace…`,
+  `Remove Folder from Workspace…` (duplicates are ignored, the last folder
+  cannot be removed), `Workspace: Save Workspace As…` writes a JSON workspace
+  file with `folders` stored relative to the file (`{"folders":[{"path":
+  "app","name":"App"}]}`), and `--workspace <file>` / *Open Workspace from
+  File…* restore it. The CLI accepts any mix of folders and files; files may
+  carry `:line` / `:line:col` locations, `--welcome` skips session restore,
+  `-` or piped stdin opens an unsaved untitled buffer, and a file-only
+  invocation switches to a single-file window (only those files in the
+  Explorer/quick open, no session written).
 - **External file changes** — clean files reload automatically when changed
   on disk (up to `autoReloadMaxMB`); dirty/oversized files show `↻ Reload`
   in the status bar and can be reloaded via *Reload File from Disk*.
@@ -437,9 +472,28 @@ truth (the numbered parity matrix lives in §12). Phases:
   Options quick toggles, three-row extended / one-row hidden / timed auto-hide
   tab strips with the ⋮ More menu. Later-phase carryovers: full nested Options
   submenus (P8), AI side-bar configuration (P9), Terminal panel (P4)
-- **P3** workspaces, explorer, navigation and search (T3, T4): multi-root,
-  explorer CRUD/trash/filter, quick open, command history, sidebar ripgrep
-  search and replace
+- **P3** workspaces, explorer, navigation and search (T3, T4) — in progress.
+  First batch: Explorer CRUD (New File/Folder, Rename with tab retargeting,
+  Duplicate with `copy`/`copy N` naming, Delete to OS trash across three
+  platforms), Copy Path/Refresh, Explorer context menu, empty folders, `?`
+  Help Topics, command MRU history persisted in `state.json`, sidebar Search
+  view with debounce, option chips (`Aa`/`.*`/`inc`/`exc`), grouped result
+  tree, cross-file replace, and an extended `internal/search` (glob filters,
+  regex, `ReplaceWithOptions`) plus `internal/trash`. Second batch: multi-root
+  workspaces (per-folder Explorer/Search/Source Control groups, independent
+  nested roots, active-folder branch in the status bar, per-root git gutter),
+  `.oen` workspace files (`folders` relative JSON, Save As / Open / load),
+  full CLI parsing (`--workspace`, `--welcome`, `file:line:col`, mixed
+  folders/files, stdin/`-`, single-file window), Explorer compact folders,
+  hidden/git-ignored toggles, `/` inline filter, Reveal in File Manager,
+  Follow Active File, favorites, persisted layout/expanded folders, sidebar
+  Search whole-word (`Alt+W`), inline replace row (`Ctrl+H`), multi-root
+  grouping, collapse/expand/clear/help commands and configurable debounce,
+  recent files, Git Clone and Outline entry. Remaining in P3: Open in Terminal
+  (P4), inline include/exclude inputs and Tab cycling between them, search
+  progress/cancel for very large replaces, sidebar label/label-icon/icon title
+  styles, full ttt parity sign-off on the T3/T4 matrix (reuseWindow is P10,
+  breakpoints/Watch are P7)
 - **P4** terminal, panels and apps (T5): full VT/PTY emulator, panel/editor
   terminals, shortcut forwarding, shell integration, bottom/right panel,
   Output panel, Apps and Open With
