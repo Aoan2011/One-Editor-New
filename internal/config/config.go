@@ -79,6 +79,7 @@ func Default() Settings {
 		LargeFileReadOnlyMB:  10,
 		ShowLineNumbers:      true,
 		ShowIndentGuides:     true,
+		ShowTrailingNewline:  true,
 		GutterStyle:          "compact",
 		TabBarStyle:          "extended",
 		LSP: map[string]string{

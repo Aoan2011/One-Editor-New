@@ -16,6 +16,9 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 		a.mouseMenu(mx, my, btn)
 		return
 	}
+	if btn&tcell.Button1 != 0 && a.handleMenuBarMouse(mx, my, btn) {
+		return
+	}
 	if a.palette != nil {
 		a.mousePalette(mx, my, btn)
 		return
@@ -111,6 +114,10 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 		return
 	}
 	if btn&tcell.WheelUp != 0 || btn&tcell.WheelDown != 0 {
+		if a.panelVisible && a.geom.panelRect.Contains(mx, my) {
+			a.handlePanelMouse(mx, my, btn, mev.Modifiers())
+			return
+		}
 		delta := -3
 		if btn&tcell.WheelDown != 0 {
 			delta = 3
@@ -174,7 +181,11 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 	}
 	// Bufferline of the focused group (single-group layout keeps it on the
 	// top row; split layouts draw one strip per group at the group's top).
-	if my == a.geom.tabY {
+	if a.geom.tabMoreRect.Contains(mx, my) {
+		a.openTabMoreMenu(mx, my)
+		return
+	}
+	if my >= a.geom.tabY && my < a.geom.tabY+a.geom.tabH {
 		for i, r := range a.geom.tabRects {
 			if !r.Contains(mx, my) {
 				continue
@@ -186,7 +197,7 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 	// Tab strips of the other editor groups.
 	if len(a.groups) > 1 {
 		for gi, g := range a.groups {
-			if my != g.Y || mx < g.X || mx >= g.X+g.W {
+			if my < g.Y || my >= g.Y+a.geom.tabH || mx < g.X || mx >= g.X+g.W {
 				continue
 			}
 			for i, r := range g.tabRects {
@@ -202,6 +213,11 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 		}
 	}
 
+	// Bottom panel (tabs, Problems rows, Output scrolling).
+	if a.panelVisible && a.geom.panelRect.Contains(mx, my) {
+		a.handlePanelMouse(mx, my, btn, mev.Modifiers())
+		return
+	}
 	// Sidebar views.
 	if a.sidebarVisible && a.geom.sidebar.Contains(mx, my) {
 		a.focus = focusExplorer
@@ -283,25 +299,6 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 	}
 }
 
-// updateTabBarHover tracks whether the pointer is on a tab strip edge so
-// auto-hide tab bars can expand and collapse.
-func (a *App) updateTabBarHover(mx, my int) {
-	hover := false
-	if len(a.tabs) > 0 {
-		if len(a.groups) > 1 {
-			for _, g := range a.groups {
-				if my == g.Y && mx >= g.X && mx < g.X+g.W {
-					hover = true
-					break
-				}
-			}
-		} else {
-			hover = my == a.geom.tabY
-		}
-	}
-	a.tabBarHover = hover
-}
-
 // handleRightClick opens the context menu for a tab or the editor area.
 func (a *App) handleRightClick(mx, my int) {
 	if len(a.tabs) == 0 {
@@ -374,7 +371,7 @@ func (a *App) finishTabDrag(mx, my int) {
 	}
 	a.syncGroup()
 	gi := a.groupIndexAt(mx, my)
-	if gi < 0 && len(a.groups) == 1 && my == a.geom.tabY {
+	if gi < 0 && len(a.groups) == 1 && my >= a.geom.tabY && my < a.geom.tabY+a.geom.tabH {
 		// Single-group layout draws its tab strip on the top row, above the
 		// group rectangle.
 		gi = a.activeGroup
@@ -414,7 +411,7 @@ func (a *App) finishTabDrag(mx, my int) {
 	// Cross-group drop: compute the insertion index from the destination
 	// tab strip when the pointer is on the tab row, otherwise append.
 	insertAt := len(dst.Tabs)
-	if len(dst.tabRects) > 0 && my == dst.Y {
+	if len(dst.tabRects) > 0 && my >= dst.Y && my < dst.Y+a.geom.tabH {
 		insertAt = len(dst.Tabs)
 		for i, r := range dst.tabRects {
 			if mx < r.X+r.W/2 {

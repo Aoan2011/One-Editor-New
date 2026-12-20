@@ -185,6 +185,14 @@ type App struct {
 	tabBarHover bool
 	openURLFunc func(string) error
 
+	// Auto-hide tab strip state: the divider expands after the pointer rests
+	// on its top edge (50ms) and collapses 100ms after the pointer leaves the
+	// strip and its one-cell grace area. Menus and tab drags keep it open.
+	tabAutoExpanded bool
+	tabAutoWant     bool
+	tabAutoPending  bool
+	tabAutoAt       time.Time
+
 	// Sidebar resize drag (boundary column between sidebar and editor).
 	dragSidebar bool
 
@@ -214,6 +222,9 @@ type App struct {
 	// Bottom panel and menu bar visibility.
 	panelVisible bool
 	panelTab     int
+	panelSel     int
+	panelScroll  int
+	panelChannel int
 	menuVisible  bool
 
 	// Recently closed file tabs (for Reopen Closed Tab).
@@ -251,6 +262,8 @@ type App struct {
 
 type geometry struct {
 	tabY               int
+	tabH               int
+	tabMoreRect        Rect
 	bodyY, bodyH       int
 	activityRect       Rect
 	activityRects      []Rect
@@ -270,9 +283,12 @@ type geometry struct {
 	hoverRect          Rect
 	findRect           Rect
 	panelRect          Rect
+	panelTabRects      []Rect
+	panelRowRects      []Rect
 	groupRects         []Rect
 	dividerRects       []Rect
 	menuRect           Rect
+	menuBarRects       []Rect
 	completionRowRects []Rect
 }
 
@@ -380,7 +396,7 @@ func (a *App) Run() error {
 }
 
 func (a *App) needsTimer() bool {
-	return a.toastText != "" || a.comp != nil || a.hover != nil || a.palette != nil || a.findBar != nil
+	return a.toastText != "" || a.comp != nil || a.hover != nil || a.palette != nil || a.findBar != nil || a.tabAutoPending
 }
 
 // tick expires transient state and asks the LSP layer for pending work.
@@ -398,6 +414,7 @@ func (a *App) tick() {
 	if now.After(a.pendingQuit) && !a.pendingQuit.IsZero() {
 		a.pendingQuit = time.Time{}
 	}
+	a.tickTabAutoHide(now)
 }
 
 func (a *App) draw() {
@@ -451,6 +468,13 @@ func (a *App) ActiveTab() *Tab {
 		return nil
 	}
 	return a.tabs[a.active]
+}
+
+// loadBuffer loads a file honouring the editor.showTrailingNewline setting:
+// when off, a trailing newline does not create an extra empty last line, and a
+// later save writes the buffer as-is (without the final newline).
+func (a *App) loadBuffer(path string) (*editor.Buffer, error) {
+	return editor.LoadWithTrailingNewline(path, a.cfg.ShowTrailingNewline)
 }
 
 func (a *App) newTab(buf *editor.Buffer) *Tab {

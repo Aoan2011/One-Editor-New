@@ -519,6 +519,301 @@ func TestRemoveWorkspace(t *testing.T) {
 	}
 }
 
+func TestLoadScopedLSPDeletion(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("OEN_CONFIG_DIR", dir)
+	writeUserSettings(t, dir, `{
+  "lsp": {"go": "gopls-user", "python": "pyright-user", "rust": "rust-analyzer"}
+}`)
+	user := Load()
+	before := cloneStringMap(user.LSP)
+	root := t.TempDir()
+	writeWorkspaceSettings(t, root, `{"lsp": {"go": "", "python": "pyright"}}`)
+
+	got := LoadScoped(root)
+	if _, ok := got.LSP["go"]; ok {
+		t.Errorf("lsp go should be deleted, got %q", got.LSP["go"])
+	}
+	if got.LSP["python"] != "pyright" {
+		t.Errorf("lsp python = %q, want pyright", got.LSP["python"])
+	}
+	if got.LSP["rust"] != "rust-analyzer" {
+		t.Errorf("lsp rust = %q, want inherited rust-analyzer", got.LSP["rust"])
+	}
+	if got.LSP["typescript"] != "typescript-language-server --stdio" {
+		t.Errorf("lsp typescript = %q, want inherited default", got.LSP["typescript"])
+	}
+	if !reflect.DeepEqual(user.LSP, before) {
+		t.Errorf("user lsp map mutated: got %+v, want %+v", user.LSP, before)
+	}
+	if after := Load(); !reflect.DeepEqual(after.LSP, before) {
+		t.Errorf("reloaded user lsp changed: got %+v, want %+v", after.LSP, before)
+	}
+
+	// Deleting a key absent from the base is a no-op.
+	writeWorkspaceSettings(t, root, `{"lsp": {"nosuch": ""}}`)
+	got = LoadScoped(root)
+	if _, ok := got.LSP["nosuch"]; ok {
+		t.Errorf("deleted absent key should stay absent: %+v", got.LSP)
+	}
+	if !reflect.DeepEqual(got.LSP, before) {
+		t.Errorf("no-op deletion changed lsp: got %+v, want %+v", got.LSP, before)
+	}
+}
+
+func TestLoadScopedLanguageOverridesDeletion(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("OEN_CONFIG_DIR", dir)
+	writeUserSettings(t, dir, `{
+  "languageOverrides": {
+    "markdown": {"wordWrap": false, "wordWrapColumn": 80, "wordWrapBreak": "character"},
+    "go": {"wordWrapColumn": 60},
+    "rust": {"wordWrapBreak": "character"}
+  }
+}`)
+	user := Load()
+	before := make(map[string]WrapOverride, len(user.LanguageOverrides))
+	for lang, ov := range user.LanguageOverrides {
+		before[lang] = cloneWrapOverride(ov)
+	}
+	root := t.TempDir()
+	writeWorkspaceSettings(t, root, `{"languageOverrides": {"markdown": null, "go": {"wordWrap": true}}}`)
+
+	got := LoadScoped(root)
+	if _, ok := got.LanguageOverrides["markdown"]; ok {
+		t.Errorf("markdown override should be deleted: %+v", got.LanguageOverrides["markdown"])
+	}
+	goOv, ok := got.LanguageOverrides["go"]
+	if !ok {
+		t.Fatalf("languageOverrides missing go entry: %+v", got.LanguageOverrides)
+	}
+	wantGo := WrapOverride{WordWrap: boolPtr(true), WordWrapColumn: intPtr(60)}
+	if !reflect.DeepEqual(goOv, wantGo) {
+		t.Errorf("go override = %+v, want %+v", goOv, wantGo)
+	}
+	if !reflect.DeepEqual(got.LanguageOverrides["rust"], before["rust"]) {
+		t.Errorf("rust override = %+v, want inherited %+v", got.LanguageOverrides["rust"], before["rust"])
+	}
+	if !reflect.DeepEqual(user.LanguageOverrides, before) {
+		t.Errorf("user languageOverrides mutated: got %+v, want %+v", user.LanguageOverrides, before)
+	}
+	if after := Load(); !reflect.DeepEqual(after.LanguageOverrides, before) {
+		t.Errorf("reloaded user languageOverrides changed: got %+v, want %+v", after.LanguageOverrides, before)
+	}
+
+	// Deleting an absent language is a no-op; explicit {} still keeps/creates
+	// the language entry and empty patches preserve existing fields.
+	writeWorkspaceSettings(t, root, `{"languageOverrides": {"nosuch": null, "python": {}, "markdown": {}}}`)
+	got = LoadScoped(root)
+	if _, ok := got.LanguageOverrides["nosuch"]; ok {
+		t.Errorf("deleted absent language should stay absent: %+v", got.LanguageOverrides)
+	}
+	py, ok := got.LanguageOverrides["python"]
+	if !ok {
+		t.Fatalf("explicit empty python entry missing: %+v", got.LanguageOverrides)
+	}
+	if !reflect.DeepEqual(py, WrapOverride{}) {
+		t.Errorf("python override = %+v, want empty", py)
+	}
+	md, ok := got.LanguageOverrides["markdown"]
+	if !ok {
+		t.Fatalf("explicit empty markdown entry missing: %+v", got.LanguageOverrides)
+	}
+	if !reflect.DeepEqual(md, before["markdown"]) {
+		t.Errorf("markdown override = %+v, want preserved %+v", md, before["markdown"])
+	}
+	if !reflect.DeepEqual(got.LanguageOverrides["go"], before["go"]) {
+		t.Errorf("go override = %+v, want inherited %+v", got.LanguageOverrides["go"], before["go"])
+	}
+}
+
+func TestSaveScopedDeletionRoundTrip(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("OEN_CONFIG_DIR", dir)
+	writeUserSettings(t, dir, `{
+  "lsp": {"go": "gopls-user", "python": "pyright-user"},
+  "languageOverrides": {
+    "markdown": {"wordWrap": true, "wordWrapColumn": 80},
+    "go": {"wordWrap": false}
+  }
+}`)
+	root := t.TempDir()
+
+	s := Load()
+	delete(s.LSP, "go")
+	delete(s.LanguageOverrides, "markdown")
+	if err := SaveScoped(root, s); err != nil {
+		t.Fatalf("SaveScoped: %v", err)
+	}
+	data, err := os.ReadFile(WorkspacePath(root))
+	if err != nil {
+		t.Fatalf("read workspace file: %v", err)
+	}
+	if !strings.Contains(string(data), `"go": ""`) {
+		t.Errorf("workspace file should contain lsp deletion marker: %s", data)
+	}
+	if !strings.Contains(string(data), `"markdown": null`) {
+		t.Errorf("workspace file should contain languageOverrides deletion marker: %s", data)
+	}
+	var keys map[string]json.RawMessage
+	if err := json.Unmarshal(data, &keys); err != nil {
+		t.Fatalf("workspace file is not plain JSON: %v\n%s", err, data)
+	}
+	var lsp map[string]string
+	if err := json.Unmarshal(keys["lsp"], &lsp); err != nil {
+		t.Fatalf("unmarshal lsp: %v", err)
+	}
+	if len(lsp) != 1 {
+		t.Errorf("lsp diff = %+v, want only go deletion", lsp)
+	}
+	if _, ok := lsp["go"]; !ok {
+		t.Errorf("lsp diff missing go deletion marker: %+v", lsp)
+	}
+	var langs map[string]json.RawMessage
+	if err := json.Unmarshal(keys["languageOverrides"], &langs); err != nil {
+		t.Fatalf("unmarshal languageOverrides: %v", err)
+	}
+	if len(langs) != 1 {
+		t.Errorf("languageOverrides diff = %s, want only markdown deletion", keys["languageOverrides"])
+	}
+	if raw, ok := langs["markdown"]; !ok || string(raw) != "null" {
+		t.Errorf("markdown diff = %s (present=%v), want null", raw, ok)
+	}
+
+	got, status := LoadScopedStatus(root)
+	if status.Corrupt || status.Error != "" {
+		t.Fatalf("round trip status = %+v", status)
+	}
+	if _, ok := got.LSP["go"]; ok {
+		t.Errorf("round trip lsp still has go: %+v", got.LSP)
+	}
+	if _, ok := got.LanguageOverrides["markdown"]; ok {
+		t.Errorf("round trip languageOverrides still has markdown: %+v", got.LanguageOverrides)
+	}
+	if !reflect.DeepEqual(got.LSP, s.LSP) {
+		t.Errorf("round trip lsp mismatch:\n got  %+v\n want %+v", got.LSP, s.LSP)
+	}
+	if !reflect.DeepEqual(got.LanguageOverrides, s.LanguageOverrides) {
+		t.Errorf("round trip languageOverrides mismatch:\n got  %+v\n want %+v", got.LanguageOverrides, s.LanguageOverrides)
+	}
+	if !reflect.DeepEqual(got, s) {
+		t.Errorf("round trip mismatch:\n got  %+v\n want %+v", got, s)
+	}
+}
+
+func TestSaveScopedNoDeletionWritesOnlyChangedEntries(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("OEN_CONFIG_DIR", dir)
+	writeUserSettings(t, dir, `{
+  "lsp": {"go": "gopls-user", "python": "pyright-user"},
+  "languageOverrides": {
+    "markdown": {"wordWrap": true, "wordWrapColumn": 80},
+    "go": {"wordWrap": false}
+  }
+}`)
+	root := t.TempDir()
+
+	s := Load()
+	s.LSP["python"] = "pyright-new"
+	s.LanguageOverrides["markdown"] = WrapOverride{WordWrap: boolPtr(false), WordWrapColumn: intPtr(100)}
+	if err := SaveScoped(root, s); err != nil {
+		t.Fatalf("SaveScoped: %v", err)
+	}
+	data, err := os.ReadFile(WorkspacePath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), `""`) {
+		t.Errorf("no deletion marker expected in lsp: %s", data)
+	}
+	if strings.Contains(string(data), "null") {
+		t.Errorf("no null marker expected in languageOverrides: %s", data)
+	}
+	var file struct {
+		LSP               map[string]string        `json:"lsp"`
+		LanguageOverrides map[string]*WrapOverride `json:"languageOverrides"`
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		t.Fatal(err)
+	}
+	if len(file.LSP) != 1 || file.LSP["python"] != "pyright-new" {
+		t.Errorf("lsp diff = %+v, want only changed python entry", file.LSP)
+	}
+	if len(file.LanguageOverrides) != 1 {
+		t.Errorf("languageOverrides diff = %+v, want only changed markdown entry", file.LanguageOverrides)
+	}
+	md := file.LanguageOverrides["markdown"]
+	if md == nil {
+		t.Fatalf("markdown override missing: %s", data)
+	}
+	wantMD := WrapOverride{WordWrap: boolPtr(false), WordWrapColumn: intPtr(100)}
+	if !reflect.DeepEqual(*md, wantMD) {
+		t.Errorf("markdown diff = %+v, want %+v", *md, wantMD)
+	}
+	if _, ok := file.LanguageOverrides["go"]; ok {
+		t.Errorf("unchanged go override must not be written: %s", data)
+	}
+	got := LoadScoped(root)
+	if !reflect.DeepEqual(got, s) {
+		t.Errorf("round trip mismatch:\n got  %+v\n want %+v", got, s)
+	}
+}
+
+func TestSaveScopedRemoveAllOverrides(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("OEN_CONFIG_DIR", dir)
+	writeUserSettings(t, dir, `{
+  "lsp": {"go": "gopls-user", "python": "pyright-user"},
+  "languageOverrides": {
+    "markdown": {"wordWrap": true},
+    "go": {"wordWrap": false}
+  }
+}`)
+	root := t.TempDir()
+	s := Load()
+	s.LSP = map[string]string{}
+	s.LanguageOverrides = map[string]WrapOverride{}
+	if err := SaveScoped(root, s); err != nil {
+		t.Fatalf("SaveScoped: %v", err)
+	}
+	got := LoadScoped(root)
+	if got.LSP == nil || len(got.LSP) != 0 {
+		t.Errorf("lsp = %#v, want empty non-nil map", got.LSP)
+	}
+	if got.LanguageOverrides == nil || len(got.LanguageOverrides) != 0 {
+		t.Errorf("languageOverrides = %#v, want empty non-nil map", got.LanguageOverrides)
+	}
+	if !reflect.DeepEqual(got.LSP, s.LSP) {
+		t.Errorf("lsp round trip = %#v, want %#v", got.LSP, s.LSP)
+	}
+	if !reflect.DeepEqual(got.LanguageOverrides, s.LanguageOverrides) {
+		t.Errorf("languageOverrides round trip = %#v, want %#v", got.LanguageOverrides, s.LanguageOverrides)
+	}
+	if !reflect.DeepEqual(got, s) {
+		t.Errorf("round trip mismatch:\n got  %+v\n want %+v", got, s)
+	}
+
+	// Nil maps also remove every base entry; LoadScoped returns empty non-nil
+	// maps, so nil and empty maps are not reflect.DeepEqual.
+	sNil := Load()
+	sNil.LSP = nil
+	sNil.LanguageOverrides = nil
+	rootNil := t.TempDir()
+	if err := SaveScoped(rootNil, sNil); err != nil {
+		t.Fatalf("SaveScoped nil maps: %v", err)
+	}
+	gotNil := LoadScoped(rootNil)
+	if len(gotNil.LSP) != 0 || len(gotNil.LanguageOverrides) != 0 {
+		t.Errorf("nil maps did not clear entries: lsp=%+v langs=%+v", gotNil.LSP, gotNil.LanguageOverrides)
+	}
+	if !reflect.DeepEqual(gotNil.LSP, map[string]string{}) {
+		t.Errorf("lsp = %#v, want empty map", gotNil.LSP)
+	}
+	if !reflect.DeepEqual(gotNil.LanguageOverrides, map[string]WrapOverride{}) {
+		t.Errorf("languageOverrides = %#v, want empty map", gotNil.LanguageOverrides)
+	}
+}
+
 func TestLoadWithStatusMissing(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("OEN_CONFIG_DIR", dir)

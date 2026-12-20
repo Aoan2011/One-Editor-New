@@ -39,7 +39,7 @@ func TestSplitRightPlaceholderReplacedAndEdited(t *testing.T) {
 	if r1.X <= r0.X || r0.W <= 0 || r1.W <= 0 {
 		t.Fatalf("rects not side by side: %+v %+v", r0, r1)
 	}
-	if !strings.Contains(rows[r0.Y], "main.go") || !strings.Contains(rows[r1.Y], tabName(g1.Tabs[0])) {
+	if !strings.Contains(dump(rows[r0.Y:r0.Y+3]), "main.go") || !strings.Contains(dump(rows[r1.Y:r1.Y+3]), tabName(g1.Tabs[0])) {
 		t.Fatalf("each group should render its own tab strip:/n%s", out)
 	}
 	if !strings.Contains(out, "package main") {

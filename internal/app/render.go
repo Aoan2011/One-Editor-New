@@ -15,9 +15,15 @@ import (
 // Render paints a complete frame into c.
 func (a *App) Render(c *ui.Canvas) {
 	th := a.th
+	// Keep the recorded screen size in sync even when Render is called
+	// directly (tests, first frame) so pointer hit-testing uses the frame's
+	// geometry.
+	a.w, a.h = c.W, c.H
 	c.Fill(0, 0, c.W, c.H, th.Default)
 	if len(a.tabs) == 0 {
 		a.geom.tabY = 0
+		a.geom.tabH = 0
+		a.geom.tabMoreRect = Rect{}
 		a.geom.bodyY, a.geom.bodyH = 0, c.H
 		a.geom.groupRects = a.geom.groupRects[:0]
 		a.geom.dividerRects = a.geom.dividerRects[:0]
@@ -28,6 +34,9 @@ func (a *App) Render(c *ui.Canvas) {
 		a.geom.statusIndentRect = Rect{}
 		a.geom.sidebar = Rect{}
 		a.geom.panelRect = Rect{}
+		a.geom.panelTabRects = a.geom.panelTabRects[:0]
+		a.geom.panelRowRects = a.geom.panelRowRects[:0]
+		a.geom.menuBarRects = a.geom.menuBarRects[:0]
 		a.drawDashboard(c)
 		a.drawPalette(c)
 		a.drawInput(c)
@@ -43,12 +52,20 @@ func (a *App) Render(c *ui.Canvas) {
 		a.drawMenuBar(c, 0)
 		y = 1
 	}
-	bodyY := y + 1
+	tabH := a.tabBarHeight()
+	a.geom.tabH = tabH
+	a.geom.tabMoreRect = Rect{}
+	bodyY := y + tabH
 	bodyH := max(0, c.H-bodyY-1)
 	a.geom.activityRect = Rect{}
 	a.geom.activityRects = a.geom.activityRects[:0]
 	a.geom.auxRect = Rect{}
 	a.geom.sideRowRects = a.geom.sideRowRects[:0]
+	a.geom.panelTabRects = a.geom.panelTabRects[:0]
+	a.geom.panelRowRects = a.geom.panelRowRects[:0]
+	if !a.menuVisible {
+		a.geom.menuBarRects = a.geom.menuBarRects[:0]
+	}
 	contentX := 0
 	if c.W >= 40 && bodyH >= 3 {
 		// Activity bar runs down the left edge of the body, below the tab row.
@@ -90,11 +107,12 @@ func (a *App) Render(c *ui.Canvas) {
 	area := Rect{X: editorX, Y: bodyY, W: editorW, H: editorH}
 	a.layoutGroups(area)
 	if len(a.groups) <= 1 {
-		// Single group: the tab strip sits on the top row and the editor fills
-		// the remaining body, exactly as before splits existed.
+		// Single group: the tab strip spans the top rows and the editor fills
+		// the remaining body. The strip height follows tabBarStyle (3 rows for
+		// extended/expanded auto-hide, 1 divider row for hidden/collapsed).
 		a.geom.tabY = y
 		g := a.groups[0]
-		a.drawBufferlineIn(c, g, true, 0, y, c.W)
+		a.drawBufferlineIn(c, g, true, 0, y, c.W, tabH)
 		g.X, g.Y, g.W, g.H = editorX, bodyY, editorW, editorH
 		a.drawEditor(c, a.ActiveTab(), area, true)
 	} else {
@@ -139,9 +157,13 @@ func (a *App) drawGroup(c *ui.Canvas, g *Group, focused bool) {
 	if g.W <= 0 || g.H <= 0 {
 		return
 	}
-	a.drawBufferlineIn(c, g, focused, g.X, g.Y, g.W)
-	if g.H > 1 {
-		a.drawEditor(c, a.ActiveTab(), Rect{X: g.X, Y: g.Y + 1, W: g.W, H: g.H - 1}, focused)
+	stripH := a.tabBarHeight()
+	if stripH > g.H-1 {
+		stripH = max(1, g.H-1)
+	}
+	a.drawBufferlineIn(c, g, focused, g.X, g.Y, g.W, stripH)
+	if g.H > stripH {
+		a.drawEditor(c, a.ActiveTab(), Rect{X: g.X, Y: g.Y + stripH, W: g.W, H: g.H - stripH}, focused)
 	}
 }
 
@@ -178,7 +200,9 @@ func (a *App) drawActiveGroupBorder(c *ui.Canvas, g *Group) {
 		return
 	}
 	st := a.th.TabSeparator.Bold(true)
-	y0, y1 := g.Y, g.Y+g.H-1
+	// The border starts below the group's tab strip so it never overwrites the
+	// active tab box or the strip's baseline.
+	y0, y1 := g.Y+a.tabBarHeight(), g.Y+g.H-1
 	for y := y0; y <= y1; y++ {
 		if y < 0 || y >= c.H {
 			continue
@@ -238,84 +262,77 @@ func diagSign(sev int, th *theme.Theme) (string, tcell.Style) {
 	}
 }
 
-// drawMenuBar paints the one-row menu strip. Full menus arrive with the
-// appearance milestone; the strip itself is toggled with Alt+Shift+M.
+// drawMenuBar paints the one-row menu strip and records click targets for the
+// drop-down menus (File, Edit, Selection, View, Go, Run, Terminal, Help).
 func (a *App) drawMenuBar(c *ui.Canvas, y int) {
 	th := a.th
 	c.Fill(0, y, c.W, 1, th.StatusBar)
+	a.geom.menuBarRects = a.geom.menuBarRects[:0]
 	x := 1
-	for _, item := range []string{"File", "Edit", "Selection", "View", "Go", "Run", "Terminal", "Help"} {
-		x = c.Put(x, y, ui.Width(item)+2, " "+item+" ", th.StatusInfo)
+	for i, item := range menuBarTitles {
+		label := " " + item + " "
+		w := ui.Width(label)
+		st := th.StatusInfo
+		if a.menu != nil && a.menu.menuIndex == i {
+			st = th.TabActive
+		}
+		x = c.Put(x, y, w, label, st)
+		a.geom.menuBarRects = append(a.geom.menuBarRects, Rect{X: x - w, Y: y, W: w, H: 1})
+		x++
 	}
 	c.PutRight(y, c.W-2, a.workspaceName()+" ", th.StatusInfo)
 }
 
-// drawBottomPanel paints the docked bottom panel (Problems / Output /
-// Terminal placeholders). Panel content arrives with the terminal and output
-// milestones.
-func (a *App) drawBottomPanel(c *ui.Canvas, r Rect) {
-	th := a.th
-	a.geom.panelRect = r
-	c.Fill(r.X, r.Y, r.W, r.H, th.Default.Background(th.Mantle))
-	for dx := 0; dx < r.W; dx++ {
-		c.Set(r.X+dx, r.Y, "─", th.TabSeparator.Background(th.Mantle))
-	}
-	tabs := []string{"Problems", "Output", "Terminal"}
-	x := r.X + 2
-	for i, tab := range tabs {
-		st := th.TabInactive
-		if i == a.panelTab {
-			st = th.TabActive
-		}
-		label := " " + tab + " "
-		x = c.Put(x, r.Y, ui.Width(label), label, st)
-	}
-	msg := "No problems detected."
-	switch a.panelTab {
-	case 1:
-		msg = "Output channels: open Plugins: Show Output from the command palette."
-	case 2:
-		msg = "Terminal sessions arrive with the terminal milestone (P4)."
-	}
-	if r.H > 1 {
-		c.Put(r.X+2, r.Y+1, r.W-4, ui.Fit(msg, r.W-4), th.SidebarMuted.Background(th.Mantle))
-	}
-	c.PutRight(r.Y, r.X+r.W-2, " Ctrl+K B ", th.SidebarMuted)
-}
-
-// drawBufferlineIn paints the tab strip of group g inside [x, y, w). It
-// records the tab hit rectangles on the group and, for the focused group,
-// on the shared geometry for mouse handling.
-func (a *App) drawBufferlineIn(c *ui.Canvas, g *Group, focused bool, x, y, w int) {
+// drawBufferlineIn paints the tab strip of group g inside [x, y, w, h). It
+// records the tab hit rectangles on the group and, for the focused group, on
+// the shared geometry for mouse handling. Hidden/collapsed strips are a single
+// divider row; extended strips are three rows (top border with the active tab
+// box, tab labels, baseline). The focused extended strip carries a ⋮ More
+// button (Split Right / Split Down / Close Split) and a directory pill.
+func (a *App) drawBufferlineIn(c *ui.Canvas, g *Group, focused bool, x, y, w, h int) {
 	th := a.th
 	if w <= 0 {
 		return
 	}
 	g.tabRects = g.tabRects[:0]
-	style := a.cfg.TabBarStyle
-	hidden := style == "hidden" || (style == "auto-hide" && !a.tabBarHover)
-	if hidden {
-		// Hidden / collapsed tab bar: a single divider row. Tabs still exist
-		// and every keyboard and palette tab action keeps working; there are
-		// no tab mouse targets while hidden.
-		c.Fill(x, y, w, 1, th.TabBar)
-		for dx := 0; dx < w; dx++ {
-			c.Set(x+dx, y, "─", th.TabSeparator)
-		}
-		if focused {
-			a.geom.tabRects = a.geom.tabRects[:0]
-			a.geom.tabY = y
-		}
-		return
-	}
-	c.Fill(x, y, w, 1, th.TabBar)
 	if focused {
 		a.geom.tabRects = a.geom.tabRects[:0]
 		a.geom.tabY = y
+		a.geom.tabH = max(1, h)
+		a.geom.tabMoreRect = Rect{}
+	}
+	style := a.tabBarEffectiveStyle()
+	if h < 3 || style == "hidden" || style == "bufferline" {
+		// Hidden / collapsed tab bar: a single divider row. Tabs still exist
+		// and every keyboard and palette tab action keeps working; there are
+		// no tab or More-button mouse targets while hidden.
+		c.Fill(x, y, w, max(1, h), th.TabBar)
+		for dx := 0; dx < w; dx++ {
+			c.Set(x+dx, y, "─", th.TabSeparator)
+		}
+		return
+	}
+
+	top, mid, bot := y, y+1, y+2
+	barBg := th.TabBar.GetBackground()
+	c.Fill(x, y, w, 3, th.TabBar)
+	// Baseline row; active tabs carve their bottom border into it below.
+	for dx := 0; dx < w; dx++ {
+		c.Set(x+dx, bot, "─", th.TabSeparator.Background(barBg))
 	}
 	rightLimit := x + w - 1
 
-	// Right-side breadcrumb pill.
+	// More button on the focused strip's label row.
+	moreRect := Rect{}
+	if focused && w >= 16 {
+		moreW := 3
+		moreRect = Rect{X: x + w - 1 - moreW, Y: mid, W: moreW, H: 1}
+		c.Put(moreRect.X, mid, moreW, " ⋮ ", th.TabPill)
+		rightLimit = moreRect.X - 1
+		a.geom.tabMoreRect = moreRect
+	}
+
+	// Right-side breadcrumb pill on the label row.
 	if focused {
 		if t := a.ActiveTab(); t != nil {
 			dir := a.relDir(t)
@@ -326,96 +343,139 @@ func (a *App) drawBufferlineIn(c *ui.Canvas, g *Group, focused bool, x, y, w int
 					pill = " " + ui.Fit(dir, maxPill-2) + " "
 				}
 				pw := ui.Width(pill)
-				if pw < w-12 {
-					c.Put(x+w-1-pw, y, pw, pill, th.TabPill)
-					rightLimit = x + w - 1 - pw - 1
+				px := rightLimit - pw + 1
+				if px > x+8 {
+					c.Put(px, mid, pw, pill, th.TabPill)
+					rightLimit = px - 2
 				}
 			}
 		}
 	}
 
+	type tabSpan struct {
+		idx      int
+		tab      *Tab
+		start    int
+		total    int
+		active   bool
+		pinned   bool
+		dirty    bool
+		glyph    string
+		color    string
+		base     string
+		contentW int
+	}
+	spans := make([]tabSpan, 0, len(g.Tabs))
 	cx0 := x
 	for i, tab := range g.Tabs {
 		active := i == g.Active
-		base := tabName(tab)
-		dirty := tab.Buf.Doc.Dirty
-		base = strings.TrimSuffix(base, "*")
+		base := strings.TrimSuffix(tabName(tab), "*")
 		glyph, color := a.fileIcon(tab.Buf.Doc.Path)
 		if tab.Buf.Doc.Path == "" {
 			glyph, color = fileicons.File.Glyph, fileicons.File.Color
 		}
-		segW := 1 + 1 + ui.Width(glyph) + 1 + ui.Width(base) + 1
+		contentW := ui.Width(glyph) + 1 + ui.Width(base)
 		if tab.Pinned {
-			segW += 2
+			contentW += 2
 		}
-		if dirty {
-			segW += 2
+		if tab.Buf.Doc.Dirty {
+			contentW += 2
 		}
-		closeW := 0
+		total := contentW + 2 // leading + trailing gap
 		if active {
-			closeW = 2
+			total = contentW + 5 // border + accent + content + close(2) + border
 		}
-		total := segW + closeW
-		if active {
-			total++ // accent cell
-		}
-		if cx0+total > rightLimit {
+		if cx0+total > rightLimit+1 {
 			break
 		}
-		startX := cx0
-		segX := cx0
-		if active {
-			c.Set(cx0, y, glyphTabAccent, th.TabAccent)
-			segX = cx0 + 1
-		}
-		fill := th.TabInactive
-		textStyle := th.TabInactive
-		dotStyle := th.TabDirtyIdle
-		closeStyle := th.TabCloseIdle
-		if active {
-			fill = th.TabActive
-			textStyle = th.TabActive
-			dotStyle = th.TabDirty
-			closeStyle = th.TabClose
-		}
-		if focused && active {
-			// The focused group's active tab keeps the bright accent.
-			fill = th.TabActive
-		}
-		c.Fill(segX, y, segW+closeW, 1, fill)
-		bg := fill.GetBackground()
-		cx := segX + 1
-		cx += drawStyledGlyph(c, cx, y, glyph, a.iconStyle(color).Background(bg).Bold(active)) + 1
-		cx = c.Put(cx, y, ui.Width(base), base, textStyle)
-		if tab.Pinned {
-			cx++
-			c.Set(cx, y, "\uf08d", th.TabInactive)
-			cx++
-		}
-		if dirty {
-			cx++
-			c.Set(cx, y, glyphDirty, dotStyle)
-			cx++
-		}
-		if active {
-			cx++
-			c.Set(cx, y, glyphClose, closeStyle)
-		}
-		r := Rect{X: startX, Y: y, W: total, H: 1}
-		g.tabRects = append(g.tabRects, r)
+		spans = append(spans, tabSpan{
+			idx: i, tab: tab, start: cx0, total: total, active: active,
+			pinned: tab.Pinned, dirty: tab.Buf.Doc.Dirty, glyph: glyph,
+			color: color, base: base, contentW: contentW,
+		})
 		cx0 += total
+	}
+
+	borderStyle := func(bg tcell.Color) tcell.Style {
+		return th.TabSeparator.Background(bg).Bold(true)
+	}
+
+	for _, sp := range spans {
+		sx, total := sp.start, sp.total
+		if sp.active {
+			fill := th.TabActive
+			bg := fill.GetBackground()
+			border := borderStyle(bg)
+			// Top box border: ╭───╮
+			c.Set(sx, top, "╭", border)
+			for k := sx + 1; k < sx+total-1; k++ {
+				c.Set(k, top, "─", border)
+			}
+			if total > 1 {
+				c.Set(sx+total-1, top, "╮", border)
+			}
+			// Label row fill and borders.
+			c.Fill(sx, mid, total, 1, fill)
+			c.Set(sx, mid, "│", border)
+			if total > 1 {
+				c.Set(sx+total-1, mid, "│", border)
+			}
+			// Accent cell inside the left border.
+			cx := sx + 1
+			c.Set(cx, mid, glyphTabAccent, th.TabAccent.Background(bg))
+			cx++
+			cx += drawStyledGlyph(c, cx, mid, sp.glyph, a.iconStyle(sp.color).Background(bg).Bold(true)) + 1
+			cx = c.Put(cx, mid, ui.Width(sp.base), sp.base, fill)
+			if sp.pinned {
+				cx++
+				c.Set(cx, mid, "\uf08d", th.TabInactive.Background(bg))
+				cx++
+			}
+			if sp.dirty {
+				cx++
+				c.Set(cx, mid, glyphDirty, th.TabDirty.Background(bg))
+				cx++
+			}
+			// Close button sits just inside the right border.
+			if total >= 5 {
+				c.Set(sx+total-3, mid, glyphClose, th.TabClose.Background(bg))
+			}
+			// Bottom box border: ╰───╯
+			c.Set(sx, bot, "╰", border)
+			for k := sx + 1; k < sx+total-1; k++ {
+				c.Set(k, bot, " ", fill)
+			}
+			if total > 1 {
+				c.Set(sx+total-1, bot, "╯", border)
+			}
+		} else {
+			fill := th.TabInactive
+			bg := fill.GetBackground()
+			c.Fill(sx, mid, total, 1, fill)
+			cx := sx + 1
+			cx += drawStyledGlyph(c, cx, mid, sp.glyph, a.iconStyle(sp.color).Background(bg)) + 1
+			cx = c.Put(cx, mid, ui.Width(sp.base), sp.base, fill)
+			if sp.pinned {
+				cx++
+				c.Set(cx, mid, "\uf08d", th.TabInactive.Background(bg))
+				cx++
+			}
+			if sp.dirty {
+				cx++
+				c.Set(cx, mid, glyphDirty, th.TabDirtyIdle.Background(bg))
+				cx++
+			}
+		}
+		r := Rect{X: sx, Y: y, W: total, H: 3}
+		if focused {
+			g.tabRects = append(g.tabRects, r)
+		} else {
+			g.tabRects = append(g.tabRects, r)
+		}
 	}
 	if focused {
 		a.geom.tabRects = append(a.geom.tabRects, g.tabRects...)
 	}
-}
-
-// drawBufferline paints the top-level tab strip for the single-group layout.
-func (a *App) drawBufferline(c *ui.Canvas) {
-	if len(a.groups) == 0 {
-		return
-	}
-	a.drawBufferlineIn(c, a.groups[a.activeGroup], true, 0, a.geom.tabY, c.W)
 }
 
 // modeBadge returns the labelled block shown at the left of the status line.

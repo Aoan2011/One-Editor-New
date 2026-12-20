@@ -55,6 +55,17 @@ func Load(path string) (*Buffer, error) {
 	return NewBuffer(doc), nil
 }
 
+// LoadWithTrailingNewline opens path like Load, honouring the
+// showTrailingNewline setting for whether a trailing empty line is kept in
+// the buffer.
+func LoadWithTrailingNewline(path string, showTrailingNewline bool) (*Buffer, error) {
+	doc, err := core.LoadDocWithTrailingNewline(path, showTrailingNewline)
+	if err != nil {
+		return nil, err
+	}
+	return NewBuffer(doc), nil
+}
+
 // Scratch returns an empty untitled buffer.
 func Scratch() *Buffer {
 	return NewBuffer(core.NewDoc("", []string{""}))

@@ -33,37 +33,37 @@ type wrapOverridePatch struct {
 // scalar field is a pointer so absent keys (nil) can be told apart from
 // explicit zero values.
 type workspaceOverlay struct {
-	Theme                   *string                      `json:"theme,omitempty"`
-	TabSize                 *int                         `json:"tabSize,omitempty"`
-	UseTabs                 *bool                        `json:"useTabs,omitempty"`
-	ShowExplorer            *bool                        `json:"showExplorer,omitempty"`
-	ExplorerWidth           *int                         `json:"explorerWidth,omitempty"`
-	LSP                     map[string]string            `json:"lsp,omitempty"`
-	KeymapPreset            *string                      `json:"keymapPreset,omitempty"`
-	WordWrap                *bool                        `json:"wordWrap,omitempty"`
-	WordWrapColumn          *int                         `json:"wordWrapColumn,omitempty"`
-	WordWrapBreak           *string                      `json:"wordWrapBreak,omitempty"`
-	AutoIndent              *bool                        `json:"autoIndent,omitempty"`
-	AutoDedent              *bool                        `json:"autoDedent,omitempty"`
-	AutoClose               *bool                        `json:"autoClose,omitempty"`
-	BracketPairColorization *bool                        `json:"bracketPairColorization,omitempty"`
-	FullLineSelection       *bool                        `json:"fullLineSelection,omitempty"`
-	RestoreTabs             *bool                        `json:"restoreTabs,omitempty"`
-	ShowMenuBar             *bool                        `json:"showMenuBar,omitempty"`
-	ShowPanel               *bool                        `json:"showPanel,omitempty"`
-	AutoReload              *bool                        `json:"autoReload,omitempty"`
-	AutoReloadMaxMB         *int                         `json:"autoReloadMaxMB,omitempty"`
-	LargeFileHighlightMB    *int                         `json:"largeFileHighlightMB,omitempty"`
-	LargeFileReadOnlyMB     *int                         `json:"largeFileReadOnlyMB,omitempty"`
-	ShowLineNumbers         *bool                        `json:"showLineNumbers,omitempty"`
-	ShowIndentGuides        *bool                        `json:"showIndentGuides,omitempty"`
-	ShowTrailingNewline     *bool                        `json:"showTrailingNewline,omitempty"`
-	GutterStyle             *string                      `json:"gutterStyle,omitempty"`
-	SyntaxHighlight         *bool                        `json:"syntaxHighlight,omitempty"`
-	LinksNative             *bool                        `json:"linksNative,omitempty"`
-	TabBarStyle             *string                      `json:"tabBarStyle,omitempty"`
-	HighlightSplit          *bool                        `json:"highlightActiveSplit,omitempty"`
-	LanguageOverrides       map[string]wrapOverridePatch `json:"languageOverrides,omitempty"`
+	Theme                   *string                       `json:"theme,omitempty"`
+	TabSize                 *int                          `json:"tabSize,omitempty"`
+	UseTabs                 *bool                         `json:"useTabs,omitempty"`
+	ShowExplorer            *bool                         `json:"showExplorer,omitempty"`
+	ExplorerWidth           *int                          `json:"explorerWidth,omitempty"`
+	LSP                     map[string]string             `json:"lsp,omitempty"`
+	KeymapPreset            *string                       `json:"keymapPreset,omitempty"`
+	WordWrap                *bool                         `json:"wordWrap,omitempty"`
+	WordWrapColumn          *int                          `json:"wordWrapColumn,omitempty"`
+	WordWrapBreak           *string                       `json:"wordWrapBreak,omitempty"`
+	AutoIndent              *bool                         `json:"autoIndent,omitempty"`
+	AutoDedent              *bool                         `json:"autoDedent,omitempty"`
+	AutoClose               *bool                         `json:"autoClose,omitempty"`
+	BracketPairColorization *bool                         `json:"bracketPairColorization,omitempty"`
+	FullLineSelection       *bool                         `json:"fullLineSelection,omitempty"`
+	RestoreTabs             *bool                         `json:"restoreTabs,omitempty"`
+	ShowMenuBar             *bool                         `json:"showMenuBar,omitempty"`
+	ShowPanel               *bool                         `json:"showPanel,omitempty"`
+	AutoReload              *bool                         `json:"autoReload,omitempty"`
+	AutoReloadMaxMB         *int                          `json:"autoReloadMaxMB,omitempty"`
+	LargeFileHighlightMB    *int                          `json:"largeFileHighlightMB,omitempty"`
+	LargeFileReadOnlyMB     *int                          `json:"largeFileReadOnlyMB,omitempty"`
+	ShowLineNumbers         *bool                         `json:"showLineNumbers,omitempty"`
+	ShowIndentGuides        *bool                         `json:"showIndentGuides,omitempty"`
+	ShowTrailingNewline     *bool                         `json:"showTrailingNewline,omitempty"`
+	GutterStyle             *string                       `json:"gutterStyle,omitempty"`
+	SyntaxHighlight         *bool                         `json:"syntaxHighlight,omitempty"`
+	LinksNative             *bool                         `json:"linksNative,omitempty"`
+	TabBarStyle             *string                       `json:"tabBarStyle,omitempty"`
+	HighlightSplit          *bool                         `json:"highlightActiveSplit,omitempty"`
+	LanguageOverrides       map[string]*wrapOverridePatch `json:"languageOverrides,omitempty"`
 }
 
 // LoadScoped returns the user settings with the workspace overlay for root
@@ -128,8 +128,12 @@ func applyOverlay(base Settings, ov *workspaceOverlay) Settings {
 		for k, v := range base.LSP {
 			merged[k] = v
 		}
-		// Overlay entries replace base entries per key; nothing is deleted.
+		// An empty command deletes the key; non-empty values replace or add.
 		for k, v := range ov.LSP {
+			if v == "" {
+				delete(merged, k)
+				continue
+			}
 			merged[k] = v
 		}
 		s.LSP = merged
@@ -248,9 +252,10 @@ func cloneWrapOverride(ov WrapOverride) WrapOverride {
 }
 
 // mergeLanguageOverrides merges per-language overrides field by field. A
-// language key present in patch stays present even when the patch is empty,
-// so an explicit "markdown": {} keeps the language entry.
-func mergeLanguageOverrides(base map[string]WrapOverride, patch map[string]wrapOverridePatch) map[string]WrapOverride {
+// nil patch entry (JSON null) deletes the language key from the merged
+// result. A non-nil patch entry keeps the language key even when the patch is
+// empty, so an explicit "markdown": {} keeps the language entry.
+func mergeLanguageOverrides(base map[string]WrapOverride, patch map[string]*wrapOverridePatch) map[string]WrapOverride {
 	if base == nil && patch == nil {
 		return nil
 	}
@@ -259,6 +264,10 @@ func mergeLanguageOverrides(base map[string]WrapOverride, patch map[string]wrapO
 		out[lang] = cloneWrapOverride(ov)
 	}
 	for lang, p := range patch {
+		if p == nil {
+			delete(out, lang)
+			continue
+		}
 		ov := out[lang]
 		if p.WordWrap != nil {
 			ov.WordWrap = cloneBoolPtr(p.WordWrap)
@@ -278,37 +287,37 @@ func mergeLanguageOverrides(base map[string]WrapOverride, patch map[string]wrapO
 // from the user settings are populated; pointers with omitempty keep explicit
 // false, zero and empty-string values.
 type workspaceSave struct {
-	Theme                   *string                 `json:"theme,omitempty"`
-	TabSize                 *int                    `json:"tabSize,omitempty"`
-	UseTabs                 *bool                   `json:"useTabs,omitempty"`
-	ShowExplorer            *bool                   `json:"showExplorer,omitempty"`
-	ExplorerWidth           *int                    `json:"explorerWidth,omitempty"`
-	LSP                     map[string]string       `json:"lsp,omitempty"`
-	KeymapPreset            *string                 `json:"keymapPreset,omitempty"`
-	WordWrap                *bool                   `json:"wordWrap,omitempty"`
-	WordWrapColumn          *int                    `json:"wordWrapColumn,omitempty"`
-	WordWrapBreak           *string                 `json:"wordWrapBreak,omitempty"`
-	AutoIndent              *bool                   `json:"autoIndent,omitempty"`
-	AutoDedent              *bool                   `json:"autoDedent,omitempty"`
-	AutoClose               *bool                   `json:"autoClose,omitempty"`
-	BracketPairColorization *bool                   `json:"bracketPairColorization,omitempty"`
-	FullLineSelection       *bool                   `json:"fullLineSelection,omitempty"`
-	RestoreTabs             *bool                   `json:"restoreTabs,omitempty"`
-	ShowMenuBar             *bool                   `json:"showMenuBar,omitempty"`
-	ShowPanel               *bool                   `json:"showPanel,omitempty"`
-	AutoReload              *bool                   `json:"autoReload,omitempty"`
-	AutoReloadMaxMB         *int                    `json:"autoReloadMaxMB,omitempty"`
-	LargeFileHighlightMB    *int                    `json:"largeFileHighlightMB,omitempty"`
-	LargeFileReadOnlyMB     *int                    `json:"largeFileReadOnlyMB,omitempty"`
-	ShowLineNumbers         *bool                   `json:"showLineNumbers,omitempty"`
-	ShowIndentGuides        *bool                   `json:"showIndentGuides,omitempty"`
-	ShowTrailingNewline     *bool                   `json:"showTrailingNewline,omitempty"`
-	GutterStyle             *string                 `json:"gutterStyle,omitempty"`
-	SyntaxHighlight         *bool                   `json:"syntaxHighlight,omitempty"`
-	LinksNative             *bool                   `json:"linksNative,omitempty"`
-	TabBarStyle             *string                 `json:"tabBarStyle,omitempty"`
-	HighlightSplit          *bool                   `json:"highlightActiveSplit,omitempty"`
-	LanguageOverrides       map[string]WrapOverride `json:"languageOverrides,omitempty"`
+	Theme                   *string                  `json:"theme,omitempty"`
+	TabSize                 *int                     `json:"tabSize,omitempty"`
+	UseTabs                 *bool                    `json:"useTabs,omitempty"`
+	ShowExplorer            *bool                    `json:"showExplorer,omitempty"`
+	ExplorerWidth           *int                     `json:"explorerWidth,omitempty"`
+	LSP                     map[string]string        `json:"lsp,omitempty"`
+	KeymapPreset            *string                  `json:"keymapPreset,omitempty"`
+	WordWrap                *bool                    `json:"wordWrap,omitempty"`
+	WordWrapColumn          *int                     `json:"wordWrapColumn,omitempty"`
+	WordWrapBreak           *string                  `json:"wordWrapBreak,omitempty"`
+	AutoIndent              *bool                    `json:"autoIndent,omitempty"`
+	AutoDedent              *bool                    `json:"autoDedent,omitempty"`
+	AutoClose               *bool                    `json:"autoClose,omitempty"`
+	BracketPairColorization *bool                    `json:"bracketPairColorization,omitempty"`
+	FullLineSelection       *bool                    `json:"fullLineSelection,omitempty"`
+	RestoreTabs             *bool                    `json:"restoreTabs,omitempty"`
+	ShowMenuBar             *bool                    `json:"showMenuBar,omitempty"`
+	ShowPanel               *bool                    `json:"showPanel,omitempty"`
+	AutoReload              *bool                    `json:"autoReload,omitempty"`
+	AutoReloadMaxMB         *int                     `json:"autoReloadMaxMB,omitempty"`
+	LargeFileHighlightMB    *int                     `json:"largeFileHighlightMB,omitempty"`
+	LargeFileReadOnlyMB     *int                     `json:"largeFileReadOnlyMB,omitempty"`
+	ShowLineNumbers         *bool                    `json:"showLineNumbers,omitempty"`
+	ShowIndentGuides        *bool                    `json:"showIndentGuides,omitempty"`
+	ShowTrailingNewline     *bool                    `json:"showTrailingNewline,omitempty"`
+	GutterStyle             *string                  `json:"gutterStyle,omitempty"`
+	SyntaxHighlight         *bool                    `json:"syntaxHighlight,omitempty"`
+	LinksNative             *bool                    `json:"linksNative,omitempty"`
+	TabBarStyle             *string                  `json:"tabBarStyle,omitempty"`
+	HighlightSplit          *bool                    `json:"highlightActiveSplit,omitempty"`
+	LanguageOverrides       map[string]*WrapOverride `json:"languageOverrides,omitempty"`
 }
 
 func boolDiff(v, base bool) *bool {
@@ -348,33 +357,60 @@ func ptrBoolDiff(v, base *bool) *bool {
 	return &b
 }
 
-// lspDiff returns the LSP entries that are new or differ from base. Removing
-// a base entry is not representable in the overlay and is ignored.
+// lspDiff returns the LSP entries that are new or differ from base, plus an
+// empty-string deletion marker for every base entry missing from v.
 func lspDiff(v, base map[string]string) map[string]string {
 	var out map[string]string
+	set := func(k, val string) {
+		if out == nil {
+			out = make(map[string]string)
+		}
+		out[k] = val
+	}
 	for k, val := range v {
-		if bv, ok := base[k]; !ok || bv != val {
-			if out == nil {
-				out = make(map[string]string)
+		bv, ok := base[k]
+		if val == "" {
+			// Empty string is the deletion marker: only emit it when it
+			// actually removes a non-empty base entry.
+			if ok && bv != "" {
+				set(k, "")
 			}
-			out[k] = val
+			continue
+		}
+		if !ok || bv != val {
+			set(k, val)
+		}
+	}
+	for k := range base {
+		if _, ok := v[k]; !ok {
+			set(k, "")
 		}
 	}
 	return out
 }
 
 // languageOverridesDiff returns the full language entries from v that are
-// absent from base or differ from base's entry.
-func languageOverridesDiff(v, base map[string]WrapOverride) map[string]WrapOverride {
-	var out map[string]WrapOverride
+// absent from base or differ from base's entry, and a nil entry for every
+// base language missing from v (JSON null deletes it in the overlay).
+func languageOverridesDiff(v, base map[string]WrapOverride) map[string]*WrapOverride {
+	var out map[string]*WrapOverride
+	set := func(lang string, ov *WrapOverride) {
+		if out == nil {
+			out = make(map[string]*WrapOverride)
+		}
+		out[lang] = ov
+	}
 	for lang, ov := range v {
 		if baseOv, ok := base[lang]; ok && reflect.DeepEqual(ov, baseOv) {
 			continue
 		}
-		if out == nil {
-			out = make(map[string]WrapOverride)
+		cloned := cloneWrapOverride(ov)
+		set(lang, &cloned)
+	}
+	for lang := range base {
+		if _, ok := v[lang]; !ok {
+			set(lang, nil)
 		}
-		out[lang] = cloneWrapOverride(ov)
 	}
 	return out
 }

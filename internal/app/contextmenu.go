@@ -17,11 +17,12 @@ type menuItem struct {
 
 // contextMenu is the right-click context menu overlay.
 type contextMenu struct {
-	Title string
-	Items []menuItem
-	Sel   int
-	X, Y  int
-	W, H  int
+	Title     string
+	Items     []menuItem
+	Sel       int
+	X, Y      int
+	W, H      int
+	menuIndex int // >=0 when opened from the menu strip (highlights that title)
 }
 
 // openContextMenu positions and shows a context menu near (mx, my).
@@ -44,7 +45,7 @@ func (a *App) openContextMenu(title string, items []menuItem, mx, my int) {
 	h := len(items) + 2
 	x := clampInt(mx, 0, max(0, screenW-w))
 	y := clampInt(my, 0, max(0, screenH-h))
-	a.menu = &contextMenu{Title: title, Items: items, X: x, Y: y, W: w, H: h}
+	a.menu = &contextMenu{Title: title, Items: items, X: x, Y: y, W: w, H: h, menuIndex: -1}
 	a.clearPending()
 	a.comp = nil
 	a.hover = nil

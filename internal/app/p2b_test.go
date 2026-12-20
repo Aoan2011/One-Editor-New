@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gdamore/tcell/v3"
 
@@ -353,8 +354,14 @@ func TestTabBarStylesHiddenAndAutoHide(t *testing.T) {
 		}
 	}
 	rows := renderRows(a, 120, 30)
-	if !strings.Contains(rows[0], "README.md") || !strings.Contains(rows[0], "main.go") {
-		t.Fatalf("extended tab bar missing tabs: %q", rows[0])
+	if a.geom.tabH != 3 {
+		t.Fatalf("extended tab bar height = %d, want 3", a.geom.tabH)
+	}
+	if !strings.Contains(dump(rows[:3]), "README.md") || !strings.Contains(dump(rows[:3]), "main.go") {
+		t.Fatalf("extended tab bar missing tabs: %q", dump(rows[:3]))
+	}
+	if !strings.Contains(rows[1], "README.md") || rows[0] == rows[1] {
+		t.Fatalf("extended label row = %q top row = %q", rows[1], rows[0])
 	}
 	a.cfg.TabBarStyle = "hidden"
 	rows = renderRows(a, 120, 30)
@@ -384,27 +391,49 @@ func TestTabBarStylesHiddenAndAutoHide(t *testing.T) {
 		t.Fatal("remaining tab content missing after Ctrl+W with hidden bar")
 	}
 
-	// Auto-hide: collapsed until the pointer visits the top edge, then hides
-	// again when it leaves.
+	// Auto-hide: collapsed until the pointer rests on the top edge for 50ms,
+	// then collapses again 100ms after the pointer leaves strip + grace area.
+	now := time.Unix(1700000000, 0)
+	a.now = func() time.Time { return now }
 	a.cfg.TabBarStyle = "auto-hide"
 	rows = renderRows(a, 120, 30)
-	if strings.Contains(rows[0], "main.go") {
+	if a.geom.tabH != 1 || strings.Contains(rows[0], "main.go") {
 		t.Fatalf("auto-hide should start collapsed: %q", rows[0])
 	}
 	a.handleMouse(tcell.NewEventMouse(10, 0, tcell.ButtonNone, tcell.ModNone))
-	if !a.tabBarHover {
-		t.Fatal("pointer on top edge should expand auto-hide bar")
+	if !a.tabBarHover || !a.tabAutoPending || a.tabAutoExpanded {
+		t.Fatalf("hover should schedule expansion: hover=%v pending=%v expanded=%v", a.tabBarHover, a.tabAutoPending, a.tabAutoExpanded)
+	}
+	now = now.Add(30 * time.Millisecond)
+	a.tick()
+	if a.tabAutoExpanded {
+		t.Fatal("auto-hide expanded before the 50ms show delay")
+	}
+	now = now.Add(25 * time.Millisecond)
+	a.tick()
+	if !a.tabAutoExpanded {
+		t.Fatal("auto-hide did not expand after the 50ms delay")
 	}
 	rows = renderRows(a, 120, 30)
-	if !strings.Contains(rows[0], "main.go") {
-		t.Fatalf("auto-hide should expand after hover: %q", rows[0])
+	if a.geom.tabH != 3 || !strings.Contains(rows[1], "main.go") {
+		t.Fatalf("auto-hide should expand to the 3-row strip: %q", dump(rows[:3]))
 	}
-	a.handleMouse(tcell.NewEventMouse(10, 8, tcell.ButtonNone, tcell.ModNone))
-	if a.tabBarHover {
-		t.Fatal("pointer leaving the strip should collapse it")
+	a.handleMouse(tcell.NewEventMouse(10, 12, tcell.ButtonNone, tcell.ModNone))
+	if a.tabBarHover || !a.tabAutoPending {
+		t.Fatalf("leaving the strip should schedule collapse: hover=%v pending=%v", a.tabBarHover, a.tabAutoPending)
+	}
+	now = now.Add(60 * time.Millisecond)
+	a.tick()
+	if !a.tabAutoExpanded {
+		t.Fatal("auto-hide collapsed before the 100ms hide delay")
+	}
+	now = now.Add(50 * time.Millisecond)
+	a.tick()
+	if a.tabAutoExpanded {
+		t.Fatal("auto-hide did not collapse after the 100ms delay")
 	}
 	rows = renderRows(a, 120, 30)
-	if strings.Contains(rows[0], "main.go") {
+	if a.geom.tabH != 1 || strings.Contains(rows[0], "main.go") {
 		t.Fatalf("auto-hide should collapse again: %q", rows[0])
 	}
 	// Settings palette cycles the tab bar style entry.

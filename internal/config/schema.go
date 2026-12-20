@@ -131,9 +131,9 @@ var schemaEntries = []SchemaEntry{
 		Key:         "showTrailingNewline",
 		Section:     "editor",
 		Title:       "Show Trailing Newline",
-		Description: "Show a marker for the final newline of a file.",
+		Description: "Keep an empty last line for a file that ends with a newline; when off, the trailing empty line is dropped on load so saving omits the final newline (applies to newly opened or reloaded files).",
 		Kind:        KindBool,
-		Default:     "Off",
+		Default:     "On",
 	},
 	{
 		Key:         "gutterStyle",

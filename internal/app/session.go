@@ -322,7 +322,7 @@ func (a *App) RestoreSession() bool {
 				buf = editor.NewBuffer(sh.doc)
 				buf.Hist = sh.hist
 			} else {
-				buf, err = editor.Load(st.Path)
+				buf, err = a.loadBuffer(st.Path)
 				if err != nil {
 					continue
 				}

@@ -127,8 +127,8 @@ func TestTypingSavesAndMarksDirty(t *testing.T) {
 		t.Fatalf("line = %q", got)
 	}
 	rows := renderRows(a, 120, 24)
-	if !strings.Contains(rows[0], "●") {
-		t.Errorf("dirty dot missing in bufferline: %q", rows[0])
+	if !strings.Contains(dump(rows[:3]), "●") {
+		t.Errorf("dirty dot missing in bufferline: %q", dump(rows[:3]))
 	}
 	a.handleKey(key(tcell.KeyCtrlS, tcell.ModCtrl))
 	if tb.Buf.Doc.Dirty {

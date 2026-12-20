@@ -1,6 +1,6 @@
 # one-editor-new 产品与开发计划（plan.md）
 
-> 更新日期：2026-12-19 ｜ 阶段：v0.2 插件优先（P0 原型 + P1 插件内核已完成；P2 进行中）｜ 功能目标：**与 ttt 一比一对齐**（§12）
+> 更新日期：2026-12-20 ｜ 阶段：v0.2 插件优先（P0 原型 + P1 插件内核 + P2 工作台与核心编辑已完成；P3 进行中）｜ 功能目标：**与 ttt 一比一对齐**（§12）
 > 仓库：`F:/one-editor-new` ｜ 技术栈：Go 1.26 + tcell v3 ｜ 二进制：`bin/oen`
 > 交互与视觉基调：**VS Code 式交互 + LazyVim 式视觉 + ttt 功能全集一比一对齐**
 
@@ -787,19 +787,46 @@ P1 已实现并校验的贡献点：`commands`、`views`、`statusBarItems`、`t
 - **测试**：clipboard（含可选真实往返）、keymap 编辑 17 例、editor reindent 13 例、App 活动栏/视图切换/
   辅助栏/缩进选择/键位编辑/系统剪贴板/gutter/语法/fullLineSelection/OSC8/侧栏拖拽宽度持久化。
 
-P2 尚未完成（后续 P2 补丁，不得移出 P2 验收；§12 中 T1/T2 各行的最终勾选在补丁完成时统一更新）：
+第四批 P2 收尾（2026-12-20，已完成；提交见本次文档更新前的代码提交）：
 
-- 工作台壳层：菜单条下拉菜单与 Options 完整子菜单（P8）；底部面板 Problems/Output/Terminal 仍为占位内容
-  （随 P4/P6 接入数据与面板内交互）；右侧辅助栏尚无表单配置与输入（P9）。
-- 设置/键位 UI：`internal/quickinput` 独立包抽取（当前调色板/输入框/审批框仍在 `internal/app`）；
-  工作区 overlay 对 `lsp`/`languageOverrides` 的删除语义；键位编辑暂无"新增命令绑定"独立入口
-  （可通过编辑现有行或手改 `keybindings.json`）。
-- 尾随换行显示：`showTrailingNewline` 仍无视觉/保存语义（ttt 默认 true 的尾随空行模型尚未迁移到
-  `core.Doc` 加载/保存）。
-- 标签栏：hidden 仅单行分隔（未像 ttt 三行 extended 那样腾出两行）、auto-hide 的 50ms/100ms 时序、
-  More 菜单（Split Right/Down/Close Split 已可通过命令/右键菜单完成）。
-- 链接：Markdown 预览/diff/终端内的共用链接（随 P6/P5/P4 接入）。
-- 大文件阈值基准测试；更多 Status bar 交互（语言模式选择器随 P6）。
+- **`internal/quickinput` 独立包**：泛型 `List[T]`（NewList/Filter/Type/Backspace/Move/Selected/SetItems/ReplaceAll/Clear，
+  基于 finder.Fuzzy 并回填匹配位置）、`Input`（光标/插入/删除/Home/End/Clear/String）、`Confirm`
+  （标题/消息/选项/Choose/OptionAt）；App 的 `Palette` 嵌入 `*quickinput.List[PaletteItem]`，`InputBox`
+  嵌入 `*quickinput.Input`，键位/过滤/移动/输入编辑由该包实现（上下文菜单仍为 App 层原语）。
+- **工作区 overlay 删除语义**：`lsp` 条目值为 `""` 删除该键（基 map 不修改）；`languageOverrides` 条目为
+  JSON `null` 删除该语言覆盖（显式 `{}` 仍保留空覆盖）；`SaveScoped` 对缺失的 base 键输出 `"key": ""`
+  与 `"lang": null`，`LoadScoped(SaveScoped(...))` 可往返删除；未知键忽略、损坏回退不变。
+- **尾随换行显示**：`showTrailingNewline` 默认 true（schema 默认 On）；`core.LoadDocWithTrailingNewline`
+  在 false 时丢弃文件末尾换行产生的合成空行，`editor.LoadWithTrailingNewline` + App `loadBuffer` 在
+  打开/重载/会话恢复时按设置加载；false 时保存按缓冲区实际行写出（不自动补末尾换行），用户自行在末尾
+  插入空行则写出换行；切换设置作用于之后打开或重载的文件（与 ttt 的 buffer 级行为一致）；未引入
+  `insertFinalNewline`（P8 外观/保存选项时再评估）。
+- **底部面板真实内容与交互**：Problems 聚合所有打开标签页诊断（路径/行/列/消息、严重级图标，活动标签优先），
+  `Enter`/双击跳转并聚焦编辑器（自动展开折叠）；Output 显示插件输出通道（`[`/`]` 或 ←/→ 切通道、`c` 清空
+  当前通道、无输出/空通道提示）；Terminal 仍为 P4 占位；`Tab`/`Shift+Tab` 或 `p`/`o`/`t` 切面板标签，
+  `Esc` 返回编辑器；鼠标点击面板标签、滚轮滚动、Problems 行点选与双击跳转；新增 `Panel: Show Problems/Output/
+  Terminal`、`Panel: Focus Bottom Panel` 命令与 `plugin.OutputStore.ClearChannel`。
+- **菜单条下拉菜单**：File/Edit/Selection/View/Go/Run/Terminal/Help 八套菜单（含快捷键标注与全部命令入口），
+  鼠标点击顶栏标题或在菜单条隐藏时用 `menu.*` 命令 / ttt 预设 `Alt+F/E/S/V/O/H` 打开；复用上下文菜单浮层
+  （Up/Down/Enter/Esc、点击外部关闭），打开时顶栏对应标题高亮。Options 菜单提供 Editor/Appearance/Files/
+  Keymap/General 分类（打开对应分组的设置面板）与常用开关（Word Wrap、Tab Bar Style、Gutter Style、
+  Full Line Selection、Show Trailing Newline、Syntax Highlighting、Links Native、Menu Bar、Indentation、
+  Settings JSON）。完整嵌套 Options 子菜单仍按 §12 T9 在 P8 交付。
+- **标签栏三样式与 More 菜单**：`extended` 为 3 行（顶边 active tab 圆角框、标签行、基线），`hidden` 为 1 行分隔条
+  （编辑器多出 2 行，无 tab/More 鼠标目标）；活动组边框从标签栏下方开始绘制避免覆盖标签框；`auto-hide`
+  悬停顶边 50ms 展开为 3 行、离开条带+1 格 grace area 100ms 后收起；菜单或标签拖拽期间保持展开；
+  焦点延伸/分隔线拖拽/标签拖拽/右键菜单命中均按条带高度与范围处理；聚焦条带右侧 `⋮` More 按钮打开
+  Tab Actions 菜单（仅 Split Right / Split Down / Close Split）；屏幕高度 <9 时回退单行。
+- **测试**：quickinput 30 例、workspace overlay 删除/往返 6 例、core/editor trailing newline 若干例、
+  App p2d_test（Problems/Output 交互、菜单与 Options/ttt Alt 快捷键、More 菜单/grace/菜单保持/高度、
+  showTrailingNewline 打开重载保存、auto-hide 时序）；既有测试更新为 3 行标签行/菜单后条带位置。
+
+P2 结论：P2 范围内功能与验收项已完成。仅余明确归属后续阶段的项目（不阻塞进入 P3）：
+
+- Options 完整嵌套子菜单（P8，矩阵 T9）；右侧辅助栏表单配置与输入（P9）；底部 Terminal 真实终端（P4）；
+  Markdown 预览/diff/终端共用链接（P6/P5/P4）；语言模式选择器（P6）；大文件阈值基准测试（P10 性能门禁）；
+  `insertFinalNewline` 保存选项与首条缩进参考线高亮（P8 外观选项）。
+- 键位编辑暂无独立的"新增命令绑定"入口（可编辑现有行或手改 `keybindings.json`）。
 
 ### P3 工作区、资源管理器、导航与搜索（T3、T4）
 
@@ -1001,11 +1028,11 @@ P2 尚未完成（后续 P2 补丁，不得移出 P2 验收；§12 中 T1/T2 各
 | T1-16 | 外部文件变化：watcher、未修改自动重载、大文件 Reload 状态提示、未保存修改重载确认、autoReloadMaxMB | 无 | P2 | 外部写入自动刷新且不覆盖未保存 |
 | T1-17 | 链接交互：Ctrl+悬停/点击、`path:line:col` 打开、HTTP(S) 浏览器打开、links.native（OSC8）、markdown/diff/terminal 共用设置 | 部分（编辑器完成，Markdown/diff/终端待接入） | P2/P4-P6 | 编辑区先验收，终端/diff 随阶段接入 |
 | T1-18 | 缩进与自动编辑：autoIndent（`{([`/`:` 增级）、autoDedent、auto closing、auto surround、`.editorconfig`、内容自动检测、缩进模式/大小状态栏切换 | 已有 | P2 | `.editorconfig` 夹具覆盖；状态栏点击切换缩进并单步撤销 |
-| T1-19 | 行号与当前行、gutter style（minimal/compact/extended）、行号开关、缩进参考线/首条高亮、尾随换行显示、语法高亮开关 | 部分（尾随换行显示待做；gutter 样式/行号/参考线/语法开关/首条高亮已有） | P2/P8 | 开关即时生效并写回设置 |
+| T1-19 | 行号与当前行、gutter style（minimal/compact/extended）、行号开关、缩进参考线/首条高亮、尾随换行显示、语法高亮开关 | 部分（尾随换行/gutter/行号/参考线/语法开关已有；首条参考线高亮随 P8） | P2/P8 | 开关即时生效并写回设置 |
 | T1-20 | 大文件保护：关闭高亮阈值、只读/提示阈值、自动重载上限、编辑/滚动仍可用 | 部分 | P2 | 阈值可配置并有基准测试 |
 | T1-21 | Markdown 预览/源切换：同标签切换、未保存内容实时渲染、滚动/选择/复制/折叠 details、rememberViewState、wrapWidth、源视图光标/滚动/选区/撤销保留、搜索跳转强制源视图 | 无 | P6 | T7-21 同项，P6 验收 |
 | T1-22 | 标签页：pin-on-reclick、pin 切换、Close/Close Others/Close All/Close All Saved、Reopen Closed、Move Left/Right、Next/Prev（Alt+./Alt+,）、拖拽排序、脏点、路径 pill、右键菜单 | 部分（基础 bufferline） | P2 | 关闭未保存确认；pin 规则与 ttt 一致 |
-| T1-23 | 标签栏样式：extended 三行 / hidden / auto-hide（悬停边缘展开）、More 菜单只留 Split Right/Down/Close Split | 无 | P8 | 三种样式快照测试 |
+| T1-23 | 标签栏样式：extended 三行 / hidden / auto-hide（悬停边缘展开）、More 菜单只留 Split Right/Down/Close Split | 已有（P2 提前交付；P8 主题快照回归） | P8 | 三种样式快照测试 |
 
 ### 12.2 T2 分屏与会话（→ P2）
 

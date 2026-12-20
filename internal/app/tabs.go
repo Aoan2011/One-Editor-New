@@ -324,7 +324,7 @@ func (a *App) reloadActiveFromDisk() bool {
 	if t.Buf.Doc.Dirty {
 		path := t.Buf.Doc.Path
 		t.Buf.Doc.Dirty = false
-		buf, err := editor.Load(path)
+		buf, err := a.loadBuffer(path)
 		if err != nil {
 			t.Buf.Doc.Dirty = true
 			a.toast("Reload failed: "+err.Error(), toastError)
@@ -348,7 +348,7 @@ func (a *App) reloadTabFromDisk(t *Tab) bool {
 	if t == nil || t.Buf.Doc.Path == "" {
 		return false
 	}
-	buf, err := editor.Load(t.Buf.Doc.Path)
+	buf, err := a.loadBuffer(t.Buf.Doc.Path)
 	if err != nil {
 		return false
 	}

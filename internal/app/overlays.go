@@ -8,8 +8,8 @@ import (
 	"github.com/gdamore/tcell/v3"
 
 	"github.com/one-editor-new/one-editor-new/internal/fileicons"
-	"github.com/one-editor-new/one-editor-new/internal/finder"
 	"github.com/one-editor-new/one-editor-new/internal/keymap"
+	"github.com/one-editor-new/one-editor-new/internal/quickinput"
 	"github.com/one-editor-new/one-editor-new/internal/search"
 	"github.com/one-editor-new/one-editor-new/internal/theme"
 	"github.com/one-editor-new/one-editor-new/internal/ui"
@@ -62,17 +62,15 @@ func (a *App) drawToast(c *ui.Canvas) {
 
 // --- input box ---
 
-// InputBox is a single-line prompt overlay.
+// InputBox is the quick-input single-line prompt overlay. The editing model
+// lives in internal/quickinput; the app only maps terminal keys and submits.
 type InputBox struct {
-	Title    string
-	Text     []rune
-	Cursor   int
+	*quickinput.Input
 	OnSubmit func(string)
 }
 
 func (a *App) openInput(title, initial string, onSubmit func(string)) {
-	t := []rune(initial)
-	a.input = &InputBox{Title: title, Text: t, Cursor: len(t), OnSubmit: onSubmit}
+	a.input = &InputBox{Input: quickinput.NewInput(title, initial), OnSubmit: onSubmit}
 	a.whichKey = nil
 }
 
@@ -84,44 +82,25 @@ func (a *App) handleInputKey(ev *tcell.EventKey) {
 	case tcell.KeyEnter:
 		a.input = nil
 		if in.OnSubmit != nil {
-			in.OnSubmit(string(in.Text))
+			in.OnSubmit(in.String())
 		}
 	case tcell.KeyLeft:
-		if in.Cursor > 0 {
-			in.Cursor--
-		}
+		in.Left()
 	case tcell.KeyRight:
-		if in.Cursor < len(in.Text) {
-			in.Cursor++
-		}
+		in.Right()
 	case tcell.KeyHome, tcell.KeyCtrlA:
-		in.Cursor = 0
+		in.Home()
 	case tcell.KeyEnd, tcell.KeyCtrlE:
-		in.Cursor = len(in.Text)
+		in.End()
 	case tcell.KeyCtrlU:
-		in.Text = in.Text[:0]
-		in.Cursor = 0
+		in.Clear()
 	case tcell.KeyBackspace, tcell.KeyBackspace2:
-		if in.Cursor > 0 {
-			in.Text = append(in.Text[:in.Cursor-1], in.Text[in.Cursor:]...)
-			in.Cursor--
-		}
+		in.Backspace()
 	case tcell.KeyDelete:
-		if in.Cursor < len(in.Text) {
-			in.Text = append(in.Text[:in.Cursor], in.Text[in.Cursor+1:]...)
-		}
+		in.Delete()
 	default:
 		if ev.Key() == tcell.KeyRune {
-			s := ev.Str()
-			r := []rune(s)
-			if len(r) > 0 {
-				out := make([]rune, 0, len(in.Text)+len(r))
-				out = append(out, in.Text[:in.Cursor]...)
-				out = append(out, r...)
-				out = append(out, in.Text[in.Cursor:]...)
-				in.Text = out
-				in.Cursor += len(r)
-			}
+			in.Insert(ev.Str())
 		}
 	}
 }
@@ -180,22 +159,28 @@ func (it PaletteItem) matchText() string {
 	return it.Label + " " + it.Detail
 }
 
-// Palette is the quick-open / command / buffer picker.
+// Palette is the quick-open / command / buffer picker. Filtering, query
+// editing and selection movement are provided by internal/quickinput; the app
+// supplies the item haystack (Label + Detail) and fuzzy positions.
 type Palette struct {
-	Title  string
-	Kind   string
-	Query  []rune
-	All    []PaletteItem
-	Items  []PaletteItem
-	Sel    int
-	Scroll int
+	*quickinput.List[PaletteItem]
 }
+
+// newPalette builds a filtered quick-input list over items.
+func newPalette(title, kind string, items []PaletteItem) *Palette {
+	l := quickinput.NewList(title, kind, items, 200,
+		func(it PaletteItem) string { return it.matchText() },
+		func(it *PaletteItem, pos []int) { it.Positions = pos },
+	)
+	return &Palette{List: l}
+}
+
+// move shifts the selection within the filtered items (keyboard/mouse helper).
+func (p *Palette) move(delta int) { p.Move(delta) }
 
 // openPalette shows the fuzzy quick-open / command / buffer picker.
 func (a *App) openPalette(title, kind string, items []PaletteItem) {
-	p := &Palette{Title: title, Kind: kind, All: items}
-	a.filterPalette(p)
-	a.setPalette(p)
+	a.setPalette(newPalette(title, kind, items))
 }
 
 // setPalette replaces the active palette and drops any other overlay.
@@ -219,25 +204,8 @@ func (a *App) cancelSearch() {
 	a.searching = false
 }
 
-func (a *App) filterPalette(p *Palette) {
-	keys := make([]string, len(p.All))
-	for i, it := range p.All {
-		keys[i] = it.matchText()
-	}
-	matches := finder.Fuzzy(string(p.Query), keys, 200)
-	p.Items = p.Items[:0]
-	for _, m := range matches {
-		it := p.All[m.Index]
-		it.Positions = m.Positions
-		p.Items = append(p.Items, it)
-	}
-	if p.Sel >= len(p.Items) {
-		p.Sel = max(0, len(p.Items)-1)
-	}
-	if p.Sel < 0 {
-		p.Sel = 0
-	}
-}
+// filterPalette delegates fuzzy filtering to the quick-input list model.
+func (a *App) filterPalette(p *Palette) { p.Filter() }
 
 // queryChanged re-filters a fuzzy palette or starts a new workspace grep.
 func (a *App) queryChanged(p *Palette) {
@@ -245,7 +213,7 @@ func (a *App) queryChanged(p *Palette) {
 		a.scheduleGrep()
 		return
 	}
-	a.filterPalette(p)
+	p.Filter()
 }
 
 // grepLimit is how many line matches the live grep palette keeps.
@@ -263,7 +231,8 @@ func (a *App) openGrepPaletteQuery(initial string) {
 		a.toast("No workspace folder to search", toastWarn)
 		return
 	}
-	p := &Palette{Title: "Live Grep", Kind: "grep", Query: []rune(initial)}
+	p := newPalette("Live Grep", "grep", nil)
+	p.Query = []rune(initial)
 	a.setPalette(p)
 	if initial != "" {
 		a.scheduleGrep()
@@ -362,33 +331,14 @@ func (a *App) handlePaletteKey(ev *tcell.EventKey) {
 			a.removeKeybinding(b)
 		}
 	case tcell.KeyBackspace, tcell.KeyBackspace2:
-		if len(p.Query) > 0 {
-			p.Query = p.Query[:len(p.Query)-1]
-			p.Sel = 0
-			p.Scroll = 0
+		if p.Backspace() {
 			a.queryChanged(p)
 		} else if p.Kind == "grep" {
 			a.closePalette()
 		}
 	case tcell.KeyRune:
-		p.Query = append(p.Query, []rune(ev.Str())...)
-		p.Sel = 0
-		p.Scroll = 0
+		p.Type(ev.Str())
 		a.queryChanged(p)
-	}
-}
-
-func (p *Palette) move(delta int) {
-	if len(p.Items) == 0 {
-		p.Sel = 0
-		return
-	}
-	p.Sel += delta
-	if p.Sel < 0 {
-		p.Sel = 0
-	}
-	if p.Sel >= len(p.Items) {
-		p.Sel = len(p.Items) - 1
 	}
 }
 

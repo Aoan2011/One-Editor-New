@@ -794,8 +794,8 @@ func TestPanelToggleAndMenuBarRendering(t *testing.T) {
 	if !strings.Contains(rows[0], "File") || !strings.Contains(rows[0], "Help") {
 		t.Fatalf("menu bar row = %q", rows[0])
 	}
-	if !strings.Contains(rows[1], "main.go") {
-		t.Fatalf("bufferline should move below the menu bar: %q", rows[1])
+	if !strings.Contains(dump(rows[1:4]), "main.go") {
+		t.Fatalf("bufferline should move below the menu bar: %q", dump(rows[1:4]))
 	}
 	a.runCommand("menubar.toggle")
 	if strings.Contains(renderRows(a, 100, 30)[0], "Help") {

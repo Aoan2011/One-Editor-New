@@ -84,6 +84,19 @@ func (o *OutputStore) Channels() []string {
 	return out
 }
 
+// ClearChannel removes every line of one channel.
+func (o *OutputStore) ClearChannel(name string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	kept := o.lines[:0]
+	for _, l := range o.lines {
+		if l.Channel != name {
+			kept = append(kept, l)
+		}
+	}
+	o.lines = kept
+}
+
 // Clear removes every stored line.
 func (o *OutputStore) Clear() {
 	o.mu.Lock()

@@ -46,6 +46,28 @@ func (a *App) togglePanel() {
 	}
 }
 
+// focusPanel shows the bottom panel and gives it keyboard focus.
+func (a *App) focusPanel() {
+	a.panelVisible = true
+	a.focus = focusPanel
+	a.comp = nil
+	a.hover = nil
+}
+
+// openSettingsPaletteFiltered opens the settings palette filtered by prefix
+// (used by the Options menu categories: Editor, Appearance, Files, Keymap,
+// General).
+func (a *App) openSettingsPaletteFiltered(prefix string) {
+	a.openSettingsPalette()
+	if a.palette == nil {
+		return
+	}
+	a.palette.Query = []rune(prefix)
+	a.palette.Sel = 0
+	a.palette.Scroll = 0
+	a.palette.Filter()
+}
+
 // toggleMenuBar shows or hides the top menu strip.
 func (a *App) toggleMenuBar() {
 	a.menuVisible = !a.menuVisible
@@ -214,6 +236,7 @@ func (a *App) cycleSetting(key string) {
 			a.cfg.WordWrapBreak = nv
 		case "tabBarStyle":
 			a.cfg.TabBarStyle = nv
+			a.resetTabBarAuto()
 		case "gutterStyle":
 			a.cfg.GutterStyle = nv
 		case "theme":

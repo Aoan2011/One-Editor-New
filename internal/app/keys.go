@@ -155,9 +155,7 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 		return
 	}
 	if a.focus == focusPanel {
-		if ev.Key() == tcell.KeyEscape {
-			a.focus = focusEditor
-		}
+		a.handlePanelKey(ev)
 		return
 	}
 	a.handleEditorKey(ev)

@@ -32,6 +32,15 @@ func NewDoc(path string, lines []string) *Doc {
 
 // LoadDoc reads path from disk.
 func LoadDoc(path string) (*Doc, error) {
+	return LoadDocWithTrailingNewline(path, true)
+}
+
+// LoadDocWithTrailingNewline reads path like LoadDoc. When showTrailingNewline
+// is false and the file's text ends with a newline (LF or CRLF), the single
+// trailing empty line produced by splitting is dropped. An empty file still
+// yields the single empty line, and a file that does not end with a newline is
+// unchanged. LoadDoc keeps the showTrailingNewline=true behavior.
+func LoadDocWithTrailingNewline(path string, showTrailingNewline bool) (*Doc, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
@@ -49,6 +58,9 @@ func LoadDoc(path string) (*Doc, error) {
 	lines := strings.Split(text, "\n")
 	if len(lines) == 0 {
 		lines = []string{""}
+	}
+	if !showTrailingNewline && strings.HasSuffix(text, "\n") && len(lines) > 1 {
+		lines = lines[:len(lines)-1]
 	}
 	doc.Lines = lines
 	return doc, nil

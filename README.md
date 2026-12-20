@@ -28,12 +28,16 @@ $ make build && ./bin/oen .
 - **Dashboard** — gradient block logo, centred action menu, workspace and
   branch footer. Opens when no file is open.
 - **Bufferline & splits** — one-row tab strip per editor group with Nerd Font
-  file icons, dirty dots, pins, close buttons and a directory pill (styles:
-  `extended`, `hidden` divider, `auto-hide` on top-edge hover). Up to 16
-  editor groups via *Split: Split Right / Split Down* (draggable dividers,
-  equalize sizes, active-group border), shared document views (open to the
-  side, move to other group), drag-and-drop tabs within and across groups and
-  right-click tab menus.
+  file icons, dirty dots, pins, close buttons and a directory pill. Styles:
+  `extended` (three rows: active tab box, label row, baseline), `hidden`
+  (one-row divider giving the editor two extra rows, no tab mouse targets) and
+  `auto-hide` (expands to extended after 50ms on the top edge, collapses 100ms
+  after leaving the strip and its one-cell grace area; menus and tab drags keep
+  it open). The focused strip has a `⋮` More button (Split Right / Split Down /
+  Close Split). Up to 16 editor groups via *Split: Split Right / Split Down*
+  (draggable dividers, equalize sizes, active-group border), shared document
+  views (open to the side, move to other group), drag-and-drop tabs within and
+  across groups and right-click tab menus.
 - **Sessions** — with `"restoreTabs": true` the workspace layout, groups,
   tabs, cursor/view positions and pins are restored on start (`sessions/`,
   128 tabs / 32 sessions / 30-day cleanup; untitled and undo history are not
@@ -70,6 +74,20 @@ $ make build && ./bin/oen .
   references still open in the editor). Right-clicking a tab or the editor opens a context menu
   (split, close variants, pin, move, copy path, cut/copy/paste, find, go to
   definition, command palette). Tabs can be dragged within and across groups.
+- **Bottom panel** — `Ctrl+K B` toggles a docked panel with **Problems**
+  (diagnostics aggregated across open tabs with severity icons, location and
+  message; `Enter` or double-click jumps to the file position), **Output**
+  (plugin output channels; `[`/`]` or arrows switch channels, `c` clears the
+  selected channel) and a Terminal placeholder (P4). Click tabs, scroll rows,
+  or focus the panel with `F6`; `Tab`/`Shift+Tab` or `p`/`o`/`t` switch tabs,
+  `j`/`k` and `Enter` navigate problems, `Esc` returns to the editor.
+- **Menu bar** — optional top strip (`Alt+Shift+M` or *Toggle Menu Bar*) with
+  working drop-down menus for File, Edit, Selection, View, Go, Run, Terminal
+  and Help; click a title or use `menu.*` commands (ttt preset: `Alt+F/E/S/V/O/H`).
+  The Options menu opens settings filtered by section (Editor, Appearance,
+  Files, Keymap, General) and quick toggles (word wrap, tab bar style, gutter
+  style, full-line selection, trailing newline, syntax highlighting, native
+  links, menu bar, indentation).
 - **Find & replace bar** — `Ctrl+F` / `Ctrl+R` with regex (`Alt+R`), case
   (`Alt+C`), `F3` / `Shift+F3`, capture-group replacement, single-undo
   replace-current/all, streamed background scanning for large files with
@@ -213,6 +231,7 @@ are accepted). Every key is optional.
   "autoReload": true, "autoReloadMaxMB": 64,
   "largeFileHighlightMB": 2, "largeFileReadOnlyMB": 10,
   "showLineNumbers": true, "showIndentGuides": true,
+  "showTrailingNewline": true, // false drops the extra last line on load/save
   "gutterStyle": "compact", // minimal | compact | extended
   "syntaxHighlight": true,
   "linksNative": false,     // emit OSC 8 web links for the outer terminal
@@ -359,6 +378,7 @@ internal/git     branch, porcelain status, HEAD baseline line diffs
 internal/finder  workspace walk and fuzzy matcher with match positions
 internal/search  workspace text search (ripgrep when available, Go fallback)
 internal/plugin  plugin kernel: manifest, discovery, permissions, Lua runtime, lifecycle
+internal/quickinput generic fuzzy list, single-line input and confirm models
 internal/fileicons devicon glyph table
 internal/config  JSONC settings
 ```
@@ -374,8 +394,8 @@ truth (the numbered parity matrix lives in §12). Phases:
   contribution registry, Lua sandbox with permission-gated `oen` API, approval
   dialog, plugin state, lazy activation, failure isolation, output channels and
   safe mode
-- **P2** VS Code-like workbench + core editing parity (T1, T2) — **in progress
-  (2026-12-19)**: keymap engine with `when`/chords/VS Code+ttt presets and
+- **P2** VS Code-like workbench + core editing parity (T1, T2) — **done
+  (2026-12-20)**: keymap engine with `when`/chords/VS Code+ttt presets and
   user overrides, command registry, multi-cursor, line ops, transforms,
   comments, brackets, folding, find/replace bar (regex/case/streaming scan),
   go-to-line, scroll commands, external reload, `.editorconfig`/indent
@@ -385,19 +405,20 @@ truth (the numbered parity matrix lives in §12). Phases:
   Remaining for P2: soft-wrap rendering, bracket colorization, auto surround,
   link interaction, tab-bar style rendering, context menus, activity bar/aux
   sidebar, workspace settings scope + schema editor, keybinding editing UI,
-  `internal/quickinput` extraction, system clipboard (see `plan.md` P2 进度).
-  Second batch (2026-12-20) landed soft-wrap rendering with visual-row
-  navigation, bracket colorization, auto surround, Ctrl-hover/click links,
-  tab/editor context menus, hidden/auto-hide tab bars, workspace-scoped
-  settings, schema-driven settings palette, JSON settings/keybindings commands
-  and corrupt-settings backup. Third batch: activity bar + sidebar views
-  (Explorer/Search/Source Control/Run/Extensions), AI secondary side bar slot,
-  drag-resizable sidebar, editable keymap palette (edit/remove/reset), indentation
-  selector + reindent, gutter styles, syntax toggle, full-line selection,
-  links.native (OSC 8) and system clipboard. Remaining P2 items: quickinput
-  package extraction, workspace overlay deletion semantics, showTrailingNewline
-  semantics, tab-bar hidden height/auto-hide timing/More menu, menu-bar
-  drop-downs (P8) and bottom-panel content (P4/P6)
+  Second batch landed soft-wrap rendering with visual-row navigation, bracket
+  colorization, auto surround, Ctrl-hover/click links, tab/editor context
+  menus, workspace-scoped settings, schema-driven settings palette and
+  corrupt-settings backup. Third batch: activity bar + sidebar views, AI
+  secondary side bar slot, drag-resizable sidebar, editable keymap palette,
+  indentation selector + reindent, gutter styles, syntax toggle, full-line
+  selection, links.native (OSC 8) and system clipboard. Fourth batch (P2
+  wrap-up): `internal/quickinput` package embedded by palettes and inputs,
+  workspace overlay deletion semantics (`lsp` `""` and `languageOverrides`
+  `null`), `showTrailingNewline` load/save semantics, real Problems/Output
+  panels with keyboard/mouse navigation, working menu-bar drop-downs and
+  Options quick toggles, three-row extended / one-row hidden / timed auto-hide
+  tab strips with the ⋮ More menu. Later-phase carryovers: full nested Options
+  submenus (P8), AI side-bar configuration (P9), Terminal panel (P4)
 - **P3** workspaces, explorer, navigation and search (T3, T4): multi-root,
   explorer CRUD/trash/filter, quick open, command history, sidebar ripgrep
   search and replace

@@ -599,7 +599,7 @@ func (a *App) openPathInGroup(path string, gi int) error {
 		buf = editor.NewBuffer(sh.doc)
 		buf.Hist = sh.hist
 	} else {
-		buf, err = editor.Load(abs)
+		buf, err = a.loadBuffer(abs)
 		if err != nil {
 			return err
 		}
