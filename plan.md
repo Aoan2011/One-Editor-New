@@ -1,6 +1,6 @@
 # one-editor-new 产品与开发计划（plan.md）
 
-> 更新日期：2026-12-19 ｜ 阶段：v0.2 插件优先（P0 原型 + P1 插件内核已完成）｜ 功能目标：**与 ttt 一比一对齐**（§12）
+> 更新日期：2026-12-19 ｜ 阶段：v0.2 插件优先（P0 原型 + P1 插件内核已完成；P2 进行中）｜ 功能目标：**与 ttt 一比一对齐**（§12）
 > 仓库：`F:/one-editor-new` ｜ 技术栈：Go 1.26 + tcell v3 ｜ 二进制：`bin/oen`
 > 交互与视觉基调：**VS Code 式交互 + LazyVim 式视觉 + ttt 功能全集一比一对齐**
 
@@ -681,6 +681,58 @@ P1 已实现并校验的贡献点：`commands`、`views`、`statusBarItems`、`t
 - 分屏与会话：T2 全部（最多 16 组、共享文档多视图、拖拽换组、分隔调整、焦点切换、会话恢复与清理）。
 - 验收：键盘/鼠标分别完成 ttt editor.md 与 reference/keybindings.md 中全部编辑与分屏操作；
   快照覆盖各区域；`--safe-mode` 下基础编辑可用；T1/T2 全部编号勾选。
+
+#### P2 进度（2026-12-19，进行中）
+
+已完成并有自动化测试（提交 `6bbdebe`、`7d7e110`、`7ce7a00`、`7b1b870` 及本次文档提交）：
+
+- **键位系统** `internal/keymap`：和弦与多段序列解析（含 `+`、`,` 键与修饰顺序规范化）、`when` 表达式
+  求值（`&&` `||` `!` `()` `==` `!=`、字符串/数字/布尔/上下文键）、前缀等待与提示、用户
+  `keybindings.json` 覆盖与 `"-"` 删除、**VS Code 默认预设**与 **ttt 键位预设**（按 ttt reference
+  映射，保留 VS Code 预设下的旧 P0 Ctrl+K 别名）、which-key 和弦提示浮层、键位表查看面板（只读）。
+- **命令注册表**：全部命令单一入口（`runCommand` / 命令面板 / 键位 / 插件桥）；命令面板显示当前快捷键，
+  合并插件命令与管理命令；`Ctrl+Shift+P`、`Ctrl+P`、`F1`、ttt `Ctrl+P`/`Ctrl+K P` 等。
+- **编辑器内核**：多光标全套（Ctrl+D、Ctrl+K L、Ctrl+K U、Alt+Click、Alt+Shift+↑/↓、Alt+Shift+←/→、
+  Alt+Shift+I、Escape 折叠、`N cursors` 状态）与多光标单步撤销；行操作（Alt+↑/↓、Ctrl+K K、
+  Ctrl+Enter、上方插行、复制行、Ctrl+K J）；文本变换（大小写/标题、升/降序、反转、去重、修剪尾随空白、
+  选区拆行）；注释切换（按语言前缀/包裹）；单词导航/删除与智能 Home；括号匹配高亮与 Ctrl+K M；
+  缩进折叠（Ctrl+K [ / 0 / 9，折叠行隐藏渲染、跳行跳过、折叠摘要）；正则/大小写查找替换与批量单步撤销；
+  自动缩进/反缩进/括号引号配对；缩进检测与 `.editorconfig`（glob/继承/root/ResolvedIndent）；
+  大文件高亮关闭/只读保护。
+- **查找替换条**：Ctrl+F / Ctrl+R / Ctrl+H，选区预填、Alt+C / Alt+R / Alt+X、F3 / Shift+F3、
+  正则捕获组替换、替换当前/全部单步撤销、大文件异步分批扫描与取消、999999 计数上限与 `+`、
+  无效正则提示、替换行保留内容。
+- **导航与滚动**：跳转行 Ctrl+G（`:line`，越界钳制并提示）；scrollLineUp/Down 与 scrollUp/Down。
+- **外部变化**：文件监听自动重载（上限 `autoReloadMaxMB`）、脏缓冲冲突 `↻ Reload` 指示与
+  Reload File from Disk；修改自动清折叠。
+- **标签**：pin、Close Others / Close All / Close All Saved（ttt 语义：保留 pinned 与脏标签）、
+  Reopen Closed Tab、Move Left/Right、Next/Prev、拖拽组内排序。
+- **分屏与会话**：最多 16 编辑组（左右/上下二叉分割树）；新组独立未命名占位编号，打开文件替换未编辑占位、
+  编辑后占位保留为独立标签；共享文档多视图（Open to the Side、Explorer File to Side、
+  Move to Other Group：共享 Doc/History/保存状态、独立光标与滚动）；跨组拖拽（标签中心定位、落编辑区追加、
+  Esc 取消、pin/未保存/撤销/视图随标签移动、空源组移除）；分隔线拖拽与 Equalize Sizes、
+  活动组竖向边框高亮（`highlightActiveSplit` 可关）、分隔线首内容列点击命中；焦点 Ctrl+K ←/→/↑/↓、
+  F6/Shift+F6 循环（编辑组→侧栏→面板）、点击组切换；会话恢复（`restoreTabs`、`sessions/`、
+  每会话 128 标签 / 32 会话 / 30 天清理、布局/组/焦点/标签/光标/Top/pin、不存 untitled/undo，
+  显式 CLI 文件跳过恢复、`Session: Clear Saved Tabs`、关闭全部清空记录）。
+- **工作台脚手架**：底部面板占位（Problems / Output / Terminal）、菜单条开关（横条呈现，下拉菜单待 P8）、
+  状态栏新增 N cursors / 缩进 / READ ONLY / ↻ Reload、通知、设置面板（部分开关回写 `settings.json`）。
+- **配置**：`keymapPreset`、`wordWrap`/`wordWrapColumn`/`wordWrapBreak`/`languageOverrides` 解析、
+  `autoIndent`/`autoDedent`/`autoClose`、`showMenuBar`、`showPanel`、`autoReload`/`autoReloadMaxMB`、
+  `largeFileHighlightMB`/`largeFileReadOnlyMB`、`showLineNumbers`/`showIndentGuides`、`restoreTabs`、
+  `highlightActiveSplit`、`tabBarStyle`、`bracketPairColorization`、`fullLineSelection`；`config.Save`。
+
+P2 尚未完成（后续 P2 补丁，不得移出 P2 验收；§12 中 T1/T2 各行的最终勾选在补丁完成时统一更新）：
+
+- 软换行渲染（配置与语言覆盖解析已就绪，渲染仍为单行水平滚动）。
+- 括号对配色渲染（配置存在未着色）、auto surround、手动缩进模式/大小选择器与状态栏交互。
+- 链接交互（Ctrl+悬停下划线、Ctrl+点击 `path:line:col` 与 HTTP(S)、OSC8）。
+- 标签栏样式 extended/hidden/auto-hide 渲染（当前仅保存配置）、标签/编辑器右键菜单、
+  activity bar 与右侧辅助侧栏、菜单条下拉菜单与 Options 完整子菜单（P8）。
+- 设置体系补完：工作区级作用域、schema 驱动设置编辑器、损坏配置备份提示、
+  键位编辑 UI（当前只读查看 + 手改 `keybindings.json`）、`internal/quickinput` 独立包抽取。
+- `fullLineSelection` 渲染语义、gutter 样式（minimal/compact/extended）、尾随换行显示、语法高亮开关命令。
+- T1-04 系统剪贴板（当前为进程内剪贴板）；大文件阈值基准测试。
 
 ### P3 工作区、资源管理器、导航与搜索（T3、T4）
 

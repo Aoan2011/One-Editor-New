@@ -27,13 +27,26 @@ $ make build && ./bin/oen .
 
 - **Dashboard** — gradient block logo, centred action menu, workspace and
   branch footer. Opens when no file is open.
-- **Bufferline** — one-row tab strip with Nerd Font file icons, dirty dots,
-  active accent bar, close buttons and a directory pill on the right.
+- **Bufferline & splits** — one-row tab strip per editor group with Nerd Font
+  file icons, dirty dots, pins, close buttons and a directory pill. Up to 16
+  editor groups via *Split: Split Right / Split Down* (draggable dividers,
+  equalize sizes, active-group border), shared document views (open to the
+  side, move to other group) and drag-and-drop tabs within and across groups.
+- **Sessions** — with `"restoreTabs": true` the workspace layout, groups,
+  tabs, cursor/view positions and pins are restored on start (`sessions/`,
+  128 tabs / 32 sessions / 30-day cleanup; untitled and undo history are not
+  saved; explicit CLI files skip restoration; `Session: Clear Saved Tabs`).
 - **Explorer** — full-height sidebar with folder chevrons, devicons, git status
   badges (`M A D R ?`), a selected-row pill and keyboard/mouse navigation.
-- **Editor** — hybrid line numbers (absolute on the caret line, relative
-  elsewhere), cursorline, indent guides, selection, smart bracket/quote pairing
-  and horizontal scroll.
+- **Editor** — hybrid line numbers, cursorline, indent guides, selection,
+  multi-cursor (`Ctrl+D`, `Ctrl+K L`, `Alt+Click`, `Alt+Shift` arrows, …),
+  line operations, text transforms, comment toggle, bracket matching,
+  indent folding (`Ctrl+K [ / 0 / 9`), smart auto-indent / dedent / bracket
+  pairing, `.editorconfig` and indent detection, horizontal scroll.
+- **Find & replace bar** — `Ctrl+F` / `Ctrl+R` with regex (`Alt+R`), case
+  (`Alt+C`), `F3` / `Shift+F3`, capture-group replacement, single-undo
+  replace-current/all, streamed background scanning for large files with
+  cancellation, counter with `+` overflow, and `Ctrl+G` go-to-line.
 - **Syntax** — TextMate grammars via `textmate-go` (Go, Lua, TS/TSX, JS, Python,
   Markdown, JSON, YAML and more) mapped onto the theme's semantic palette.
 - **LSP** — lazily launched per language (`gopls` by default for Go):
@@ -41,52 +54,87 @@ $ make build && ./bin/oen .
   popups, go-to-definition, and pushed diagnostics in the gutter and status line.
 - **Git** — branch pill, per-file badges and added/modified/deleted gutter bars
   computed against `HEAD`.
-- **Quick open & palettes** — fuzzy file finder, buffer switcher, command
-  palette and keymap browser in one rounded floating palette.
+- **Command registry & palettes** — every action goes through one command
+  registry; fuzzy file finder, buffer switcher, command palette (with live
+  shortcut hints, plugin commands merged), keymap viewer and settings toggles.
+- **Keymap engine** — `when` contexts, multi-chord sequences, user overrides
+  in `~/.config/one-editor-new/keybindings.json`, a VS Code-habit default
+  preset and a `ttt` preset (`"keymapPreset": "ttt"`) mirroring ttt's default
+  shortcuts. Which-key hints appear while a chord prefix is pending.
 - **Live grep** — `Ctrl+K /` streams workspace matches as you type (ripgrep
   when it is on `PATH`, a built-in Go walker otherwise), with smart-case and
   highlighted hits; `Enter` jumps to the file, line and column.
-- **Which-key** — press the leader (`Ctrl+K`) to see every continuation, then
-  press the shown key.
+- **External file changes** — clean files reload automatically when changed
+  on disk (up to `autoReloadMaxMB`); dirty/oversized files show `↻ Reload`
+  in the status bar and can be reloaded via *Reload File from Disk*.
+- **Large-file protection** — configurable highlight cutoff and read-only
+  threshold (`largeFileHighlightMB`, `largeFileReadOnlyMB`).
+- **Workbench scaffold** — bottom panel placeholder (Problems / Output /
+  Terminal), optional top menu strip (`Alt+Shift+M`), notifications, status
+  items (cursor count, indentation, READ ONLY, ↻ Reload).
 - **Themes** — palette-override JSON files; drop a file in
   `~/.config/one-editor-new/themes/<name>.json` and set `"theme": "<name>"`.
-- **Mouse** — click tabs to switch/close, double-click files in the explorer,
-  drag to select text, wheel to scroll.
+- **Mouse** — click tabs to switch/close, drag tabs within and across groups,
+  drag dividers, click/drag to select, `Alt+Click` to add a cursor, wheel to
+  scroll.
 
 ## Keybindings
 
-Leader = `Ctrl+K`. Everything below is also listed in the which-key popup and
-the Keymaps palette (`Ctrl+K ?`).
+Defaults follow VS Code habits (`"keymapPreset": "vscode"`). Set
+`"keymapPreset": "ttt"` to use the ttt reference preset (`Ctrl+P` command
+palette, `Ctrl+K P` quick open, `Ctrl+T` terminal, …). Both presets are
+regular binding tables; override, add or remove bindings in
+`~/.config/one-editor-new/keybindings.json`:
 
-| Key | Action |
+```jsonc
+[
+  { "key": "ctrl+shift+o", "command": "file.quickOpen" },
+  { "key": "ctrl+p", "command": "-" },                          // unbind
+  { "key": "ctrl+alt+d", "command": "editor.duplicateLine", "when": "editorTextFocus" }
+]
+```
+
+| Shortcut | Command |
 | --- | --- |
-| `Ctrl+K` then `f` | Find File (quick open) |
-| `Ctrl+K` then `/` | Grep workspace (live search) |
-| `Ctrl+K` then `e` | Focus / hide explorer |
-| `Ctrl+K` then `k` | Hover documentation (LSP) |
-| `Ctrl+K` then `d` | Go to definition (LSP) |
-| `Ctrl+K` then `b` | Buffers palette |
-| `Ctrl+K` then `c` | Commands palette |
-| `Ctrl+K` then `w` | Save |
-| `Ctrl+K` then `x` | Close buffer |
-| `Ctrl+K` then `?` | Keymaps palette |
-| `Ctrl+K` then `q` | Quit |
-| `Ctrl+P` | Find File |
-| `Ctrl+N` | New untitled buffer |
-| `Ctrl+S` | Save (prompts for a path on untitled buffers) |
+| `Ctrl+Shift+P` / `F1` | Command palette (VS Code preset) |
+| `Ctrl+P` | Find File (quick open) |
+| `Ctrl+K` then `f` / `/` / `e` / `c` / `?` | Legacy aliases: quick open / grep / explorer / commands / keymaps |
+| `Ctrl+Shift+E` / `Ctrl+Shift+F` / `Ctrl+G` | Explorer / Search across files / Go to line (`:line`) |
+| `Ctrl+N` / `Ctrl+S` / `Ctrl+K S` | New file / Save / Save as |
 | `Ctrl+W` | Close buffer (press twice to discard unsaved changes) |
-| `Ctrl+B` | Show / focus / hide explorer |
-| `Ctrl+Q` | Quit (press twice when there are unsaved changes) |
+| `Ctrl+B` / `Ctrl+0` | Toggle explorer / focus sidebar |
+| `Ctrl+\` | Split editor right (`Split: Split Down`, `Close Split`, `Equalize Sizes` in the palette) |
+| `Ctrl+Shift+K` (VS Code) / `Ctrl+K K` (ttt) | Delete line |
+| `Alt+Up` / `Alt+Down` | Move line or selected lines |
+| `Ctrl+K J` / `Ctrl+K O` / `Ctrl+K M` | Join lines / sort ascending / go to matching bracket |
+| `Ctrl+/` | Toggle line comment |
+| `Ctrl+Enter` | Insert line below (`Insert Line Above` in the palette) |
+| `Ctrl+D` / `Ctrl+K L` / `Ctrl+K U` | Add next occurrence / select all occurrences / undo cursor |
+| `Alt+Click` / `Alt+Shift+↑/↓` / `Alt+Shift+I` | Add cursor / add cursor above-below / split selection into lines |
+| `Ctrl+K [` / `Ctrl+K 0` / `Ctrl+K 9` | Toggle fold / fold all / unfold all |
+| `Ctrl+F` / `Ctrl+R` / `Ctrl+H` | Find / replace (bar), `F3` / `Shift+F3` next-previous |
+| `Alt+C` / `Alt+R` / `Alt+X` (in find bar) | Toggle case-sensitive / regex |
+| `Ctrl+Enter` / `Ctrl+Alt+Enter` (in find bar) | Replace current / replace all (single undo step) |
+| `Ctrl+Up` / `Ctrl+Down` | Scroll viewport one line keeping the caret |
+| `Ctrl+K PgUp` / `Ctrl+K PgDn` | Scroll half a page with the caret |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / redo |
-| `Ctrl+C` / `Ctrl+V` | Copy selection / paste |
-| `Ctrl+A` | Select all |
+| `Ctrl+C` / `Ctrl+X` / `Ctrl+V` / `Ctrl+A` | Copy / cut / paste / select all |
+| `Ctrl+←/→`, `Ctrl+Shift+←/→`, `Alt+Backspace`, `Alt+Delete`, `Ctrl+Delete` | Word navigation and deletion |
+| `Ctrl+Home/End`, `Ctrl+Shift+Home/End` | File start/end |
+| `Home` | Smart home (first non-blank, then column 0) |
+| `Alt+.` / `Alt+,` | Next / previous tab |
+| `Ctrl+K Enter` | Pin / unpin tab |
+| `Ctrl+K ←/→/↑/↓` | Focus editor group in that direction |
+| `F6` / `Shift+F6` | Cycle editor groups → sidebar → panel |
+| `Ctrl+Q` | Quit (press twice when there are unsaved changes) |
 | `Ctrl+Space` | Trigger completion |
-| `Shift+Arrows`, `Shift+Home/End` | Extend selection |
+| `Alt+Shift+M` | Toggle the menu strip |
+| `Ctrl+K B` | Toggle bottom panel |
+| `Esc` | Close popup/find bar, collapse cursors, clear selection, cancel tab drag |
 | `Enter` / `Tab` | Accept completion while the popup is open |
-| `Esc` | Close popup, clear selection, leave explorer |
 
-Explorer focus: `↑/↓` or `j/k` move, `→/l` expand, `←/h` collapse or jump to
-parent, `Enter`/`Space` open, `Esc` back to the editor.
+The keymap viewer (`Ctrl+K ?`, or *Open Keyboard Shortcuts* in the palette)
+lists every active binding with its `when` clause.
 
 ## Settings
 
@@ -100,6 +148,17 @@ are accepted). Every key is optional.
   "useTabs": false,
   "showExplorer": true,
   "explorerWidth": 28,
+  "keymapPreset": "vscode", // or "ttt"
+  "wordWrap": false,
+  "wordWrapColumn": 0,     // 0 = pane width
+  "wordWrapBreak": "word", // or "character"
+  "languageOverrides": { "markdown": { "wordWrapColumn": 65 } },
+  "autoIndent": true, "autoDedent": true, "autoClose": true,
+  "restoreTabs": true,     // restore layout/groups/tabs on start
+  "autoReload": true, "autoReloadMaxMB": 64,
+  "largeFileHighlightMB": 2, "largeFileReadOnlyMB": 10,
+  "showLineNumbers": true, "showIndentGuides": true,
+  "highlightActiveSplit": true,
   "lsp": {
     "go": "gopls",
     "typescript": "typescript-language-server --stdio",
@@ -108,6 +167,9 @@ are accepted). Every key is optional.
   }
 }
 ```
+
+Settings can also be toggled from the settings palette (*Open Settings*, also
+`Ctrl+,`); each change is written back to `settings.json`.
 
 Set `OEN_CONFIG_DIR` to relocate the configuration directory. Language servers
 are only started when a file of that language is opened and the binary is found
@@ -220,13 +282,16 @@ Requires Go 1.26+. A Nerd Font is assumed for icons.
 
 ```
 cmd/oen          CLI entry: flags, workspace root, open files, run loop
-internal/app     App shell: state, keymaps, leader/which-key, palettes, LSP wiring,
-                 git refresh, mouse, frame rendering (render.go, overlays.go, ...)
+internal/app     App shell: editor groups/splits, sessions, keymap dispatch, command
+                 registry, find bar, palettes/inputs, LSP wiring, git refresh, mouse,
+                 frame rendering (render.go, overlays.go, splits.go, ...)
+internal/keymap  chords, when-clause evaluator, key presets (vscode/ttt), resolver
 internal/term    tcell screen wrapper
 internal/ui      cell canvas, grapheme-aware Put/Text/Fit, rounded boxes
 internal/theme   palette-override themes, semantic tcell styles
 internal/core    document model (rune positions, CRLF/BOM-safe save), undo history
-internal/editor  buffer: cursor, selection, goal column, smart pairs, undo/redo
+internal/editor  buffer: multi-cursor, selection, smart auto-indent/pairs, line ops,
+                 transforms, comments, brackets, folds, find/replace, .editorconfig
 internal/syntax  TextMate highlighter with per-line span cache
 internal/lsp     JSON-RPC over stdio, LSP client (completion, hover, definition, diagnostics)
 internal/git     branch, porcelain status, HEAD baseline line diffs
@@ -248,9 +313,18 @@ truth (the numbered parity matrix lives in §12). Phases:
   contribution registry, Lua sandbox with permission-gated `oen` API, approval
   dialog, plugin state, lazy activation, failure isolation, output channels and
   safe mode
-- **P2** VS Code-like workbench + core editing parity (T1, T2): five-region
-  workbench, command/keymap/settings/quick input, multi-cursor, folding, word
-  wrap, find/replace bar, splits up to 16 groups, sessions
+- **P2** VS Code-like workbench + core editing parity (T1, T2) — **in progress
+  (2026-12-19)**: keymap engine with `when`/chords/VS Code+ttt presets and
+  user overrides, command registry, multi-cursor, line ops, transforms,
+  comments, brackets, folding, find/replace bar (regex/case/streaming scan),
+  go-to-line, scroll commands, external reload, `.editorconfig`/indent
+  detection, large-file guards, tabs (pin/reopen/close variants), up to 16
+  split groups with shared views, dividers, tab drag, focus cycling, session
+  restore/clear, panel placeholder, menu strip and settings toggles.
+  Remaining for P2: soft-wrap rendering, bracket colorization, auto surround,
+  link interaction, tab-bar style rendering, context menus, activity bar/aux
+  sidebar, workspace settings scope + schema editor, keybinding editing UI,
+  `internal/quickinput` extraction, system clipboard (see `plan.md` P2 进度)
 - **P3** workspaces, explorer, navigation and search (T3, T4): multi-root,
   explorer CRUD/trash/filter, quick open, command history, sidebar ripgrep
   search and replace
