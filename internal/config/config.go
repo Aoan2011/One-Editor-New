@@ -51,8 +51,12 @@ type Settings struct {
 	// "extended" (ttt editor.gutterStyle).
 	GutterStyle string `json:"gutterStyle"`
 	// SyntaxHighlight toggles syntax highlighting (default true when omitted).
-	SyntaxHighlight *bool  `json:"syntaxHighlight,omitempty"`
-	TabBarStyle     string `json:"tabBarStyle"`
+	SyntaxHighlight *bool `json:"syntaxHighlight,omitempty"`
+	// LinksNative emits OSC 8 hyperlinks for web URLs so the outer terminal
+	// handles hover/click (ttt links.native). File references still open in
+	// the editor.
+	LinksNative *bool  `json:"linksNative,omitempty"`
+	TabBarStyle string `json:"tabBarStyle"`
 	// HighlightSplit outlines the focused editor group when splits are shown.
 	HighlightSplit *bool `json:"highlightActiveSplit,omitempty"`
 	// LanguageOverrides holds per-language soft-wrap overrides keyed by
@@ -185,6 +189,9 @@ func (s *Settings) normalize() {
 
 // SyntaxHighlightOn reports whether syntax highlighting is enabled.
 func (s Settings) SyntaxHighlightOn() bool { return s.SyntaxHighlight == nil || *s.SyntaxHighlight }
+
+// LinksNativeOn reports whether web URLs are exposed as OSC 8 terminal links.
+func (s Settings) LinksNativeOn() bool { return s.LinksNative != nil && *s.LinksNative }
 
 // AutoIndentOn reports whether Enter should keep indentation.
 func (s Settings) AutoIndentOn() bool { return s.AutoIndent == nil || *s.AutoIndent }

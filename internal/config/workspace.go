@@ -60,6 +60,7 @@ type workspaceOverlay struct {
 	ShowTrailingNewline     *bool                        `json:"showTrailingNewline,omitempty"`
 	GutterStyle             *string                      `json:"gutterStyle,omitempty"`
 	SyntaxHighlight         *bool                        `json:"syntaxHighlight,omitempty"`
+	LinksNative             *bool                        `json:"linksNative,omitempty"`
 	TabBarStyle             *string                      `json:"tabBarStyle,omitempty"`
 	HighlightSplit          *bool                        `json:"highlightActiveSplit,omitempty"`
 	LanguageOverrides       map[string]wrapOverridePatch `json:"languageOverrides,omitempty"`
@@ -198,6 +199,9 @@ func applyOverlay(base Settings, ov *workspaceOverlay) Settings {
 	if ov.SyntaxHighlight != nil {
 		s.SyntaxHighlight = cloneBoolPtr(ov.SyntaxHighlight)
 	}
+	if ov.LinksNative != nil {
+		s.LinksNative = cloneBoolPtr(ov.LinksNative)
+	}
 	if ov.TabBarStyle != nil {
 		s.TabBarStyle = *ov.TabBarStyle
 	}
@@ -301,6 +305,7 @@ type workspaceSave struct {
 	ShowTrailingNewline     *bool                   `json:"showTrailingNewline,omitempty"`
 	GutterStyle             *string                 `json:"gutterStyle,omitempty"`
 	SyntaxHighlight         *bool                   `json:"syntaxHighlight,omitempty"`
+	LinksNative             *bool                   `json:"linksNative,omitempty"`
 	TabBarStyle             *string                 `json:"tabBarStyle,omitempty"`
 	HighlightSplit          *bool                   `json:"highlightActiveSplit,omitempty"`
 	LanguageOverrides       map[string]WrapOverride `json:"languageOverrides,omitempty"`
@@ -403,6 +408,7 @@ func diffWorkspace(s, base Settings) workspaceSave {
 		ShowTrailingNewline:     boolDiff(s.ShowTrailingNewline, base.ShowTrailingNewline),
 		GutterStyle:             stringDiff(s.GutterStyle, base.GutterStyle),
 		SyntaxHighlight:         ptrBoolDiff(s.SyntaxHighlight, base.SyntaxHighlight),
+		LinksNative:             ptrBoolDiff(s.LinksNative, base.LinksNative),
 		TabBarStyle:             stringDiff(s.TabBarStyle, base.TabBarStyle),
 		HighlightSplit:          ptrBoolDiff(s.HighlightSplit, base.HighlightSplit),
 		LanguageOverrides:       languageOverridesDiff(s.LanguageOverrides, base.LanguageOverrides),

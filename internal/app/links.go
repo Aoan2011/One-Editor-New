@@ -81,6 +81,11 @@ func (a *App) activateLinkAt(t *Tab, mx, my int) bool {
 // editor at its line and column.
 func (a *App) openLink(l editor.Link, from *Tab) {
 	if l.Kind == editor.LinkURL {
+		// In links.native mode the outer terminal owns web-link activation
+		// (OSC 8); the editor must not launch a browser itself.
+		if a.cfg.LinksNativeOn() {
+			return
+		}
 		open := a.openURLFunc
 		if open == nil {
 			open = defaultOpenURL

@@ -188,6 +188,8 @@ func (a *App) cycleSetting(key string) {
 			a.cfg.ShowTrailingNewline = nv
 		case "syntaxHighlight":
 			a.cfg.SyntaxHighlight = &nv
+		case "linksNative":
+			a.cfg.LinksNative = &nv
 		case "highlightActiveSplit":
 			a.cfg.HighlightSplit = &nv
 		}

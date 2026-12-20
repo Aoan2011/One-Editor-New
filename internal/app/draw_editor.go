@@ -284,6 +284,16 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect, focused bool) {
 		if lh := a.linkHover; lh != nil && lh.line == lineIdx {
 			linkL, linkR = lh.start, lh.end
 		}
+		// links.native: expose web URLs as OSC 8 hyperlinks so the terminal
+		// handles hover/click; file references keep their in-editor handling.
+		var nativeURLs []editor.Link
+		if a.cfg.LinksNativeOn() {
+			for _, nl := range editor.DetectLinks(line) {
+				if nl.Kind == editor.LinkURL {
+					nativeURLs = append(nativeURLs, nl)
+				}
+			}
+		}
 
 		rowStart, rowEnd := seg.Start, seg.End
 		if rowStart < 0 {
@@ -333,6 +343,12 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect, focused bool) {
 				}
 			}
 			st = st.Background(rowBg)
+			for _, nl := range nativeURLs {
+				if ri >= nl.Start && ri < nl.End {
+					st = st.Url(nl.Text)
+					break
+				}
+			}
 			selected := selRune != nil && ri < len(selRune) && selRune[ri]
 			if selected {
 				st = st.Background(selBg)

@@ -671,3 +671,51 @@ func TestSidebarResizeDragPersistsWidth(t *testing.T) {
 		t.Fatalf("sidebar width clamp = %d, want 16", a.sidebarWidth)
 	}
 }
+
+func TestNativeLinksEmitOSC8AndKeepFileLinksInEditor(t *testing.T) {
+	a, root := newTestApp(t)
+	path := filepath.Join(root, "links.txt")
+	if err := os.WriteFile(path, []byte("see https://example.com/a. and main.go:3:6\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.OpenPath(path); err != nil {
+		t.Fatal(err)
+	}
+	renderRows(a, 120, 30)
+	urlX := a.geom.editorX + a.geom.gutterW + 5
+	y := a.geom.editorY
+	urlOf := func() string {
+		cv := ui.NewCanvas(120, 30)
+		a.Render(cv)
+		_, u := cv.Cells[y*cv.W+urlX].Style.GetUrl()
+		return u
+	}
+	// Default: no OSC 8 link attached.
+	if u := urlOf(); u != "" {
+		t.Fatalf("linksNative off should not attach a URL, got %q", u)
+	}
+	// With linksNative on, URL cells carry the trimmed URL.
+	on := true
+	a.cfg.LinksNative = &on
+	if u := urlOf(); u != "https://example.com/a" {
+		t.Fatalf("OSC 8 URL = %q, want https://example.com/a", u)
+	}
+	// Ctrl+click on a web URL lets the terminal handle it (no browser launch).
+	opened := 0
+	a.openURLFunc = func(string) error { opened++; return nil }
+	a.handleMouse(tcell.NewEventMouse(urlX, y, tcell.Button1, tcell.ModCtrl))
+	if opened != 0 {
+		t.Fatalf("native links should not launch the browser (opened %d times)", opened)
+	}
+	// File references still open inside the editor even in native mode.
+	fileX := a.geom.editorX + a.geom.gutterW + 31 // inside main.go:3:6
+	renderRows(a, 120, 30)
+	a.handleMouse(tcell.NewEventMouse(a.geom.editorX+a.geom.gutterW+31, y, tcell.Button1, tcell.ModCtrl))
+	_ = fileX
+	if tb := a.ActiveTab(); tb == nil || !strings.HasSuffix(tb.Buf.Doc.Path, "main.go") {
+		t.Fatalf("file link did not open in editor: %+v", a.ActiveTab())
+	}
+	if line, col := a.cursorPos(); line != 2 || col != 5 {
+		t.Fatalf("file link cursor = %d,%d, want 2,5", line, col)
+	}
+}

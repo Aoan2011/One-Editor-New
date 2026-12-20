@@ -152,6 +152,14 @@ var schemaEntries = []SchemaEntry{
 		Kind:        KindBool,
 		Default:     "On",
 	},
+	{
+		Key:         "linksNative",
+		Section:     "general",
+		Title:       "Open Web Links in Outer Terminal",
+		Description: "Emit OSC 8 links for web URLs so the terminal handles hover and click; file references still open in the editor.",
+		Kind:        KindBool,
+		Default:     "Off",
+	},
 
 	// Appearance.
 	{
@@ -357,6 +365,8 @@ func GetSetting(s Settings, key string) (string, bool) {
 		return s.GutterStyle, true
 	case "syntaxHighlight":
 		return onOff(s.SyntaxHighlightOn()), true
+	case "linksNative":
+		return onOff(s.LinksNativeOn()), true
 	case "tabBarStyle":
 		return s.TabBarStyle, true
 	case "highlightActiveSplit":
