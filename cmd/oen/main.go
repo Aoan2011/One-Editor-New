@@ -2,8 +2,8 @@
 package main
 
 import (
-	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -12,47 +12,60 @@ import (
 	"github.com/one-editor-new/one-editor-new/internal/term"
 )
 
-func main() {
-	fs := flag.NewFlagSet("oen", flag.ExitOnError)
-	showVersion := fs.Bool("version", false, "print version and exit")
-	safeMode := fs.Bool("safe-mode", false, "start without loading plugins")
-	disablePlugins := fs.Bool("disable-plugins", false, "alias for --safe-mode")
-	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: oen [flags] [folder | file ...]")
-		fs.PrintDefaults()
-	}
-	_ = fs.Parse(os.Args[1:])
-	if *showVersion {
-		fmt.Println("one-editor-new", app.Version)
-		return
-	}
+func usage() {
+	fmt.Fprintln(os.Stderr, "usage: oen [flags] [folder | file[:line[:col]] | - ...]")
+	fmt.Fprintln(os.Stderr, "flags:")
+	fmt.Fprintln(os.Stderr, "  --workspace <file>   open a multi-root workspace file (.oen)")
+	fmt.Fprintln(os.Stderr, "  --welcome            ignore the saved session and show the welcome page")
+	fmt.Fprintln(os.Stderr, "  --safe-mode          start without loading plugins (--disable-plugins alias)")
+	fmt.Fprintln(os.Stderr, "  -                    read standard input into an untitled buffer")
+	fmt.Fprintln(os.Stderr, "  --version            print version and exit")
+}
 
-	cfg, settingsStatus := config.LoadWithStatus()
+func main() {
 	cwd, err := os.Getwd()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "oen:", err)
 		os.Exit(1)
 	}
-	root := cwd
-	var files []string
-	for _, arg := range fs.Args() {
-		abs, aerr := filepath.Abs(arg)
-		if aerr != nil {
-			continue
-		}
-		if info, serr := os.Stat(abs); serr == nil && info.IsDir() {
-			root = abs
-			continue
-		}
-		files = append(files, abs)
+	spec, err := parseLaunch(os.Args[1:], cwd, os.Lstat)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "oen:", err)
+		usage()
+		os.Exit(2)
+	}
+	if spec.Help {
+		usage()
+		return
+	}
+	if spec.Version {
+		fmt.Println("one-editor-new", app.Version)
+		return
 	}
 
+	cfg, settingsStatus := config.LoadWithStatus()
 	// Workspace settings (.oen/settings.json) override user settings for the
-	// keys they define.
-	cfg = config.LoadScoped(root)
+	// keys they define. Multi-root workspaces scope them to the first folder.
+	scopedRoot := cwd
+	if len(spec.Folders) > 0 {
+		scopedRoot = spec.Folders[0].Path
+	} else if len(spec.Files) > 0 {
+		scopedRoot = filepath.Dir(spec.Files[0].Path)
+	}
+	cfg = config.LoadScoped(scopedRoot)
 	notice := ""
 	if settingsStatus.Corrupt {
 		notice = "settings.json is invalid — backed up to " + filepath.Base(settingsStatus.Backup) + "; using defaults"
+	}
+
+	// Decide the primary workspace folder: explicit folders, workspace-file
+	// folders, the first file's directory (single-file window) or cwd.
+	root := cwd
+	singleFileMode := len(spec.Folders) == 0 && len(spec.Files) > 0
+	if len(spec.Folders) > 0 {
+		root = spec.Folders[0].Path
+	} else if singleFileMode {
+		root = filepath.Dir(spec.Files[0].Path)
 	}
 
 	scr, err := term.Open()
@@ -62,14 +75,44 @@ func main() {
 	}
 	defer scr.Close()
 
-	a := app.NewWithOptions(scr, cfg, root, app.Options{SafeMode: *safeMode || *disablePlugins, SettingsNotice: notice})
-	// Explicit file arguments take precedence over session restoration.
-	if cfg.RestoreTabs && len(files) == 0 {
+	a := app.NewWithOptions(scr, cfg, root, app.Options{SafeMode: spec.SafeMode, SettingsNotice: notice})
+	if spec.WorkspaceFile != "" {
+		if err := a.OpenWorkspaceFile(spec.WorkspaceFile); err != nil {
+			fmt.Fprintln(os.Stderr, "oen:", err)
+			os.Exit(1)
+		}
+	} else if len(spec.Folders) > 1 {
+		paths := make([]string, len(spec.Folders))
+		names := make([]string, len(spec.Folders))
+		for i, f := range spec.Folders {
+			paths[i], names[i] = f.Path, f.Name
+		}
+		a.SetWorkspaceFolders(paths, names)
+	}
+	if singleFileMode {
+		paths := make([]string, len(spec.Files))
+		for i, f := range spec.Files {
+			paths[i] = f.Path
+		}
+		a.SetSingleFileFiles(paths)
+	}
+	// Restore the saved session unless explicit files or --welcome take
+	// precedence (single-file mode has files, so it never restores).
+	if cfg.RestoreTabs && len(spec.Files) == 0 && !spec.Welcome && !singleFileMode {
 		a.RestoreSession()
 	}
-	for _, f := range files {
-		if err := a.OpenNewFile(f); err != nil {
+	for _, f := range spec.Files {
+		if err := a.OpenFileAt(f.Path, f.Line, f.Col); err != nil {
 			fmt.Fprintln(os.Stderr, "oen:", err)
+		}
+	}
+	// Stdin: "-" or piped input with no positional arguments becomes an
+	// unsaved untitled buffer.
+	if shouldReadStdin(spec, stdinIsPipe(os.Stdin), spec.Positional) {
+		if data, rerr := io.ReadAll(os.Stdin); rerr == nil {
+			if spec.Stdin || len(data) > 0 {
+				a.OpenUntitledText(string(data))
+			}
 		}
 	}
 	if err := a.Run(); err != nil {

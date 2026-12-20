@@ -2,6 +2,7 @@ package app
 
 import (
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,8 +20,15 @@ type searchViewState struct {
 	Query         string
 	CaseSensitive bool
 	Regex         bool
+	WholeWord     bool
 	Include       string
 	Exclude       string
+
+	// Inline replace row (Ctrl+H). Focus selects which input receives typing:
+	// 0 = query, 1 = replace.
+	ReplaceOpen bool
+	Replace     string
+	Focus       int
 
 	Results   []search.Match
 	Collapsed map[string]bool
@@ -37,36 +45,94 @@ type searchViewState struct {
 	debounceAt      time.Time
 }
 
-// searchRow is one visible row of the Search result tree: a file header or a
-// match line.
+// searchRow is one visible row of the Search result tree: a workspace-folder
+// group header (multi-root only), a file header or a match line.
 type searchRow struct {
+	IsRoot bool
 	IsFile bool
-	Path   string
-	Count  int
-	Match  search.Match
+	Root   int
+	// Path is the display/relative path for file rows and the collapse key
+	// for file/root rows.
+	Path  string
+	Label string
+	Count int
+	Match search.Match
 }
 
-// searchRows flattens Results into file header rows plus match rows for
-// expanded files.
+// searchFileKey returns the collapse-map key for a file under workspace folder
+// root. Single-root searches keep the bare relative path.
+func (a *App) searchFileKey(root int, path string) string {
+	if len(a.workspaceRoots()) <= 1 {
+		return path
+	}
+	return itoa(root) + ":" + path
+}
+
+// searchRootKey returns the collapse-map key for a root group header.
+func (a *App) searchRootKey(root int) string {
+	return "\x00root:" + itoa(root)
+}
+
+// searchRows flattens Results into root headers (multi-root), file headers
+// plus match rows for expanded files.
 func (a *App) searchRows() []searchRow {
 	st := &a.searchView
+	multi := len(a.workspaceRoots()) > 1
 	rows := make([]searchRow, 0, len(st.Results)+4)
-	lastPath := ""
+	if !multi {
+		lastPath := ""
+		for _, m := range st.Results {
+			key := a.searchFileKey(0, m.Path)
+			if m.Path != lastPath {
+				lastPath = m.Path
+				count := 0
+				for _, o := range st.Results {
+					if o.Path == m.Path && o.Root == m.Root {
+						count++
+					}
+				}
+				rows = append(rows, searchRow{IsFile: true, Root: m.Root, Path: key, Label: m.Path, Count: count})
+			}
+			if st.Collapsed != nil && st.Collapsed[key] {
+				continue
+			}
+			rows = append(rows, searchRow{Root: m.Root, Path: key, Label: m.Path, Match: m})
+		}
+		return rows
+	}
+	// Multi-root: emit a root header before the first file of each folder.
+	seenRoot := map[int]bool{}
+	rootCollapsed := map[int]bool{}
+	seenFile := map[string]bool{}
+	rootCounts := map[int]int{}
 	for _, m := range st.Results {
-		if m.Path != lastPath {
-			lastPath = m.Path
+		rootCounts[m.Root]++
+	}
+	for _, m := range st.Results {
+		if !seenRoot[m.Root] {
+			seenRoot[m.Root] = true
+			rk := a.searchRootKey(m.Root)
+			rows = append(rows, searchRow{IsRoot: true, Root: m.Root, Path: rk, Label: a.rootName(m.Root), Count: rootCounts[m.Root]})
+			rootCollapsed[m.Root] = st.Collapsed != nil && st.Collapsed[rk]
+		}
+		if rootCollapsed[m.Root] {
+			continue
+		}
+		key := a.searchFileKey(m.Root, m.Path)
+		if !seenFile[key] {
+			seenFile[key] = true
 			count := 0
 			for _, o := range st.Results {
-				if o.Path == m.Path {
+				if o.Path == m.Path && o.Root == m.Root {
 					count++
 				}
 			}
-			rows = append(rows, searchRow{IsFile: true, Path: m.Path, Count: count})
+			rows = append(rows, searchRow{IsFile: true, Root: m.Root, Path: key, Label: m.Path, Count: count})
 		}
-		if st.Collapsed != nil && st.Collapsed[m.Path] {
+		if st.Collapsed != nil && st.Collapsed[key] {
 			continue
 		}
-		rows = append(rows, searchRow{Path: m.Path, Match: m})
+		rows = append(rows, searchRow{Root: m.Root, Path: key, Label: m.Path, Match: m})
 	}
 	return rows
 }
@@ -88,10 +154,32 @@ func (a *App) searchViewOptions() search.Options {
 	return search.Options{
 		Regex:         st.Regex,
 		CaseSensitive: st.CaseSensitive,
+		WholeWord:     st.WholeWord,
 		Include:       splitGlobList(st.Include),
 		Exclude:       splitGlobList(st.Exclude),
 		Max:           search.DefaultMax,
 	}
+}
+
+// runSearchAcrossRoots runs fn for every workspace folder and merges the
+// matches, stamping each match with its folder index.
+func (a *App) runSearchAcrossRoots(fn func(root, query string, opts search.Options) ([]search.Match, error), query string, opts search.Options) ([]search.Match, error) {
+	roots := a.workspaceRoots()
+	var all []search.Match
+	for i, root := range roots {
+		if root == "" {
+			continue
+		}
+		matches, err := fn(root, query, opts)
+		if err != nil {
+			return nil, err
+		}
+		for _, m := range matches {
+			m.Root = i
+			all = append(all, m)
+		}
+	}
+	return all, nil
 }
 
 // clampSearchSel keeps the Search selection inside the visible rows.
@@ -110,7 +198,7 @@ func (a *App) clampSearchSel() {
 func (a *App) scheduleSidebarSearch() {
 	st := &a.searchView
 	st.seq++
-	if strings.TrimSpace(st.Query) == "" || a.root == "" {
+	if strings.TrimSpace(st.Query) == "" || len(a.workspaceRoots()) == 0 || a.root == "" {
 		st.Results = nil
 		st.Rows = nil
 		st.Err = ""
@@ -122,7 +210,16 @@ func (a *App) scheduleSidebarSearch() {
 	st.Err = ""
 	st.Searching = true
 	st.debouncePending = true
-	st.debounceAt = a.now().Add(150 * time.Millisecond)
+	st.debounceAt = a.now().Add(a.searchDebounce())
+}
+
+// searchDebounce returns the debounce delay for sidebar searches (150ms by
+// default; tests and tuning may override a.searchDebounceMs).
+func (a *App) searchDebounce() time.Duration {
+	if a.searchDebounceMs > 0 {
+		return time.Duration(a.searchDebounceMs) * time.Millisecond
+	}
+	return 150 * time.Millisecond
 }
 
 // tickSidebarSearch starts a due debounced sidebar search.
@@ -140,7 +237,7 @@ func (a *App) tickSidebarSearch(now time.Time) {
 func (a *App) startSidebarSearch() {
 	st := &a.searchView
 	query := st.Query
-	if strings.TrimSpace(query) == "" || a.root == "" {
+	if strings.TrimSpace(query) == "" || len(a.workspaceRoots()) == 0 || a.root == "" {
 		st.Searching = false
 		return
 	}
@@ -148,10 +245,10 @@ func (a *App) startSidebarSearch() {
 	if fn == nil {
 		fn = search.FindChecked
 	}
-	root, opts, seq := a.root, a.searchViewOptions(), st.seq
+	opts, seq := a.searchViewOptions(), st.seq
 	st.Searching = true
 	go func() {
-		matches, err := fn(root, query, opts)
+		matches, err := a.runSearchAcrossRoots(fn, query, opts)
 		a.Post(func() {
 			if seq != a.searchView.seq || a.sidebarView != sidebarSearch {
 				return
@@ -175,11 +272,23 @@ func (a *App) startSidebarSearch() {
 	}()
 }
 
+// clearSidebarSearch clears the query, results and error state.
+func (a *App) clearSidebarSearch() {
+	st := &a.searchView
+	st.Query = ""
+	st.Results, st.Rows = nil, nil
+	st.Err = ""
+	st.Sel, st.Scroll = 0, 0
+	st.Searching = false
+	st.debouncePending = false
+	st.seq++
+}
+
 // runSidebarSearchNow bypasses the debounce for tests and immediate refresh.
 func (a *App) runSidebarSearchNow() {
 	st := &a.searchView
 	st.debouncePending = false
-	if strings.TrimSpace(st.Query) == "" {
+	if strings.TrimSpace(st.Query) == "" || len(a.workspaceRoots()) == 0 || a.root == "" {
 		st.Searching = false
 		st.Err = ""
 		st.Results, st.Rows = nil, nil
@@ -190,7 +299,7 @@ func (a *App) runSidebarSearchNow() {
 	if fn == nil {
 		fn = search.FindChecked
 	}
-	matches, err := fn(a.root, st.Query, a.searchViewOptions())
+	matches, err := a.runSearchAcrossRoots(fn, st.Query, a.searchViewOptions())
 	st.Searching = false
 	if err != nil {
 		st.Err = err.Error()
@@ -211,8 +320,40 @@ func (a *App) toggleSearchOption(key string) {
 		st.CaseSensitive = !st.CaseSensitive
 	case "regex":
 		st.Regex = !st.Regex
+	case "word":
+		st.WholeWord = !st.WholeWord
 	}
 	a.scheduleSidebarSearch()
+}
+
+// toggleSearchCollapseAll collapses all root and file groups when expand is
+// false, or expands everything when true.
+func (a *App) toggleSearchCollapseAll(expand bool) {
+	st := &a.searchView
+	if st.Collapsed == nil {
+		st.Collapsed = map[string]bool{}
+	}
+	if expand {
+		st.Collapsed = map[string]bool{}
+		a.clampSearchSel()
+		return
+	}
+	seenRoot := map[int]bool{}
+	for _, m := range st.Results {
+		if len(a.workspaceRoots()) > 1 && !seenRoot[m.Root] {
+			seenRoot[m.Root] = true
+			st.Collapsed[a.searchRootKey(m.Root)] = true
+		}
+		st.Collapsed[a.searchFileKey(m.Root, m.Path)] = true
+	}
+	st.Sel, st.Scroll = 0, 0
+	a.clampSearchSel()
+}
+
+// searchHelp shows a summary of the Search view shortcuts.
+func (a *App) searchHelp() {
+	a.showSidebarView(sidebarSearch)
+	a.toast("Search: type to filter · Alt+C case · Alt+R regex · Alt+W whole word · Ctrl+I/E globs · Ctrl+H replace · Enter open", toastInfo)
 }
 
 // promptSearchGlob opens an input prompt for the include/exclude globs.
@@ -232,10 +373,9 @@ func (a *App) promptSearchGlob(key string) {
 	})
 }
 
-// activateSearchRow opens the selected match or toggles the selected file
-// group.
+// activateSearchRow opens the selected match or toggles the selected group.
 func (a *App) activateSearchRow(row searchRow) {
-	if row.IsFile {
+	if row.IsRoot || row.IsFile {
 		if a.searchView.Collapsed == nil {
 			a.searchView.Collapsed = map[string]bool{}
 		}
@@ -244,7 +384,7 @@ func (a *App) activateSearchRow(row searchRow) {
 		return
 	}
 	m := row.Match
-	a.openLocation(m.Path, m.Line, m.Col)
+	a.openLocationInRoot(m.Root, m.Path, m.Line, m.Col)
 }
 
 // handleSearchViewKey handles keys while the Search sidebar view is focused.
@@ -253,11 +393,24 @@ func (a *App) handleSearchViewKey(ev *tcell.EventKey) {
 	mods := ev.Modifiers()
 	switch ev.Key() {
 	case tcell.KeyEscape:
+		if st.ReplaceOpen {
+			st.ReplaceOpen = false
+			st.Focus = 0
+			return
+		}
 		a.focus = focusEditor
 	case tcell.KeyEnter:
+		if st.ReplaceOpen && st.Focus == 1 {
+			a.replaceInFiles(st.Query, st.Replace)
+			return
+		}
 		st.Rows = a.searchRows()
 		if st.Sel >= 0 && st.Sel < len(st.Rows) {
 			a.activateSearchRow(st.Rows[st.Sel])
+		}
+	case tcell.KeyTab:
+		if st.ReplaceOpen {
+			st.Focus = 1 - st.Focus
 		}
 	case tcell.KeyUp:
 		a.moveSearchSel(-1)
@@ -271,7 +424,7 @@ func (a *App) handleSearchViewKey(ev *tcell.EventKey) {
 		st.Rows = a.searchRows()
 		if st.Sel >= 0 && st.Sel < len(st.Rows) {
 			row := st.Rows[st.Sel]
-			if row.IsFile {
+			if row.IsFile || row.IsRoot {
 				if st.Collapsed == nil {
 					st.Collapsed = map[string]bool{}
 				}
@@ -283,7 +436,7 @@ func (a *App) handleSearchViewKey(ev *tcell.EventKey) {
 		st.Rows = a.searchRows()
 		if st.Sel >= 0 && st.Sel < len(st.Rows) {
 			row := st.Rows[st.Sel]
-			if row.IsFile && st.Collapsed != nil && st.Collapsed[row.Path] {
+			if (row.IsFile || row.IsRoot) && st.Collapsed != nil && st.Collapsed[row.Path] {
 				delete(st.Collapsed, row.Path)
 				a.clampSearchSel()
 			}
@@ -292,21 +445,18 @@ func (a *App) handleSearchViewKey(ev *tcell.EventKey) {
 		if mods&(tcell.ModCtrl|tcell.ModAlt) != 0 {
 			return
 		}
-		rs := []rune(st.Query)
-		if len(rs) > 0 {
-			st.Query = string(rs[:len(rs)-1])
-			st.Sel, st.Scroll = 0, 0
-			a.scheduleSidebarSearch()
-		}
+		a.backspaceSearchInput()
 	case tcell.KeyCtrlI:
 		a.promptSearchGlob("include")
 	case tcell.KeyCtrlE:
 		a.promptSearchGlob("exclude")
+	case tcell.KeyCtrlH:
+		a.toggleSearchReplace()
 	case tcell.KeyRune:
 		if mods&tcell.ModCtrl != 0 {
 			switch strings.ToLower(ev.Str()) {
 			case "h":
-				a.searchReplaceFlow()
+				a.toggleSearchReplace()
 			}
 			return
 		}
@@ -316,6 +466,8 @@ func (a *App) handleSearchViewKey(ev *tcell.EventKey) {
 				a.toggleSearchOption("case")
 			case "r":
 				a.toggleSearchOption("regex")
+			case "w":
+				a.toggleSearchOption("word")
 			}
 			return
 		}
@@ -324,11 +476,49 @@ func (a *App) handleSearchViewKey(ev *tcell.EventKey) {
 		}
 		s := ev.Str()
 		if s != "" {
-			st.Query += s
-			st.Sel, st.Scroll = 0, 0
-			a.scheduleSidebarSearch()
+			if st.ReplaceOpen && st.Focus == 1 {
+				st.Replace += s
+			} else {
+				st.Query += s
+				st.Sel, st.Scroll = 0, 0
+				a.scheduleSidebarSearch()
+			}
 		}
 	}
+}
+
+// backspaceSearchInput removes one rune from the focused Search view input.
+func (a *App) backspaceSearchInput() {
+	st := &a.searchView
+	if st.ReplaceOpen && st.Focus == 1 {
+		rs := []rune(st.Replace)
+		if len(rs) > 0 {
+			st.Replace = string(rs[:len(rs)-1])
+		}
+		return
+	}
+	rs := []rune(st.Query)
+	if len(rs) > 0 {
+		st.Query = string(rs[:len(rs)-1])
+		st.Sel, st.Scroll = 0, 0
+		a.scheduleSidebarSearch()
+	}
+}
+
+// toggleSearchReplace opens or closes the inline replace row (Ctrl+H), moving
+// keyboard focus between the query and replace inputs.
+func (a *App) toggleSearchReplace() {
+	st := &a.searchView
+	if st.ReplaceOpen {
+		if st.Focus == 1 {
+			st.Focus = 0
+		} else {
+			st.Focus = 1
+		}
+		return
+	}
+	st.ReplaceOpen = true
+	st.Focus = 1
 }
 
 // moveSearchSel moves the selection within the visible result rows.
@@ -341,11 +531,12 @@ func (a *App) moveSearchSel(delta int) {
 	st.Sel = clampInt(st.Sel+delta, 0, len(st.Rows)-1)
 }
 
-// searchReplaceFlow asks for the search/replacement text (reusing the current
-// query when present) and replaces across workspace files.
+// searchReplaceFlow opens the replace UI. With the Search view focused and a
+// query present it opens the inline replace row; an empty query keeps the
+// prompt flow (find, then replacement).
 func (a *App) searchReplaceFlow() {
 	st := &a.searchView
-	if a.root == "" {
+	if len(a.workspaceRoots()) == 0 || a.root == "" {
 		a.toast("No workspace folder to replace in", toastWarn)
 		return
 	}
@@ -360,6 +551,12 @@ func (a *App) searchReplaceFlow() {
 		})
 		return
 	}
+	if a.sidebarView == sidebarSearch && a.sidebarVisible {
+		a.focus = focusExplorer
+		st.ReplaceOpen = true
+		st.Focus = 1
+		return
+	}
 	a.promptReplaceWith(st.Query)
 }
 
@@ -369,36 +566,42 @@ func (a *App) promptReplaceWith(query string) {
 	})
 }
 
-// replaceInFiles applies ReplaceWithOptions synchronously, refreshes the tree
-// and git state, reloads clean open tabs and reports the summary.
+// replaceInFiles applies ReplaceWithOptions across every workspace folder,
+// refreshes the tree and git state, reloads clean open tabs and reports the
+// summary.
 func (a *App) replaceInFiles(query, replacement string) {
 	if strings.TrimSpace(query) == "" {
 		return
 	}
 	opts := a.searchViewOptions()
 	opts.Max = 0 // replace ignores the match cap
-	res, err := search.ReplaceWithOptions(a.root, query, replacement, opts)
-	if err != nil {
-		a.toast("Replace failed: "+err.Error(), toastError)
-		return
+	changed := map[string]bool{}
+	totalMatches, totalFiles, totalSkipped := 0, 0, 0
+	for _, root := range a.workspaceRoots() {
+		if root == "" {
+			continue
+		}
+		res, err := search.ReplaceWithOptions(root, query, replacement, opts)
+		if err != nil {
+			a.toast("Replace failed: "+err.Error(), toastError)
+			return
+		}
+		totalMatches += res.Matches
+		totalFiles += len(res.Files)
+		totalSkipped += res.Skipped
+		for _, f := range res.Files {
+			changed[filepath.Clean(filepath.Join(root, filepath.FromSlash(f.Path)))] = true
+		}
 	}
-	if res.Matches == 0 {
+	if totalMatches == 0 {
 		a.toast("No matches replaced", toastInfo)
 		return
-	}
-	changed := map[string]bool{}
-	for _, f := range res.Files {
-		changed[f.Path] = true
 	}
 	dirtySkipped := 0
 	for _, g := range a.groups {
 		for _, t := range g.Tabs {
 			p := t.Buf.Doc.Path
-			if p == "" {
-				continue
-			}
-			rel, err := filepathRelSlash(a.root, p)
-			if err != nil || !changed[rel] {
+			if p == "" || !changed[filepath.Clean(p)] {
 				continue
 			}
 			if t.Buf.Doc.Dirty {
@@ -419,48 +622,68 @@ func (a *App) replaceInFiles(query, replacement string) {
 	} else if a.searchView.Query != "" {
 		a.scheduleSidebarSearch()
 	}
-	msg := "Replaced " + itoa(res.Matches) + " occurrence(s) in " + itoa(len(res.Files)) + " file(s)"
+	msg := "Replaced " + itoa(totalMatches) + " occurrence(s) in " + itoa(totalFiles) + " file(s)"
 	if dirtySkipped > 0 {
 		msg += " — " + itoa(dirtySkipped) + " unsaved buffer(s) left untouched"
 		a.toast(msg, toastWarn)
+	} else if totalSkipped > 0 {
+		msg += " — " + itoa(totalSkipped) + " file(s) skipped"
+		a.toast(msg, toastInfo)
 	} else {
 		a.toast(msg, toastInfo)
 	}
 }
 
-// drawSearchPane paints the Search sidebar view: query input, option chips,
-// summary and the grouped result tree. The input is focused while the sidebar
-// is focused, so typing edits the query directly.
+// drawSearchPane paints the Search sidebar view: query input (plus an inline
+// replace row when open), option chips, summary and the grouped result tree.
+// The input is focused while the sidebar is focused, so typing edits directly.
 func (a *App) drawSearchPane(c *ui.Canvas, r Rect) {
 	th := a.th
 	st := &a.searchView
 	bg := th.SidebarBg.GetBackground()
 	a.geom.searchChipRects = a.geom.searchChipRects[:0]
+	a.geom.searchInputRects = a.geom.searchInputRects[:0]
 	if r.H < 1 {
 		return
 	}
 	focused := a.focus == focusExplorer
+	drawInputRow := func(y int, prompt, text string, active, isReplace bool) {
+		a.geom.searchInputRects = append(a.geom.searchInputRects, Rect{X: r.X, Y: y, W: r.W, H: 1})
+		inputSt := th.SidebarBg
+		if focused && active {
+			inputSt = th.SidebarSelected
+		}
+		c.Fill(r.X, y, r.W, 1, inputSt)
+		ibg := inputSt.GetBackground()
+		c.Put(r.X+1, y, 2, prompt+" ", th.Prompt.Background(ibg))
+		maxQ := max(0, r.W-5)
+		q := ui.Fit(text, maxQ)
+		end := c.Put(r.X+3, y, maxQ, q, inputSt.Background(ibg))
+		if focused && active {
+			c.Set(end, y, "▏", th.Prompt.Background(ibg))
+		}
+		if text == "" && !(focused && active) {
+			ph := "Search workspace…"
+			if isReplace {
+				ph = "Replace…"
+			}
+			c.Put(r.X+3, y, max(0, r.W-4), ph, th.SidebarMuted.Background(ibg))
+		}
+	}
 	// Row 0: query input.
-	inputSt := th.SidebarBg
-	if focused {
-		inputSt = th.SidebarSelected
-	}
-	c.Fill(r.X, r.Y, r.W, 1, inputSt)
-	ibg := inputSt.GetBackground()
-	c.Put(r.X+1, r.Y, 2, glyphPrompt+" ", th.Prompt.Background(ibg))
-	maxQ := r.W - 5
-	q := ui.Fit(st.Query, maxQ)
-	end := c.Put(r.X+3, r.Y, maxQ, q, inputSt.Background(ibg))
-	if focused {
-		c.Set(end, r.Y, "▏", th.Prompt.Background(ibg))
-	}
-	if st.Query == "" && !focused {
-		c.Put(r.X+3, r.Y, max(0, r.W-4), "Search workspace…", th.SidebarMuted.Background(ibg))
-	}
+	drawInputRow(r.Y, glyphPrompt, st.Query, !st.ReplaceOpen || st.Focus == 0, false)
 	if r.H < 2 {
 		return
 	}
-	// Row 1: option chips (clear, case, regex, include, exclude).
+	row := r.Y + 1
+	if st.ReplaceOpen {
+		drawInputRow(row, "⇄", st.Replace, st.Focus == 1, true)
+		row++
+		if r.H < 3 {
+			return
+		}
+	}
+	// Option chips (clear, case, regex, whole word, include, exclude).
 	type chip struct {
 		id    string
 		label string
@@ -470,6 +693,7 @@ func (a *App) drawSearchPane(c *ui.Canvas, r Rect) {
 		{"clear", "✕", false},
 		{"case", "Aa", st.CaseSensitive},
 		{"regex", ".*", st.Regex},
+		{"word", "ab", st.WholeWord},
 		{"include", "inc", st.Include != ""},
 		{"exclude", "exc", st.Exclude != ""},
 	}
@@ -484,47 +708,64 @@ func (a *App) drawSearchPane(c *ui.Canvas, r Rect) {
 		if ch.on {
 			cst = th.TabActive.Bold(true)
 		}
-		c.Put(x, r.Y+1, w, label, cst)
-		a.geom.searchChipRects = append(a.geom.searchChipRects, Rect{X: x, Y: r.Y + 1, W: w, H: 1})
+		c.Put(x, row, w, label, cst)
+		a.geom.searchChipRects = append(a.geom.searchChipRects, Rect{X: x, Y: row, W: w, H: 1})
 		x += w + 1
 	}
-	if r.H < 3 {
+	row++
+	if row-rectTop(r) >= r.H {
 		return
 	}
-	// Row 2: summary.
+	// Summary row.
 	var summary string
+	multi := len(a.workspaceRoots()) > 1
 	switch {
 	case st.Err != "":
 		summary = "Error: " + st.Err
 	case st.Searching || st.debouncePending:
 		summary = "Searching…"
 	case strings.TrimSpace(st.Query) == "":
-		summary = "Type to search · Alt+C case · Alt+R regex · Ctrl+I/E globs"
+		summary = "Type to search · Aa .* ab · Ctrl+H replace"
 	case len(st.Results) == 0:
 		summary = "No results"
 	default:
 		files := 0
+		seen := map[string]bool{}
 		last := ""
 		for _, m := range st.Results {
-			if m.Path != last {
+			key := itoa(m.Root) + ":" + m.Path
+			if key != last {
 				files++
-				last = m.Path
+				last = key
 			}
+			seen[key] = true
 		}
 		summary = itoa(len(st.Results)) + " results in " + itoa(files) + " files"
+		if multi {
+			rootsHit := 0
+			seenRoots := map[int]bool{}
+			for _, m := range st.Results {
+				if !seenRoots[m.Root] {
+					seenRoots[m.Root] = true
+					rootsHit++
+				}
+			}
+			summary += " · " + itoa(rootsHit) + " folders"
+		}
 	}
 	sumSt := th.SidebarMuted.Background(bg)
 	if st.Err != "" {
 		sumSt = th.DiagError.Background(bg)
 	}
-	c.Put(r.X+2, r.Y+2, max(0, r.W-3), ui.Fit(summary, max(0, r.W-3)), sumSt)
-	if r.H < 4 {
+	c.Put(r.X+2, row, max(0, r.W-3), ui.Fit(summary, max(0, r.W-3)), sumSt)
+	row++
+	top := row
+	visible := r.Y + r.H - top
+	if visible < 1 {
 		return
 	}
 	rows := a.searchRows()
 	st.Rows = rows
-	top := r.Y + 3
-	visible := r.H - 3
 	if len(rows) == 0 {
 		return
 	}
@@ -537,6 +778,10 @@ func (a *App) drawSearchPane(c *ui.Canvas, r Rect) {
 	}
 	st.Scroll = clampInt(st.Scroll, 0, max(0, len(rows)-visible))
 	a.geom.sideRowRects = a.geom.sideRowRects[:0]
+	ind := 0
+	if multi {
+		ind = 2
+	}
 	for i := 0; i < visible; i++ {
 		idx := st.Scroll + i
 		if idx >= len(rows) {
@@ -559,40 +804,59 @@ func (a *App) drawSearchPane(c *ui.Canvas, r Rect) {
 				c.Set(r.X, y, glyphTabAccent, th.TabAccent.Background(rowBg))
 			}
 		}
-		if row.IsFile {
+		if row.IsRoot {
 			collapsed := st.Collapsed != nil && st.Collapsed[row.Path]
 			chev := glyphChevDown
 			if collapsed {
 				chev = glyphChevRight
 			}
 			c.Set(r.X+2, y, chev, muted)
-			ic := fileicons.ForFile(row.Path)
+			ic := fileicons.DirOpen
+			if collapsed {
+				ic = fileicons.DirClosed
+			}
 			cx := r.X + 4
 			cx += drawStyledGlyph(c, cx, y, ic.Glyph, a.iconStyle(ic.Color).Background(rowBg)) + 1
 			countStr := " (" + itoa(row.Count) + ")"
 			c.PutRight(y, r.X+r.W-2, countStr, muted)
 			nameW := max(0, r.X+r.W-2-ui.Width(countStr)-1-cx)
-			c.Put(cx, y, nameW, ui.Fit(row.Path, nameW), textSt.Bold(true))
+			c.Put(cx, y, nameW, ui.Fit(row.Label, nameW), textSt.Bold(true))
+			continue
+		}
+		if row.IsFile {
+			collapsed := st.Collapsed != nil && st.Collapsed[row.Path]
+			chev := glyphChevDown
+			if collapsed {
+				chev = glyphChevRight
+			}
+			c.Set(r.X+2+ind, y, chev, muted)
+			ic := fileicons.ForFile(row.Label)
+			cx := r.X + 4 + ind
+			cx += drawStyledGlyph(c, cx, y, ic.Glyph, a.iconStyle(ic.Color).Background(rowBg)) + 1
+			countStr := " (" + itoa(row.Count) + ")"
+			c.PutRight(y, r.X+r.W-2, countStr, muted)
+			nameW := max(0, r.X+r.W-2-ui.Width(countStr)-1-cx)
+			c.Put(cx, y, nameW, ui.Fit(row.Label, nameW), textSt.Bold(true))
 			continue
 		}
 		m := row.Match
-		c.Put(r.X+4, y, 10, itoa(m.Line)+":"+itoa(m.Col), muted)
-		textW := max(0, r.X+r.W-5-13)
-		// Highlight matched runes within the trimmed line text.
+		lineCol := itoa(m.Line) + ":" + itoa(m.Col)
+		prefixW := 4 + ind
+		textX := r.X + prefixW + max(11, ui.Width(lineCol)+1)
+		c.Put(r.X+prefixW, y, max(3, textX-r.X-prefixW), lineCol, muted)
+		textW := max(0, r.X+r.W-1-textX)
 		text := m.Text
 		positions := map[int]bool{}
 		for _, p := range m.Positions {
 			positions[p] = true
 		}
-		// In regex/case-insensitive modes Positions may be approximate; plain
-		// rendering still works when empty.
 		if len(m.Positions) == 0 {
-			c.Put(r.X+17, y, textW, ui.Fit(text, textW), textSt)
+			c.Put(textX, y, textW, ui.Fit(text, textW), textSt)
 			continue
 		}
 		runes := []rune(text)
-		cx := r.X + 17
-		limit := r.X + 17 + textW
+		cx := textX
+		limit := textX + textW
 		for ri := 0; ri < len(runes) && cx < limit; ri++ {
 			w := ui.Width(string(runes[ri]))
 			if w < 1 {
@@ -610,15 +874,18 @@ func (a *App) drawSearchPane(c *ui.Canvas, r Rect) {
 	}
 }
 
+// rectTop returns r.Y (helper keeping the row bookkeeping readable).
+func rectTop(r Rect) int { return r.Y }
+
 // handleSearchViewMouse handles clicks inside the Search sidebar view:
 // option chips and result rows (click selects; double click activates; file
-// rows also toggle on the chevron).
+// and root rows also toggle on the chevron).
 func (a *App) handleSearchViewMouse(mx, my int, btn tcell.ButtonMask, mods tcell.ModMask, sidebarRect Rect) bool {
 	if btn&tcell.Button1 == 0 {
 		return false
 	}
 	// Option chips.
-	ids := []string{"clear", "case", "regex", "include", "exclude"}
+	ids := []string{"clear", "case", "regex", "word", "include", "exclude"}
 	for i, cr := range a.geom.searchChipRects {
 		if !cr.Contains(mx, my) {
 			continue
@@ -630,20 +897,32 @@ func (a *App) handleSearchViewMouse(mx, my int, btn tcell.ButtonMask, mods tcell
 		st := &a.searchView
 		switch id {
 		case "clear":
-			st.Query = ""
-			st.Results, st.Rows = nil, nil
-			st.Err = ""
-			st.Sel, st.Scroll = 0, 0
-			a.scheduleSidebarSearch()
-		case "case", "regex":
+			a.clearSidebarSearch()
+			st.ReplaceOpen = false
+			st.Focus = 0
+		case "case", "regex", "word":
 			a.toggleSearchOption(id)
 		case "include", "exclude":
 			a.promptSearchGlob(id)
 		}
 		return true
 	}
+	// Inline query / replace inputs: clicking focuses the clicked input.
+	st := &a.searchView
+	for i, ir := range a.geom.searchInputRects {
+		if !ir.Contains(mx, my) {
+			continue
+		}
+		if i == 0 {
+			st.Focus = 0
+		} else if st.ReplaceOpen {
+			st.Focus = 1
+		}
+		return true
+	}
 	// Result rows.
 	rows := a.searchRows()
+	multi := len(a.workspaceRoots()) > 1
 	for i, rr := range a.geom.sideRowRects {
 		if !rr.Contains(mx, my) {
 			continue
@@ -657,10 +936,14 @@ func (a *App) handleSearchViewMouse(mx, my int, btn tcell.ButtonMask, mods tcell
 			mx == a.lastClickX && my == a.lastClickY
 		a.lastClick, a.lastClickX, a.lastClickY = a.now(), mx, my
 		st.Sel = idx
+		chevLimit := sidebarRect.X + 6
+		if multi && rows[idx].IsFile {
+			chevLimit += 2
+		}
 		if dbl {
 			a.activateSearchRow(rows[idx])
-		} else if rows[idx].IsFile && mx < sidebarRect.X+6 {
-			// Clicking the file chevron toggles the group immediately.
+		} else if (rows[idx].IsFile || rows[idx].IsRoot) && mx < chevLimit {
+			// Clicking the row chevron toggles the group immediately.
 			a.activateSearchRow(rows[idx])
 		}
 		return true
@@ -676,4 +959,20 @@ func filepathRelSlash(root, abs string) (string, error) {
 		return "", err
 	}
 	return filepath.ToSlash(rel), nil
+}
+
+// promptSearchDebounce asks for the sidebar search debounce delay in
+// milliseconds (0 restores the 150ms default) and persists it in state.json.
+func (a *App) promptSearchDebounce() {
+	cur := itoa(int(a.searchDebounce() / time.Millisecond))
+	a.openInput("Search debounce delay in ms (0 = default 150ms)", cur, func(in string) {
+		n, err := strconv.Atoi(strings.TrimSpace(in))
+		if err != nil || n < 0 || n > 5000 {
+			a.toast("Invalid debounce delay: "+in, toastWarn)
+			return
+		}
+		a.searchDebounceMs = n
+		a.saveState()
+		a.toast("Search debounce: "+itoa(int(a.searchDebounce()/time.Millisecond))+"ms", toastInfo)
+	})
 }

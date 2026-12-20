@@ -4,25 +4,45 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"sort"
 
 	"github.com/one-editor-new/one-editor-new/internal/theme"
 )
 
-// uiState is persisted in <config>/state.json. It stores small cross-session
-// UI preferences that are not settings, starting with the command palette's
-// most-recently-used command ids.
-type uiState struct {
-	CommandHistory []string `json:"commandHistory,omitempty"`
+// explorerPrefs stores Explorer display toggles in state.json.
+type explorerPrefs struct {
+	ShowHidden     *bool `json:"showHidden,omitempty"`
+	CompactFolders *bool `json:"compactFolders,omitempty"`
+	AutoReveal     *bool `json:"autoReveal,omitempty"`
+	HideGitIgnored *bool `json:"hideGitIgnored,omitempty"`
 }
 
-const maxCommandHistory = 8
+// uiState is persisted in <config>/state.json. It stores small cross-session
+// UI preferences that are not settings: command palette MRU history, recent
+// files, sidebar view, Explorer display toggles, per-workspace expanded
+// folders and favorite workspace folders.
+type uiState struct {
+	CommandHistory   []string            `json:"commandHistory,omitempty"`
+	RecentFiles      []string            `json:"recentFiles,omitempty"`
+	SidebarView      string              `json:"sidebarView,omitempty"`
+	SidebarVisible   *bool               `json:"sidebarVisible,omitempty"`
+	Explorer         *explorerPrefs      `json:"explorer,omitempty"`
+	Expanded         map[string][]string `json:"expanded,omitempty"`
+	Favorites        []string            `json:"favoriteFolders,omitempty"`
+	SearchDebounceMs int                 `json:"searchDebounceMs,omitempty"`
+}
+
+const (
+	maxCommandHistory = 8
+	maxRecentFiles    = 12
+)
 
 func (a *App) statePath() string {
 	return filepath.Join(theme.Dir(), "state.json")
 }
 
 // loadState reads state.json into memory. Missing or corrupt files are ignored
-// (the editor starts with empty history).
+// (the editor starts with defaults).
 func (a *App) loadState() {
 	data, err := os.ReadFile(a.statePath())
 	if err != nil {
@@ -43,11 +63,109 @@ func (a *App) loadState() {
 			break
 		}
 	}
+	seenFile := map[string]bool{}
+	for _, p := range st.RecentFiles {
+		if p == "" || seenFile[p] {
+			continue
+		}
+		seenFile[p] = true
+		a.recentFiles = append(a.recentFiles, p)
+		if len(a.recentFiles) >= maxRecentFiles {
+			break
+		}
+	}
+	switch st.SidebarView {
+	case sidebarExplorer, sidebarSearch, sidebarChanges, sidebarRun, sidebarExtensions:
+		a.sidebarView = st.SidebarView
+	}
+	if st.SidebarVisible != nil {
+		a.sidebarVisible = *st.SidebarVisible
+	}
+	if st.Explorer != nil {
+		if st.Explorer.ShowHidden != nil {
+			a.showHidden = *st.Explorer.ShowHidden
+		}
+		if st.Explorer.CompactFolders != nil {
+			a.compactFolders = *st.Explorer.CompactFolders
+		}
+		if st.Explorer.AutoReveal != nil {
+			a.autoReveal = *st.Explorer.AutoReveal
+		}
+		if st.Explorer.HideGitIgnored != nil {
+			a.hideGitIgnored = *st.Explorer.HideGitIgnored
+		}
+	}
+	seenFav := map[string]bool{}
+	for _, f := range st.Favorites {
+		if f == "" || seenFav[f] {
+			continue
+		}
+		seenFav[f] = true
+		a.favoriteFolders = append(a.favoriteFolders, f)
+	}
+	a.savedExpanded = st.Expanded
+	if st.SearchDebounceMs > 0 {
+		a.searchDebounceMs = st.SearchDebounceMs
+	}
+	a.applySavedExpanded()
+}
+
+// applySavedExpanded restores expanded-folder state for the current workspace
+// from the in-memory copy of state.json.
+func (a *App) applySavedExpanded() {
+	if len(a.savedExpanded) == 0 {
+		return
+	}
+	keys, ok := a.savedExpanded[a.workspaceSessionKey()]
+	if !ok {
+		return
+	}
+	if a.expanded == nil {
+		a.expanded = map[string]bool{}
+	}
+	// Keep the primary root expanded; everything else mirrors the saved keys.
+	a.expanded[""] = true
+	for _, k := range keys {
+		a.expanded[k] = true
+	}
+}
+
+// collectExpanded returns the expanded-map keys of the current workspace.
+func (a *App) collectExpanded() []string {
+	keys := make([]string, 0, len(a.expanded))
+	for k, v := range a.expanded {
+		if v {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // saveState writes state.json atomically, creating the config directory.
 func (a *App) saveState() {
-	st := uiState{CommandHistory: append([]string(nil), a.cmdHistory...)}
+	st := uiState{
+		CommandHistory:   append([]string(nil), a.cmdHistory...),
+		RecentFiles:      append([]string(nil), a.recentFiles...),
+		SidebarView:      a.sidebarView,
+		Favorites:        append([]string(nil), a.favoriteFolders...),
+		SearchDebounceMs: a.searchDebounceMs,
+	}
+	visible := a.sidebarVisible
+	st.SidebarVisible = &visible
+	hidden, compact, reveal, hideIgnored := a.showHidden, a.compactFolders, a.autoReveal, a.hideGitIgnored
+	st.Explorer = &explorerPrefs{ShowHidden: &hidden, CompactFolders: &compact, AutoReveal: &reveal, HideGitIgnored: &hideIgnored}
+	// Merge the current workspace's expanded folders into the saved map.
+	merged := map[string][]string{}
+	for k, v := range a.savedExpanded {
+		merged[k] = v
+	}
+	if key := a.workspaceSessionKey(); key != "" {
+		if keys := a.collectExpanded(); len(keys) > 0 {
+			merged[key] = keys
+		}
+	}
+	st.Expanded = merged
 	data, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return
@@ -96,6 +214,57 @@ func (a *App) recordCommandUse(id string) {
 	a.saveState()
 }
 
+// recordRecentFile moves path to the front of the recent-files list shown by
+// Find File and persists it.
+func (a *App) recordRecentFile(path string) {
+	if path == "" {
+		return
+	}
+	abs, err := filepath.Abs(path)
+	if err == nil {
+		path = abs
+	}
+	next := make([]string, 0, len(a.recentFiles)+1)
+	next = append(next, path)
+	for _, old := range a.recentFiles {
+		if old != path {
+			next = append(next, old)
+		}
+		if len(next) >= maxRecentFiles {
+			break
+		}
+	}
+	a.recentFiles = next
+	a.saveState()
+}
+
+// toggleFavoriteFolder adds or removes root from the favorite folders list.
+func (a *App) toggleFavoriteFolder(root string) bool {
+	if root == "" {
+		return false
+	}
+	for i, f := range a.favoriteFolders {
+		if samePath(f, root) {
+			a.favoriteFolders = append(a.favoriteFolders[:i], a.favoriteFolders[i+1:]...)
+			a.saveState()
+			return false
+		}
+	}
+	a.favoriteFolders = append(a.favoriteFolders, root)
+	a.saveState()
+	return true
+}
+
+// isFavoriteFolder reports whether root is favorited.
+func (a *App) isFavoriteFolder(root string) bool {
+	for _, f := range a.favoriteFolders {
+		if samePath(f, root) {
+			return true
+		}
+	}
+	return false
+}
+
 // openHelpPalette shows quick-open help topics. It is opened by typing "?" in
 // the quick-open or command palette (query is the text typed after "?").
 func (a *App) openHelpPalette(query string) {
@@ -111,11 +280,18 @@ func (a *App) openHelpPalette(query string) {
 		}},
 		{Label: "Find and Replace in Buffer", Detail: "Ctrl+F / Ctrl+R — Alt+C case, Alt+R regex, F3 next", Icon: "\uf002", IconColor: "yellow", Run: func() { a.openFindBar(true) }},
 		{Label: "Search Sidebar", Detail: "Ctrl+Shift+F — type to search the workspace", Icon: "\ue5ff", IconColor: "blue", Run: func() { a.showSidebarView(sidebarSearch) }},
+		{Label: "Search in Files", Detail: "Alt+C case, Alt+R regex, Alt+W word, Ctrl+H replace", Icon: "\uf002", IconColor: "yellow", Run: a.searchHelp},
 		{Label: "Source Control", Detail: "Ctrl+Shift+G — branch and changed files", Icon: glyphBranch, IconColor: "green", Run: func() { a.showSidebarView(sidebarChanges) }},
 		{Label: "Extensions", Detail: "Ctrl+Shift+X — enable/disable plugins", Icon: "\uf12e", IconColor: "mauve", Run: func() { a.showSidebarView(sidebarExtensions) }},
 		{Label: "Explorer File Actions", Detail: "a new file, A new folder, F2 rename, d duplicate, Delete trash", Icon: "\ue5ff", IconColor: "blue", Run: func() {
-			a.toast("In Explorer: a new file · A new folder · F2 rename · d duplicate · Delete trash · right-click for all actions", toastInfo)
+			a.toast("In Explorer: a new file · A new folder · F2 rename · d duplicate · Delete trash · / filter · right-click for all actions", toastInfo)
 		}},
+		{Label: "Explorer Filter", Detail: "/ filters the tree; Esc clears; hidden/compact toggles", Icon: "\uf0b0", IconColor: "blue", Run: func() {
+			a.toast("Explorer: / filter tree · Esc clear · right-click Show Hidden Files / Compact Folders", toastInfo)
+		}},
+		{Label: "Multi-root Workspaces", Detail: "Add/Remove Folder, Save Workspace As (.oen)", Icon: "\uf07b", IconColor: "green", Run: a.addFolderPrompt},
+		{Label: "Clone Repository", Detail: "Git: Clone — git clone into a folder", Icon: "\uf09b", IconColor: "green", Run: a.gitClonePrompt},
+		{Label: "Recent Files", Detail: "Ctrl+P with an empty query lists recent files first", Icon: "\uf1da", IconColor: "blue", Run: a.openFilePalette},
 		{Label: "Settings", Detail: "Ctrl+, — schema-driven settings editor", Icon: "\uf013", IconColor: "yellow", Run: a.openSettingsPalette},
 		{Label: "Menu Bar", Detail: "Alt+Shift+M toggles File/Edit/… menus", Icon: "\uf0c9", IconColor: "blue", Run: a.toggleMenuBar},
 		{Label: "Tab Bar Styles", Detail: "extended (3 rows) / hidden / auto-hide", Icon: "\uf0c9", IconColor: "green", Run: func() {

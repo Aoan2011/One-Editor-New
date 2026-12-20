@@ -82,3 +82,40 @@ func TestBranchStatusAndShow(t *testing.T) {
 		t.Errorf("Branch outside repo = %q", b)
 	}
 }
+
+func TestIgnoredListsIgnoredFiles(t *testing.T) {
+	if !Available() {
+		t.Skip("git not available")
+	}
+	dir := t.TempDir()
+	gitCmd(t, dir, "init")
+	if err := os.WriteFile(filepath.Join(dir, ".gitignore"), []byte("ignored.txt\nigdir/\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "ignored.txt"), []byte("x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "igdir", "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "igdir", "sub", "a.txt"), []byte("y\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "keep.txt"), []byte("z\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	ign := Ignored(dir)
+	if !ign["ignored.txt"] || !ign["igdir/sub/a.txt"] || ign["keep.txt"] {
+		t.Fatalf("ignored = %v", ign)
+	}
+	// Outside a repository the result is empty; Clone rejects empty args.
+	if got := Ignored(t.TempDir()); len(got) != 0 {
+		t.Fatalf("non-repo ignored = %v", got)
+	}
+	if err := Clone("", dir); err == nil {
+		t.Fatal("Clone with empty URL should fail")
+	}
+	if err := Clone("https://example.com/x.git", ""); err == nil {
+		t.Fatal("Clone with empty dir should fail")
+	}
+}

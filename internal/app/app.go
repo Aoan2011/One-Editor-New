@@ -115,8 +115,15 @@ type App struct {
 	th  *theme.Theme
 	cfg config.Settings
 
-	root string // absolute workspace folder
-	w, h int
+	root string // primary workspace folder (roots[0])
+	// Multi-root workspace folders, display names and optional workspace file.
+	roots         []string
+	rootNames     []string
+	workspaceFile string
+	w, h          int
+	// Per-folder git state (multi-root); single-root mirrors keep using
+	// branch/isGit/gitEntries.
+	gitByRoot map[string]*rootGitState
 
 	tabs   []*Tab
 	active int
@@ -131,6 +138,24 @@ type App struct {
 	expanded       map[string]bool
 	files          []string
 	filesLoaded    bool
+	// Multi-root Explorer extras: workspace-wide file list, per-root trees,
+	// display toggles, inline filter and tree display options.
+	workspaceFiles    []fileEntry
+	rootsTree         []*TreeNode
+	showHidden        bool
+	compactFolders    bool
+	hideGitIgnored    bool
+	ignoredByRoot     map[string]map[string]bool
+	treeFilter        string
+	treeFilterEditing bool
+	// Recent files shown by Find File (persisted in state.json).
+	recentFiles []string
+	// autoReveal follows the active tab in the Explorer; revealFunc opens the
+	// platform file manager for "Reveal in File Manager".
+	autoReveal      bool
+	revealFunc      func(path string) error
+	savedExpanded   map[string][]string
+	favoriteFolders []string
 
 	// Workbench shell: activity bar view selection, secondary (AI) sidebar
 	// and per-view selection for non-explorer sidebar views.
@@ -169,8 +194,9 @@ type App struct {
 	searching bool
 
 	// Full sidebar Search view state (query, options, grouped results).
-	searchView   searchViewState
-	searchOptsFn func(root, query string, opts search.Options) ([]search.Match, error)
+	searchView       searchViewState
+	searchOptsFn     func(root, query string, opts search.Options) ([]search.Match, error)
+	searchDebounceMs int // sidebar search debounce override in ms (0 = 150ms)
 
 	// Plugin host (P1 plugin kernel).
 	plugins *plugin.Manager
@@ -246,6 +272,14 @@ type App struct {
 	// trashMove defaults to the OS trash; tests may inject a temporary sink.
 	trashMove func(string) error
 
+	// cloneFn overrides git clone in tests; nil uses internal/git.Clone.
+	cloneFn func(url, dir string) error
+
+	// Single-file window mode (CLI file arguments without a folder): quick open
+	// and the Explorer only list these files and no session is stored.
+	singleFileWindow bool
+	singleFileFiles  []string
+
 	// Command palette MRU history (persisted in state.json).
 	cmdHistory []string
 
@@ -297,6 +331,7 @@ type geometry struct {
 	panelTabRects      []Rect
 	panelRowRects      []Rect
 	searchChipRects    []Rect
+	searchInputRects   []Rect
 	groupRects         []Rect
 	dividerRects       []Rect
 	menuRect           Rect
@@ -335,6 +370,9 @@ func NewWithOptions(scr *term.Screen, cfg config.Settings, root string, opts Opt
 		scr:            scr,
 		cfg:            cfg,
 		root:           root,
+		roots:          []string{root},
+		rootNames:      []string{filepath.Base(root)},
+		gitByRoot:      map[string]*rootGitState{},
 		th:             theme.Load(cfg.Theme),
 		sidebarVisible: cfg.ShowExplorer,
 		sidebarWidth:   cfg.ExplorerWidth,
@@ -346,6 +384,9 @@ func NewWithOptions(scr *term.Screen, cfg config.Settings, root string, opts Opt
 		menuVisible:    cfg.MenuBarVisible(),
 		wrapGoalX:      -1,
 		sidebarView:    sidebarExplorer,
+		compactFolders: true,
+		autoReveal:     true,
+		revealFunc:     defaultReveal,
 		auxWidth:       34,
 		clipRead:       clipboard.ReadText,
 		clipWrite:      clipboard.WriteText,
@@ -537,7 +578,42 @@ func (a *App) OpenPath(path string) error {
 		return err
 	}
 	a.revealInTree(abs)
+	a.applyActiveGit()
+	a.recordRecentFile(abs)
+	a.autoRevealActive()
 	return nil
+}
+
+// OpenFileAt opens path and moves the caret to the 1-based line and rune
+// column (0 leaves the position alone). It backs CLI file:line:col and
+// file:line arguments.
+func (a *App) OpenFileAt(path string, line, col int) error {
+	if err := a.OpenNewFile(path); err != nil {
+		return err
+	}
+	if line > 0 {
+		if t := a.ActiveTab(); t != nil {
+			if col < 1 {
+				col = 1
+			}
+			t.Buf.MoveTo(line-1, col-1, false)
+		}
+	}
+	return nil
+}
+
+// OpenUntitledText opens an unsaved buffer holding text (used for stdin / "-").
+func (a *App) OpenUntitledText(text string) {
+	text = strings.ReplaceAll(text, "\r\n", "\n")
+	lines := []string{""}
+	if text != "" {
+		lines = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	}
+	doc := core.NewDoc("", lines)
+	buf := editor.NewBuffer(doc)
+	buf.Doc.Dirty = text != ""
+	t := a.newTab(buf)
+	a.addTab(t)
 }
 
 // NewScratch opens an empty untitled tab.
@@ -651,6 +727,8 @@ func (a *App) nextTab(delta int) {
 	a.active = ((a.active+delta)%n + n) % n
 	a.comp = nil
 	a.hover = nil
+	a.applyActiveGit()
+	a.autoRevealActive()
 }
 
 // closeAllTabs is used by tests.
@@ -682,8 +760,16 @@ func (a *App) tabRel(t *Tab) string {
 	if t.Buf.Doc.Path == "" {
 		return "untitled"
 	}
-	if rel, err := filepath.Rel(a.root, t.Buf.Doc.Path); err == nil && !strings.HasPrefix(rel, "..") {
-		return filepath.ToSlash(rel)
+	if idx, rel, ok := a.rootForPath(t.Buf.Doc.Path); ok {
+		if len(a.workspaceRoots()) > 1 {
+			if rel == "." || rel == "" {
+				return a.rootName(idx)
+			}
+			return a.rootName(idx) + "/" + rel
+		}
+		if rel != "." && rel != "" {
+			return rel
+		}
 	}
 	return filepath.Base(t.Buf.Doc.Path)
 }
@@ -739,50 +825,111 @@ func (a *App) diagCounts(t *Tab) (errs, warns int) {
 	return errs, warns
 }
 
-// refreshGit reloads branch and status synchronously.
+// refreshGit reloads branch and status synchronously for every workspace
+// folder and mirrors the active folder's state on branch/isGit/gitEntries.
 func (a *App) refreshGit() {
-	if a.root == "" || !git.Available() {
+	roots := a.workspaceRoots()
+	if len(roots) == 0 || a.root == "" || !git.Available() {
 		return
 	}
-	branch := git.Branch(a.root)
-	a.isGit = branch != ""
-	a.branch = branch
-	if !a.isGit {
-		a.gitEntries = map[string]git.Entry{}
-	} else {
-		a.gitEntries = git.Status(a.root)
+	if a.gitByRoot == nil {
+		a.gitByRoot = map[string]*rootGitState{}
 	}
+	for _, root := range roots {
+		branch := git.Branch(root)
+		st := &rootGitState{branch: branch, isGit: branch != ""}
+		if st.isGit {
+			st.entries = git.Status(root)
+		} else {
+			st.entries = map[string]git.Entry{}
+		}
+		a.gitByRoot[root] = st
+	}
+	a.applyActiveGitState()
 	a.gitRefreshAt = a.now()
 	for _, t := range a.tabs {
 		a.updateGitDiff(t)
 	}
 }
 
-// refreshGitAsync runs the git commands off the UI goroutine.
-func (a *App) refreshGitAsync() {
-	if a.root == "" || !git.Available() {
+// applyActiveGit mirrors the active tab's folder git state on the status-bar
+// fields. In single-root workspaces it is a no-op so tests and callers that
+// set branch/gitEntries directly keep working.
+func (a *App) applyActiveGit() {
+	if len(a.roots) <= 1 {
 		return
 	}
-	root := a.root
+	a.applyActiveGitState()
+}
+
+// applyActiveGitState recomputes branch/isGit/gitEntries from gitByRoot.
+func (a *App) applyActiveGitState() {
+	roots := a.workspaceRoots()
+	if len(roots) == 0 {
+		return
+	}
+	root := roots[0]
+	if len(roots) > 1 {
+		if t := a.ActiveTab(); t != nil && t.Buf != nil && t.Buf.Doc.Path != "" {
+			if idx, _, ok := a.rootForPath(t.Buf.Doc.Path); ok && idx < len(roots) {
+				root = roots[idx]
+			}
+		}
+	}
+	st := a.gitByRoot[root]
+	if st == nil {
+		a.branch, a.isGit = "", false
+		a.gitEntries = map[string]git.Entry{}
+		return
+	}
+	a.branch, a.isGit = st.branch, st.isGit
+	if st.entries == nil {
+		a.gitEntries = map[string]git.Entry{}
+	} else {
+		a.gitEntries = st.entries
+	}
+}
+
+// rootGit returns the cached git state for a workspace folder.
+func (a *App) rootGit(root string) *rootGitState {
+	if a.gitByRoot == nil {
+		return nil
+	}
+	return a.gitByRoot[root]
+}
+
+// refreshGitAsync runs the git commands off the UI goroutine.
+func (a *App) refreshGitAsync() {
+	roots := a.workspaceRoots()
+	if len(roots) == 0 || a.root == "" || !git.Available() {
+		return
+	}
 	go func() {
-		branch := git.Branch(root)
-		var entries map[string]git.Entry
-		if branch != "" {
-			entries = git.Status(root)
+		states := make(map[string]*rootGitState, len(roots))
+		for _, root := range roots {
+			branch := git.Branch(root)
+			st := &rootGitState{branch: branch, isGit: branch != ""}
+			if st.isGit {
+				st.entries = git.Status(root)
+			} else {
+				st.entries = map[string]git.Entry{}
+			}
+			states[root] = st
 		}
 		a.Post(func() {
-			wasGit := a.isGit
-			a.branch = branch
-			a.isGit = branch != ""
-			if entries == nil {
-				entries = map[string]git.Entry{}
+			if a.gitByRoot == nil {
+				a.gitByRoot = map[string]*rootGitState{}
 			}
-			changed := !wasGit && a.isGit
-			if !sameEntries(a.gitEntries, entries) {
-				changed = true
+			changed := false
+			for root, st := range states {
+				prev := a.gitByRoot[root]
+				if prev == nil || prev.isGit != st.isGit || prev.branch != st.branch || !sameEntries(prev.entries, st.entries) {
+					changed = true
+				}
+				a.gitByRoot[root] = st
 			}
-			a.gitEntries = entries
 			a.gitRefreshAt = a.now()
+			a.applyActiveGitState()
 			if changed {
 				for _, t := range a.tabs {
 					a.updateGitDiff(t)
@@ -804,19 +951,33 @@ func sameEntries(a, b map[string]git.Entry) bool {
 	return true
 }
 
-// updateGitDiff recomputes the gutter diff of t against HEAD.
+// updateGitDiff recomputes the gutter diff of t against HEAD in the workspace
+// folder that owns the tab.
 func (a *App) updateGitDiff(t *Tab) {
 	t.HasGit = false
 	t.GitDiff = git.LineDiff{}
-	if !a.isGit || t.Buf.Doc.Path == "" {
+	if t.Buf.Doc.Path == "" {
 		return
 	}
-	rel, err := filepath.Rel(a.root, t.Buf.Doc.Path)
-	if err != nil || strings.HasPrefix(rel, "..") {
+	idx, rel, ok := a.rootForPath(t.Buf.Doc.Path)
+	if !ok || rel == "." || rel == "" {
 		return
 	}
-	rel = filepath.ToSlash(rel)
-	old, ok := git.Show(a.root, rel)
+	roots := a.workspaceRoots()
+	if idx >= len(roots) {
+		return
+	}
+	root := roots[idx]
+	isGit := false
+	if st := a.rootGit(root); st != nil && st.isGit {
+		isGit = true
+	} else if len(roots) <= 1 && a.isGit {
+		isGit = true
+	}
+	if !isGit {
+		return
+	}
+	old, ok := git.Show(root, rel)
 	if !ok {
 		return
 	}
@@ -829,6 +990,9 @@ func (a *App) updateGitDiff(t *Tab) {
 }
 
 func (a *App) workspaceName() string {
+	if len(a.roots) > 1 {
+		return a.workspaceMultiName()
+	}
 	if a.root == "" {
 		return "workspace"
 	}

@@ -21,7 +21,7 @@ func (a *App) explorerRow() (TreeRow, bool) {
 
 // explorerRowAbs returns the absolute path of a tree row.
 func (a *App) explorerRowAbs(row TreeRow) string {
-	return filepath.Join(a.root, filepath.FromSlash(row.Node.Rel))
+	return filepath.Join(a.rowRoot(row), filepath.FromSlash(row.Node.Rel))
 }
 
 // explorerRowRel returns the workspace-relative slash path of row's parent
@@ -336,7 +336,7 @@ func (a *App) explorerDuplicate() {
 	a.reloadTree()
 	// Keep the selection on the source row (ttt keeps the original selected),
 	// so duplicating again yields "name copy 2.ext".
-	a.selectTreeRel(row.Node.Rel)
+	a.selectTreeRow(row.Root, row.Node.Rel)
 	a.refreshGit()
 	a.toast("Duplicated as "+filepath.Base(dst), toastInfo)
 }
@@ -430,6 +430,10 @@ func (a *App) explorerCopyPath() {
 
 // openExplorerContextMenu shows the right-click menu for an Explorer row.
 func (a *App) openExplorerContextMenu(row TreeRow, mx, my int) {
+	title := row.Node.Name
+	if row.Depth == 0 {
+		title = a.rootName(row.Root)
+	}
 	items := []menuItem{
 		{Label: "New File…", Hint: "a", Run: a.explorerNewFile},
 		{Label: "New Folder…", Hint: "A", Run: a.explorerNewFolder},
@@ -441,9 +445,50 @@ func (a *App) openExplorerContextMenu(row TreeRow, mx, my int) {
 			menuItem{Label: "Delete (Trash)…", Hint: "Del", Run: a.explorerDelete},
 		)
 	}
-	items = append(items,
-		menuItem{Label: "Copy Path", Hint: "y", Run: a.explorerCopyPath},
-		menuItem{Label: "Refresh", Hint: "r", Run: a.explorerRefresh},
-	)
-	a.openContextMenu(row.Node.Name, items, mx, my)
+	items = append(items, menuItem{Label: "Copy Path", Hint: "y", Run: a.explorerCopyPath})
+	items = append(items, menuItem{Label: "Reveal in File Manager", Run: func() { a.revealPath(a.explorerRowAbs(row)) }})
+	if row.Depth == 0 {
+		rootPath := a.rowRoot(row)
+		items = append(items,
+			menuItem{Label: "Add Folder to Workspace…", Run: a.addFolderPrompt},
+		)
+		if len(a.workspaceRoots()) > 1 {
+			rootIdx := row.Root
+			items = append(items, menuItem{Label: "Remove Folder from Workspace", Run: func() {
+				if err := a.removeWorkspaceFolder(rootIdx); err != nil {
+					a.toast("Remove folder: "+err.Error(), toastError)
+				}
+			}})
+		}
+		fav := "Add Folder to Favorites"
+		if a.isFavoriteFolder(rootPath) {
+			fav = "Remove Folder from Favorites"
+		}
+		items = append(items, menuItem{Label: fav, Run: func() {
+			if a.toggleFavoriteFolder(rootPath) {
+				a.toast("Added "+a.rootDisplayName(rootPath)+" to favorites", toastInfo)
+			} else {
+				a.toast("Removed "+a.rootDisplayName(rootPath)+" from favorites", toastInfo)
+			}
+		}})
+		hidden := "Show Hidden Files"
+		if a.showHidden {
+			hidden = "Hide Hidden Files"
+		}
+		compact := "Enable Compact Folders"
+		if a.compactFolders {
+			compact = "Disable Compact Folders"
+		}
+		ignored := "Hide Git-Ignored Files"
+		if a.hideGitIgnored {
+			ignored = "Show Git-Ignored Files"
+		}
+		items = append(items,
+			menuItem{Label: hidden, Run: a.toggleHiddenFiles},
+			menuItem{Label: compact, Run: a.toggleCompactFolders},
+			menuItem{Label: ignored, Run: a.toggleGitIgnored},
+		)
+	}
+	items = append(items, menuItem{Label: "Refresh", Hint: "r", Run: a.explorerRefresh})
+	a.openContextMenu(title, items, mx, my)
 }

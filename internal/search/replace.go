@@ -104,6 +104,9 @@ func ReplaceWithOptions(root, query, replacement string, opts Options) (ReplaceR
 				continue
 			}
 			positions := Occurrences(body, query, caseSensitive)
+			if opts.WholeWord {
+				positions = occurrencesWholeWord(body, query, caseSensitive)
+			}
 			if len(positions) > 0 {
 				lines[i] = replaceLiteral(body, query, replacement, positions) + suffix
 				total += len(positions)

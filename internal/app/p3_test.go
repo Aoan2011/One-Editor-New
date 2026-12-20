@@ -379,8 +379,8 @@ func TestSidebarSearchViewResultsOptionsAndTree(t *testing.T) {
 			t.Fatalf("search sidebar missing %q\n%s", want, out)
 		}
 	}
-	if len(a.geom.searchChipRects) != 5 {
-		t.Fatalf("chip rects = %d, want 5", len(a.geom.searchChipRects))
+	if len(a.geom.searchChipRects) != 6 {
+		t.Fatalf("chip rects = %d, want 6", len(a.geom.searchChipRects))
 	}
 
 	// Alt+C toggles case sensitivity: only lowercase beta remains (4 matches).

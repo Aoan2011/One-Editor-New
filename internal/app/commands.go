@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -13,24 +14,109 @@ func (a *App) openFilePalette() {
 	if !a.filesLoaded {
 		a.refreshTree()
 	}
-	items := make([]PaletteItem, 0, len(a.files))
-	for _, rel := range a.files {
-		relCopy := rel
-		base := filepath.Base(rel)
-		dir := filepath.ToSlash(filepath.Dir(rel))
-		if dir == "." {
-			dir = ""
+	roots := a.workspaceRoots()
+	multi := len(roots) > 1
+	if a.singleFileWindow {
+		items := make([]PaletteItem, 0, len(a.singleFileFiles))
+		for _, f := range a.singleFileFiles {
+			path := f
+			ic := fileicons.ForFile(path)
+			items = append(items, PaletteItem{
+				Label:     filepath.Base(path),
+				Detail:    filepath.ToSlash(filepath.Dir(path)),
+				Icon:      ic.Glyph,
+				IconColor: ic.Color,
+				Run: func() {
+					if err := a.OpenPath(path); err != nil {
+						a.toast("Cannot open "+filepath.Base(path)+": "+err.Error(), toastError)
+					}
+				},
+			})
 		}
-		ic := fileicons.ForFile(rel)
+		a.openPalette("Find File", "files", items)
+		return
+	}
+	items := make([]PaletteItem, 0, len(a.workspaceFiles)+len(a.recentFiles))
+	// Recent files come first on an empty query so pressing Ctrl+P and Enter
+	// reopens the last file; they are skipped from the workspace list below so
+	// filtering never shows duplicates.
+	inWorkspace := map[string]bool{}
+	for _, entry := range a.workspaceFiles {
+		if entry.Root < 0 || entry.Root >= len(roots) {
+			continue
+		}
+		inWorkspace[filepath.Clean(filepath.Join(roots[entry.Root], filepath.FromSlash(entry.Rel)))] = true
+	}
+	seenRecent := map[string]bool{}
+	for _, rp := range a.recentFiles {
+		p := filepath.Clean(rp)
+		if seenRecent[p] || rp == "" {
+			continue
+		}
+		if fi, err := os.Stat(p); err != nil || fi.IsDir() {
+			continue
+		}
+		seenRecent[p] = true
+		path := p
+		ic := fileicons.ForFile(path)
+		detail := filepath.ToSlash(filepath.Dir(path))
+		if idx, rel, ok := a.rootForPath(path); ok {
+			dir := slashDir(rel)
+			if multi {
+				detail = a.rootName(idx)
+				if dir != "" {
+					detail += "/" + dir
+				}
+			} else {
+				detail = dir
+			}
+		}
 		items = append(items, PaletteItem{
-			Label:     base,
-			Detail:    dir,
+			Label:     filepath.Base(path),
+			Detail:    detail,
 			Icon:      ic.Glyph,
 			IconColor: ic.Color,
 			Run: func() {
-				path := filepath.Join(a.root, filepath.FromSlash(relCopy))
 				if err := a.OpenPath(path); err != nil {
-					a.toast("Cannot open "+relCopy+": "+err.Error(), toastError)
+					a.toast("Cannot open "+filepath.Base(path)+": "+err.Error(), toastError)
+				}
+			},
+		})
+	}
+	for _, entry := range a.workspaceFiles {
+		entry := entry
+		if entry.Root < 0 || entry.Root >= len(roots) {
+			continue
+		}
+		full := filepath.Clean(filepath.Join(roots[entry.Root], filepath.FromSlash(entry.Rel)))
+		if seenRecent[full] {
+			continue
+		}
+		base := filepath.Base(entry.Rel)
+		dir := filepath.ToSlash(filepath.Dir(entry.Rel))
+		if dir == "." {
+			dir = ""
+		}
+		detail := dir
+		if multi {
+			detail = a.rootName(entry.Root)
+			if dir != "" {
+				detail += "/" + dir
+			}
+		}
+		ic := fileicons.ForFile(entry.Rel)
+		items = append(items, PaletteItem{
+			Label:     base,
+			Detail:    detail,
+			Icon:      ic.Glyph,
+			IconColor: ic.Color,
+			Run: func() {
+				if entry.Root < 0 || entry.Root >= len(roots) {
+					return
+				}
+				path := filepath.Join(roots[entry.Root], filepath.FromSlash(entry.Rel))
+				if err := a.OpenPath(path); err != nil {
+					a.toast("Cannot open "+entry.Rel+": "+err.Error(), toastError)
 				}
 			},
 		})
@@ -38,10 +124,22 @@ func (a *App) openFilePalette() {
 	a.openPalette("Find File", "files", items)
 }
 
-// openLocation opens a workspace-relative path and moves the caret to the
-// 1-based line and rune column.
+// openLocation opens a path relative to the primary workspace folder and
+// moves the caret to the 1-based line and rune column.
 func (a *App) openLocation(rel string, line, col int) {
-	path := filepath.Join(a.root, filepath.FromSlash(rel))
+	a.openLocationInRoot(0, rel, line, col)
+}
+
+// openLocationInRoot opens rel under workspace folder root at line/col.
+func (a *App) openLocationInRoot(root int, rel string, line, col int) {
+	roots := a.workspaceRoots()
+	if root < 0 || root >= len(roots) {
+		root = 0
+	}
+	if len(roots) == 0 {
+		return
+	}
+	path := filepath.Join(roots[root], filepath.FromSlash(rel))
 	if err := a.OpenPath(path); err != nil {
 		a.toast("Cannot open "+rel+": "+err.Error(), toastError)
 		return
@@ -72,6 +170,8 @@ func (a *App) openBufferPalette() {
 				a.focus = focusEditor
 				a.hover = nil
 				a.comp = nil
+				a.applyActiveGit()
+				a.autoRevealActive()
 			},
 		})
 	}
@@ -176,4 +276,21 @@ func (a *App) openKeymapPalette() {
 		}},
 	)
 	a.openPalette("Keymaps ("+a.cfg.KeymapPreset+" preset) — Enter edit · Del remove", "keymaps", items)
+}
+
+// openOutlinePalette lists document symbols for the active tab. Symbol data
+// comes from language servers (P6); until then it explains the placeholder so
+// the Outline entry point is discoverable.
+func (a *App) openOutlinePalette() {
+	t := a.ActiveTab()
+	var items []PaletteItem
+	if t == nil {
+		items = []PaletteItem{{Label: "No active file", Detail: "open a file to see its outline", Icon: "\uf121", IconColor: "blue"}}
+	} else {
+		name := tabName(t)
+		items = []PaletteItem{{Label: "No symbols available", Detail: name + " — Outline is populated by language servers (P6)", Icon: "\uf121", IconColor: "blue", Run: func() {
+			a.toast("Outline: symbol data arrives with language servers (P6)", toastInfo)
+		}}}
+	}
+	a.openPalette("Outline", "outline", items)
 }

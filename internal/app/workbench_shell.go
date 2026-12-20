@@ -95,6 +95,7 @@ func (a *App) showSidebarView(view string) {
 			a.scheduleSidebarSearch()
 		}
 	}
+	a.saveState()
 }
 
 // selectActivityView handles an activity bar click: clicking the active view
@@ -105,6 +106,7 @@ func (a *App) selectActivityView(view string) {
 		if a.focus == focusExplorer {
 			a.focus = focusEditor
 		}
+		a.saveState()
 		return
 	}
 	a.showSidebarView(view)
@@ -233,20 +235,48 @@ func (a *App) clampSideSel(visible int) {
 	a.sideScroll = clampInt(a.sideScroll, 0, maxScroll)
 }
 
-// changeEntry is one changed file shown by the Source Control view.
+// changeEntry is one changed file shown by the Source Control view, or a
+// workspace-folder header row in multi-root workspaces.
 type changeEntry struct {
-	Rel  string
-	Code byte
+	Rel      string
+	Code     byte
+	Root     int
+	Header   bool
+	RootName string
 }
 
-// changeEntries lists git-changed files relative to the workspace root sorted
-// by path.
+// changeEntries lists git-changed files sorted by path. Single-root
+// workspaces read the mirrored gitEntries map; multi-root workspaces emit a
+// folder header row per repository with changes.
 func (a *App) changeEntries() []changeEntry {
-	out := make([]changeEntry, 0, len(a.gitEntries))
-	for rel, e := range a.gitEntries {
-		out = append(out, changeEntry{Rel: rel, Code: e.Code})
+	roots := a.workspaceRoots()
+	if len(roots) <= 1 {
+		out := make([]changeEntry, 0, len(a.gitEntries))
+		for rel, e := range a.gitEntries {
+			out = append(out, changeEntry{Rel: rel, Code: e.Code})
+		}
+		sort.Slice(out, func(i, j int) bool { return out[i].Rel < out[j].Rel })
+		return out
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Rel < out[j].Rel })
+	var out []changeEntry
+	for i, root := range roots {
+		st := a.rootGit(root)
+		if st == nil || !st.isGit {
+			continue
+		}
+		if len(st.entries) == 0 {
+			continue
+		}
+		var rels []string
+		for rel := range st.entries {
+			rels = append(rels, rel)
+		}
+		sort.Strings(rels)
+		out = append(out, changeEntry{Root: i, Header: true, RootName: a.rootName(i)})
+		for _, rel := range rels {
+			out = append(out, changeEntry{Root: i, Rel: rel, Code: st.entries[rel].Code})
+		}
+	}
 	return out
 }
 
@@ -270,9 +300,20 @@ func (a *App) activateSideRow(idx int) {
 		if idx < 0 || idx >= len(list) {
 			return
 		}
-		path := filepath.Join(a.root, filepath.FromSlash(list[idx].Rel))
+		row := list[idx]
+		if row.Header {
+			return
+		}
+		roots := a.workspaceRoots()
+		if row.Root < 0 || row.Root >= len(roots) {
+			row.Root = 0
+		}
+		if len(roots) == 0 {
+			return
+		}
+		path := filepath.Join(roots[row.Root], filepath.FromSlash(row.Rel))
 		if err := a.OpenPath(path); err != nil {
-			a.toast("Cannot open "+list[idx].Rel+": "+err.Error(), toastError)
+			a.toast("Cannot open "+row.Rel+": "+err.Error(), toastError)
 		}
 	case sidebarRun:
 		a.toast("Run and Debug arrives with the debugger milestone (P7)", toastInfo)
@@ -421,6 +462,14 @@ func (a *App) drawChangesPane(c *ui.Canvas, r Rect) {
 			if a.focus == focusExplorer {
 				c.Set(r.X, y, glyphTabAccent, th.TabAccent.Background(rowBg))
 			}
+		}
+		if row.Header {
+			name := row.RootName
+			if name == "" {
+				name = a.rootName(row.Root)
+			}
+			c.Put(r.X+2, y, max(0, r.W-4), ui.Fit(name, max(0, r.W-4)), textSt.Bold(true))
+			continue
 		}
 		ic := fileicons.ForFile(row.Rel)
 		cx := r.X + 2

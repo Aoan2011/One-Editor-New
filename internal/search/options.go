@@ -19,7 +19,7 @@ import (
 type Options struct {
 	Regex         bool     // treat query as a regular expression
 	CaseSensitive bool     // force case-sensitive; false allows smart-case (an upper-case rune in the query forces case-sensitivity)
-	WholeWord     bool     // reserved (not required to work; ignore if unused)
+	WholeWord     bool     // match only whole words (word = letter/digit/underscore run)
 	Include       []string // glob patterns; when non-empty only matching paths are searched
 	Exclude       []string // glob patterns; matching paths are skipped
 	Max           int      // line match cap; <=0 means DefaultMax
@@ -105,17 +105,67 @@ func caseSensitiveFor(query string, opts Options) bool {
 
 // compileRegex compiles query for regex mode. When case sensitivity is not
 // forced and the query has no upper-case rune, an inline (?i) flag is added so
-// matching follows the same smart-case rule as literal mode.
+// matching follows the same smart-case rule as literal mode. WholeWord wraps
+// the pattern in word boundaries.
 func compileRegex(query string, opts Options) (*regexp.Regexp, error) {
 	pattern := query
 	if !caseSensitiveFor(query, opts) {
 		pattern = "(?i)" + pattern
+	}
+	if opts.WholeWord {
+		pattern = `\b(?:` + pattern + `)\b`
 	}
 	re, err := regexp.Compile(pattern)
 	if err != nil {
 		return nil, fmt.Errorf("invalid regex: %w", err)
 	}
 	return re, nil
+}
+
+// isWordRune reports whether r is part of a word for WholeWord matching.
+func isWordRune(r rune) bool {
+	return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r)
+}
+
+// occurrencesWholeWord returns the rune columns where query starts in line as
+// whole words: the runes immediately before and after each occurrence must not
+// be word runes.
+func occurrencesWholeWord(line, query string, caseSensitive bool) []int {
+	all := Occurrences(line, query, caseSensitive)
+	if len(all) == 0 {
+		return nil
+	}
+	lr := []rune(line)
+	qn := len([]rune(query))
+	var out []int
+	for _, pos := range all {
+		if pos > 0 && isWordRune(lr[pos-1]) {
+			continue
+		}
+		if end := pos + qn; end < len(lr) && isWordRune(lr[end]) {
+			continue
+		}
+		out = append(out, pos)
+	}
+	return out
+}
+
+// matchLineWhole is matchLine restricted to whole-word occurrences.
+func matchLineWhole(path string, lineNo int, rawText, query string, caseSensitive bool) (Match, bool) {
+	left := strings.TrimLeftFunc(rawText, unicode.IsSpace)
+	lead := utf8.RuneCountInString(rawText) - utf8.RuneCountInString(left)
+	text := strings.TrimRightFunc(left, unicode.IsSpace)
+	positions := occurrencesWholeWord(text, query, caseSensitive)
+	if len(positions) == 0 {
+		return Match{}, false
+	}
+	return Match{
+		Path:      path,
+		Line:      lineNo,
+		Col:       lead + positions[0] + 1,
+		Text:      text,
+		Positions: positions,
+	}, true
 }
 
 // regexPositions returns the rune offsets in text where every non-overlapping
@@ -209,6 +259,8 @@ func findGoWithOptions(root, query string, opts Options) []Match {
 			)
 			if re != nil {
 				m, ok = matchLineRegex(rel, i+1, line, re)
+			} else if opts.WholeWord {
+				m, ok = matchLineWhole(rel, i+1, line, query, caseSensitive)
 			} else {
 				m, ok = matchLine(rel, i+1, line, query, caseSensitive)
 			}
@@ -254,7 +306,7 @@ func FindChecked(root, query string, opts Options) (matches []Match, err error) 
 		}
 		caseSensitive := caseSensitiveFor(query, opts)
 		if bin, lerr := exec.LookPath("rg"); lerr == nil {
-			if matches, ok := findWithRG(bin, root, query, caseSensitive, max); ok {
+			if matches, ok := findWithRG(bin, root, query, caseSensitive, opts.WholeWord, max); ok {
 				return matches, nil
 			}
 		}

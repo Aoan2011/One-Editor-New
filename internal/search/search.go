@@ -22,6 +22,9 @@ import (
 
 // Match is one line containing at least one occurrence of the query.
 type Match struct {
+	// Root indexes the workspace folder when results from several folders are
+	// merged; single-folder searches leave it zero.
+	Root      int
 	Path      string // slash-separated path relative to the workspace root
 	Line      int    // 1-based line number
 	Col       int    // 1-based rune column of the first occurrence on the line
@@ -98,7 +101,7 @@ func Find(root, query string, max int) []Match {
 	}
 	caseSensitive := SmartCase(query)
 	if bin, err := exec.LookPath("rg"); err == nil {
-		if matches, ok := findWithRG(bin, root, query, caseSensitive, max); ok {
+		if matches, ok := findWithRG(bin, root, query, caseSensitive, false, max); ok {
 			return matches
 		}
 	}
@@ -107,10 +110,13 @@ func Find(root, query string, max int) []Match {
 
 // rgArgs builds the ripgrep invocation for a literal smart-case search rooted
 // at the current directory.
-func rgArgs(query string, caseSensitive bool) []string {
+func rgArgs(query string, caseSensitive, wholeWord bool) []string {
 	args := []string{
 		"--line-number", "--column", "--no-heading", "--color=never",
 		"--with-filename", "--no-messages", "--fixed-strings",
+	}
+	if wholeWord {
+		args = append(args, "--word-regexp")
 	}
 	if caseSensitive {
 		args = append(args, "--case-sensitive")
@@ -123,10 +129,10 @@ func rgArgs(query string, caseSensitive bool) []string {
 
 // findWithRG runs ripgrep under root. ok is false when rg could not produce a
 // trustworthy result, which tells the caller to use the Go fallback.
-func findWithRG(bin, root, query string, caseSensitive bool, max int) ([]Match, bool) {
+func findWithRG(bin, root, query string, caseSensitive, wholeWord bool, max int) ([]Match, bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	cmd := exec.CommandContext(ctx, bin, rgArgs(query, caseSensitive)...)
+	cmd := exec.CommandContext(ctx, bin, rgArgs(query, caseSensitive, wholeWord)...)
 	cmd.Dir = root
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

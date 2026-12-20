@@ -26,6 +26,13 @@ func SkipDir(name string) bool {
 // Walk lists files under root as slash-separated relative paths, skipping VCS
 // metadata, dependency and build folders. The result is capped at max entries.
 func Walk(root string, max int) []string {
+	return WalkOpts(root, max, false)
+}
+
+// WalkOpts is Walk with an option to include hidden (dot-prefixed) folders
+// and files. .git is always skipped; dependency and build folders stay
+// skipped.
+func WalkOpts(root string, max int, includeHidden bool) []string {
 	if max <= 0 {
 		max = 20000
 	}
@@ -38,7 +45,7 @@ func Walk(root string, max int) []string {
 			return filepath.SkipAll
 		}
 		if d.IsDir() {
-			if path != root && SkipDir(d.Name()) {
+			if path != root && skipForExplorer(d.Name(), includeHidden) {
 				return filepath.SkipDir
 			}
 			return nil
@@ -57,10 +64,27 @@ func Walk(root string, max int) []string {
 	return out
 }
 
+// skipForExplorer decides whether a directory is hidden from the Explorer
+// walk. With includeHidden, dot-folders other than .git become visible.
+func skipForExplorer(name string, includeHidden bool) bool {
+	if name == ".git" {
+		return true
+	}
+	if includeHidden && strings.HasPrefix(name, ".") {
+		return false
+	}
+	return SkipDir(name)
+}
+
 // WalkDirs lists directories under root as slash-separated relative paths
 // under the same skip rules as Walk, including empty directories. The root
 // itself is not included.
 func WalkDirs(root string, max int) []string {
+	return WalkDirsOpts(root, max, false)
+}
+
+// WalkDirsOpts is WalkDirs with an option to include hidden folders.
+func WalkDirsOpts(root string, max int, includeHidden bool) []string {
 	if max <= 0 {
 		max = 5000
 	}
@@ -70,7 +94,7 @@ func WalkDirs(root string, max int) []string {
 			return nil
 		}
 		if d.IsDir() {
-			if path != root && SkipDir(d.Name()) {
+			if path != root && skipForExplorer(d.Name(), includeHidden) {
 				return filepath.SkipDir
 			}
 			if path == root {

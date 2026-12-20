@@ -303,8 +303,12 @@ func (a *App) openFolderPrompt() {
 			a.toast("Not a folder: "+abs, toastError)
 			return
 		}
+		a.roots = []string{abs}
+		a.rootNames = []string{filepath.Base(abs)}
 		a.root = abs
+		a.workspaceFile = ""
 		a.expanded = map[string]bool{"": true}
+		a.applySavedExpanded()
 		a.filesLoaded = false
 		a.treeSel = 0
 		a.treeScroll = 0

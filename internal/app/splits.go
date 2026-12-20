@@ -63,6 +63,7 @@ func (a *App) syncGroup() {
 	g := a.groups[a.activeGroup]
 	g.Tabs = a.tabs
 	g.Active = a.active
+	a.applyActiveGit()
 }
 
 // switchGroup focuses group i and loads its tabs.
@@ -86,6 +87,7 @@ func (a *App) switchGroup(i int) {
 	if a.findBar != nil {
 		a.closeFindBar()
 	}
+	a.autoRevealActive()
 }
 
 // groupOf returns the group containing tab, if any.
@@ -703,7 +705,7 @@ func (a *App) openExplorerFileToSide() {
 		a.toast("Select a file, not a folder", toastInfo)
 		return
 	}
-	a.openPathToSide(filepath.Join(a.root, filepath.FromSlash(row.Node.Rel)))
+	a.openPathToSide(filepath.Join(a.rowRoot(row), filepath.FromSlash(row.Node.Rel)))
 }
 
 // moveTabToOtherGroup moves the active tab to the other group (creating a

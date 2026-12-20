@@ -380,6 +380,7 @@ func (a *App) mouseTabClickIn(g *Group, i int, r Rect, mx int) {
 	a.dragFrom = g
 	a.dragStartX, a.dragStartY = mx, r.Y
 	a.dragMoved = false
+	a.autoRevealActive()
 }
 
 // finishTabDrag drops the dragged tab at (mx, my): reordering within a group,
@@ -515,6 +516,7 @@ func (a *App) focusGroupAfterMove(dst *Group) {
 	if a.findBar != nil {
 		a.closeFindBar()
 	}
+	a.autoRevealActive()
 }
 
 // editorLineAt maps a screen row offset inside the editor to the logical

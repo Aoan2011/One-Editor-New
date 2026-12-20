@@ -113,7 +113,8 @@ func decodeLayout(sl *sessionLayout, groups []*Group) *splitNode {
 // plugin tabs are never stored, and a workspace with no text tabs clears its
 // record.
 func (a *App) saveSession() {
-	if !a.cfg.RestoreTabs || a.sessionPaused || a.root == "" {
+	key := a.workspaceSessionKey()
+	if !a.cfg.RestoreTabs || a.sessionPaused || key == "" || a.singleFileWindow {
 		return
 	}
 	a.ensureGroup()
@@ -144,13 +145,13 @@ func (a *App) saveSession() {
 		index[g] = len(kept)
 		kept = append(kept, keptGroup{g: g, tabs: tabs})
 	}
-	path := sessionPath(a.root)
+	path := sessionPath(key)
 	if len(kept) == 0 {
 		_ = os.Remove(path)
 		return
 	}
 	sf := sessionFile{
-		Root:    a.root,
+		Root:    key,
 		SavedAt: time.Now(),
 	}
 	total := 0
@@ -291,10 +292,11 @@ func loadSessionFile(root string) (*sessionFile, bool) {
 // CLI files take precedence, so callers skip this when files are passed.
 // It reports whether anything was restored.
 func (a *App) RestoreSession() bool {
-	if !a.cfg.RestoreTabs || a.root == "" {
+	key := a.workspaceSessionKey()
+	if !a.cfg.RestoreTabs || key == "" {
 		return false
 	}
-	sf, ok := loadSessionFile(a.root)
+	sf, ok := loadSessionFile(key)
 	if !ok {
 		return false
 	}
@@ -446,8 +448,8 @@ func pruneTree(n *splitNode, mapping map[*Group]int) *splitNode {
 // until the next launch (Session: Clear Saved Tabs).
 func (a *App) clearSession() {
 	a.sessionPaused = true
-	if a.root != "" {
-		_ = os.Remove(sessionPath(a.root))
+	if key := a.workspaceSessionKey(); key != "" {
+		_ = os.Remove(sessionPath(key))
 	}
 	a.toast("Cleared saved session tabs", toastInfo)
 }

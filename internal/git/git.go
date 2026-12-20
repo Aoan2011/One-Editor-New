@@ -22,6 +22,38 @@ func Available() bool {
 	return err == nil
 }
 
+// Clone runs "git clone <url> <dir>". The error includes combined git output
+// (trimmed) when the clone fails.
+func Clone(url, dir string) error {
+	if strings.TrimSpace(url) == "" {
+		return &cloneError{msg: "empty repository URL"}
+	}
+	if strings.TrimSpace(dir) == "" {
+		return &cloneError{msg: "empty target directory"}
+	}
+	cmd := exec.Command("git", "clone", "--", url, dir)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	if err := cmd.Run(); err != nil {
+		msg := strings.TrimSpace(out.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		// Keep only the last lines so toasts stay readable.
+		lines := strings.Split(msg, "\n")
+		if len(lines) > 3 {
+			lines = lines[len(lines)-3:]
+		}
+		return &cloneError{msg: strings.Join(lines, "; ")}
+	}
+	return nil
+}
+
+type cloneError struct{ msg string }
+
+func (e *cloneError) Error() string { return e.msg }
+
 // Branch returns the current branch, a short commit on a detached HEAD, or ""
 // when dir is not inside a repository.
 func Branch(dir string) string {
@@ -95,6 +127,26 @@ func displayCode(x, y byte) byte {
 		return 'A'
 	}
 	return 'M'
+}
+
+// Ignored returns the repository-relative slash paths of files ignored by
+// .gitignore (and other exclude rules). It returns an empty map outside a
+// repository or when git fails.
+func Ignored(dir string) map[string]bool {
+	out := map[string]bool{}
+	if dir == "" {
+		return out
+	}
+	res, err := run(dir, "ls-files", "-z", "--others", "--ignored", "--exclude-standard")
+	if err != nil || res == "" {
+		return out
+	}
+	for _, rec := range strings.Split(res, "\x00") {
+		if rec != "" {
+			out[rec] = true
+		}
+	}
+	return out
 }
 
 // Show returns the lines of rel as committed in HEAD. ok is false for new

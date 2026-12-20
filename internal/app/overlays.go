@@ -232,7 +232,7 @@ func (a *App) openGrepPalette() {
 // openGrepPaletteQuery opens the live workspace grep palette with an initial
 // query (typing in the Search sidebar view starts one).
 func (a *App) openGrepPaletteQuery(initial string) {
-	if a.root == "" {
+	if len(a.workspaceRoots()) == 0 || a.root == "" {
 		a.toast("No workspace folder to search", toastWarn)
 		return
 	}
@@ -244,8 +244,9 @@ func (a *App) openGrepPaletteQuery(initial string) {
 	}
 }
 
-// scheduleGrep starts an async search for the palette query. Older in-flight
-// searches are ignored through the sequence counter.
+// scheduleGrep starts an async search for the palette query across every
+// workspace folder. Older in-flight searches are ignored through the sequence
+// counter.
 func (a *App) scheduleGrep() {
 	p := a.palette
 	if p == nil || p.Kind != "grep" {
@@ -256,7 +257,8 @@ func (a *App) scheduleGrep() {
 	seq := a.searchSeq
 	p.All, p.Items = nil, nil
 	p.Sel, p.Scroll = 0, 0
-	if strings.TrimSpace(query) == "" || a.root == "" {
+	roots := a.workspaceRoots()
+	if strings.TrimSpace(query) == "" || len(roots) == 0 || a.root == "" {
 		a.searching = false
 		return
 	}
@@ -264,10 +266,25 @@ func (a *App) scheduleGrep() {
 	if fn == nil {
 		fn = search.Find
 	}
-	root := a.root
+	rootsCopy := append([]string(nil), roots...)
 	a.searching = true
 	go func() {
-		matches := fn(root, query, grepLimit)
+		var matches []search.Match
+		remaining := grepLimit
+		for i, root := range rootsCopy {
+			if remaining <= 0 {
+				break
+			}
+			found := fn(root, query, remaining)
+			for _, m := range found {
+				m.Root = i
+				matches = append(matches, m)
+				remaining--
+				if remaining <= 0 {
+					break
+				}
+			}
+		}
 		a.Post(func() {
 			if seq != a.searchSeq || a.palette != p || a.palette.Kind != "grep" || string(a.palette.Query) != query {
 				return
@@ -283,17 +300,22 @@ func (a *App) applyGrepMatches(matches []search.Match) {
 	if p == nil {
 		return
 	}
+	multi := len(a.workspaceRoots()) > 1
 	items := make([]PaletteItem, 0, len(matches))
 	for _, m := range matches {
 		hit := m
 		ic := fileicons.ForFile(hit.Path)
+		detail := hit.Path + ":" + itoa(hit.Line)
+		if multi {
+			detail = a.rootName(hit.Root) + "/" + detail
+		}
 		items = append(items, PaletteItem{
 			Label:     hit.Text,
-			Detail:    hit.Path + ":" + itoa(hit.Line),
+			Detail:    detail,
 			Icon:      ic.Glyph,
 			IconColor: ic.Color,
 			Positions: hit.Positions,
-			Run:       func() { a.openLocation(hit.Path, hit.Line, hit.Col) },
+			Run:       func() { a.openLocationInRoot(hit.Root, hit.Path, hit.Line, hit.Col) },
 		})
 	}
 	p.All = items

@@ -203,6 +203,7 @@ func (a *App) toggleSidebar() {
 	a.whichKey = nil
 	a.comp = nil
 	a.hover = nil
+	a.saveState()
 }
 
 // setClipboard stores text in the internal fallback buffer and writes it to
@@ -369,6 +370,14 @@ func (a *App) handleEditorKey(ev *tcell.EventKey) {
 }
 
 func (a *App) handleExplorerKey(ev *tcell.EventKey) {
+	if a.treeFilterEditing {
+		a.handleTreeFilterKey(ev)
+		return
+	}
+	if ev.Key() == tcell.KeyEscape && a.treeFilter != "" {
+		a.cancelTreeFilter(false)
+		return
+	}
 	switch ev.Key() {
 	case tcell.KeyEscape:
 		a.focus = focusEditor
@@ -383,9 +392,10 @@ func (a *App) handleExplorerKey(ev *tcell.EventKey) {
 	case tcell.KeyEnter:
 		a.activateTree(a.treeSel)
 	case tcell.KeyLeft:
-		if a.treeSel < len(a.tree) && a.tree[a.treeSel].Node.Dir && a.expanded[a.tree[a.treeSel].Node.Rel] && a.tree[a.treeSel].Depth > 0 {
+		multiRoot := len(a.workspaceRoots()) > 1
+		if a.treeSel < len(a.tree) && a.tree[a.treeSel].Node.Dir && a.isExpanded(a.tree[a.treeSel].Root, a.tree[a.treeSel].Node.Rel) && (a.tree[a.treeSel].Depth > 0 || multiRoot) {
 			a.toggleTreeDir(a.treeSel)
-		} else if a.treeSel > 0 {
+		} else if a.treeSel > 0 && a.tree[a.treeSel].Depth > 0 {
 			// Jump to parent row.
 			depth := a.tree[a.treeSel].Depth
 			for i := a.treeSel - 1; i >= 0; i-- {
@@ -396,7 +406,7 @@ func (a *App) handleExplorerKey(ev *tcell.EventKey) {
 			}
 		}
 	case tcell.KeyRight:
-		if a.treeSel < len(a.tree) && a.tree[a.treeSel].Node.Dir && !a.expanded[a.tree[a.treeSel].Node.Rel] {
+		if a.treeSel < len(a.tree) && a.tree[a.treeSel].Node.Dir && !a.isExpanded(a.tree[a.treeSel].Root, a.tree[a.treeSel].Node.Rel) {
 			a.toggleTreeDir(a.treeSel)
 		} else if a.treeSel+1 < len(a.tree) && a.tree[a.treeSel+1].Depth > a.tree[a.treeSel].Depth {
 			a.treeSel++
@@ -435,6 +445,8 @@ func (a *App) handleExplorerKey(ev *tcell.EventKey) {
 			a.explorerRefresh()
 		case 'y':
 			a.explorerCopyPath()
+		case '/':
+			a.startTreeFilter()
 		}
 	}
 }
