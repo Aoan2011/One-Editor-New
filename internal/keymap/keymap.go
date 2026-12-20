@@ -160,8 +160,8 @@ func ParseSequence(s string) ([]Chord, error) {
 	var out []Chord
 	for _, f := range strings.Fields(s) {
 		// A trailing comma separates chords ("ctrl+k, s") unless the chord
-		// itself is the comma key ("ctrl+,").
-		for strings.HasSuffix(f, ",") && !strings.HasSuffix(f, "+,") {
+		// itself is the comma key (",", "ctrl+," or "ctrl+k ,").
+		for len(f) > 1 && strings.HasSuffix(f, ",") && !strings.HasSuffix(f, "+,") {
 			f = strings.TrimSuffix(f, ",")
 		}
 		if f == "" {
