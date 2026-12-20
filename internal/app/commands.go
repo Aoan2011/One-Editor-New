@@ -84,11 +84,15 @@ func (a *App) openBufferPalette() {
 func (a *App) openCommandPalette() {
 	ctx := a.keyContext()
 	cmds := a.commandTable()
-	items := make([]PaletteItem, 0, len(cmds)+8)
+	items := make([]PaletteItem, 0, len(cmds)+12)
 	seen := map[string]bool{}
+	byID := make(map[string]appCommand, len(cmds))
 	for _, c := range cmds {
+		byID[c.ID] = c
+	}
+	addCommand := func(c appCommand) {
 		if seen[c.Title] {
-			continue
+			return
 		}
 		seen[c.Title] = true
 		id := c.ID
@@ -99,6 +103,16 @@ func (a *App) openCommandPalette() {
 			IconColor: c.Color,
 			Run:       func() { a.runCommand(id) },
 		})
+	}
+	// Most recently used commands come first (persisted in state.json), so
+	// pressing the palette shortcut and Enter repeats the last command.
+	for _, id := range a.cmdHistory {
+		if c, ok := byID[id]; ok {
+			addCommand(c)
+		}
+	}
+	for _, c := range cmds {
+		addCommand(c)
 	}
 	items = append(items,
 		PaletteItem{Label: "Plugins: Reload Plugins", Detail: "refresh", Icon: "\uf021", IconColor: "mauve", Run: a.reloadPlugins},

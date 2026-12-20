@@ -47,10 +47,22 @@ $ make build && ./bin/oen .
   bottom), a unified sidebar with view header, drag-to-resize sidebar width
   persisted to `explorerWidth`, and a secondary AI side bar slot (`Ctrl+Alt+B`)
   that plugins will fill (P9). Sidebar views:
-  - **Explorer** — folder chevrons, devicons, git status badges
-    (`M A D R ?`), selected-row pill, keyboard/mouse navigation.
-  - **Search** — typing opens the live workspace search pre-filled with the
-    typed text; `Enter` opens it empty (`Ctrl+Shift+F`).
+  - **Explorer** — folder chevrons, devicons (empty folders included), git
+    status badges (`M A D R ?`), selected-row pill, keyboard/mouse navigation,
+    right-click file operations: **New File** (`a`, nested `dir/file` allowed),
+    **New Folder** (`A`), **Rename** (`F2`, retargets open tabs), **Duplicate**
+    (`d`, `name copy.ext`, `name copy 2.ext`), **Delete (Trash)** (`Delete`,
+    typed confirmation, moves to OS trash; dirty buffers are protected),
+    **Copy Path** (`y`), **Refresh** (`r`).
+  - **Search** — full inline search view (`Ctrl+Shift+F`): type to query with a
+    150ms debounce, results grouped by file with counts and matched-rune
+    highlights, expand/collapse groups (`←`/`→` or chevron click), jump with
+    `Enter`, selection prefill, and option chips `Aa` (Alt+C case), `.*`
+    (Alt+R regex), `inc`/`exc` (Ctrl+I/E comma-separated globs) and `✕`
+    clear. `Ctrl+H` or *Replace in Files* prompts for find/replace text and
+    replaces across workspace files (literal, regex with `$1`, smart-case,
+    include/exclude), reloading clean open tabs and leaving dirty buffers
+    untouched with a warning.
   - **Source Control** — current branch and changed files with badges; `Enter`
     or click opens the file; `r` refreshes (`Ctrl+Shift+G`).
   - **Run and Debug** — placeholder with P7 debugger entry points.
@@ -119,6 +131,11 @@ $ make build && ./bin/oen .
 - **Live grep** — `Ctrl+K /` streams workspace matches as you type (ripgrep
   when it is on `PATH`, a built-in Go walker otherwise), with smart-case and
   highlighted hits; `Enter` jumps to the file, line and column.
+- **Quick open help & history** — typing `?` in Find File (`Ctrl+P`) or the
+  command palette switches to searchable Help Topics (shortcuts, commands,
+  multi-cursor, search, settings, Explorer actions, …). The command palette
+  lists recently used commands first (MRU, persisted in `state.json`), so the
+  palette shortcut followed by `Enter` repeats the last command.
 - **External file changes** — clean files reload automatically when changed
   on disk (up to `autoReloadMaxMB`); dirty/oversized files show `↻ Reload`
   in the status bar and can be reloaded via *Reload File from Disk*.
@@ -376,7 +393,8 @@ internal/syntax  TextMate highlighter with per-line span cache
 internal/lsp     JSON-RPC over stdio, LSP client (completion, hover, definition, diagnostics)
 internal/git     branch, porcelain status, HEAD baseline line diffs
 internal/finder  workspace walk and fuzzy matcher with match positions
-internal/search  workspace text search (ripgrep when available, Go fallback)
+internal/search  workspace text search (regex/case/globs, replace in files; rg + Go fallback)
+internal/trash   move files/dirs to the OS trash (Win32 SHFileOperation, Finder, XDG Trash)
 internal/plugin  plugin kernel: manifest, discovery, permissions, Lua runtime, lifecycle
 internal/quickinput generic fuzzy list, single-line input and confirm models
 internal/fileicons devicon glyph table

@@ -213,6 +213,11 @@ func (a *App) queryChanged(p *Palette) {
 		a.scheduleGrep()
 		return
 	}
+	// "?" in quick open or the command palette switches to Help topics.
+	if (p.Kind == "files" || p.Kind == "commands" || p.Kind == "help") && strings.HasPrefix(string(p.Query), "?") {
+		a.openHelpPalette(strings.TrimPrefix(string(p.Query), "?"))
+		return
+	}
 	p.Filter()
 }
 

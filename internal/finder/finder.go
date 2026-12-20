@@ -57,6 +57,39 @@ func Walk(root string, max int) []string {
 	return out
 }
 
+// WalkDirs lists directories under root as slash-separated relative paths
+// under the same skip rules as Walk, including empty directories. The root
+// itself is not included.
+func WalkDirs(root string, max int) []string {
+	if max <= 0 {
+		max = 5000
+	}
+	var out []string
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if path != root && SkipDir(d.Name()) {
+				return filepath.SkipDir
+			}
+			if path == root {
+				return nil
+			}
+			if len(out) >= max {
+				return filepath.SkipAll
+			}
+			rel, rerr := filepath.Rel(root, path)
+			if rerr == nil {
+				out = append(out, filepath.ToSlash(rel))
+			}
+		}
+		return nil
+	})
+	sort.Strings(out)
+	return out
+}
+
 // Match is one ranked hit; Positions are rune indices in Item that matched,
 // and Index is the item's position in the input slice.
 type Match struct {

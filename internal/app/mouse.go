@@ -125,6 +125,8 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 		if a.geom.sidebar.Contains(mx, my) && a.sidebarVisible {
 			if a.sidebarView == sidebarExplorer {
 				a.treeSel = clampInt(a.treeSel+delta/3, 0, max(0, len(a.tree)-1))
+			} else if a.sidebarView == sidebarSearch {
+				a.moveSearchSel(delta / 3)
 			} else {
 				a.sideSel = clampInt(a.sideSel+delta/3, 0, max(0, a.sideCount()-1))
 			}
@@ -243,6 +245,10 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 			}
 			return
 		}
+		if a.sidebarView == sidebarSearch {
+			a.handleSearchViewMouse(mx, my, btn, mev.Modifiers(), a.geom.sidebar)
+			return
+		}
 		for i, r := range a.geom.sideRowRects {
 			if !r.Contains(mx, my) {
 				continue
@@ -302,6 +308,23 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 // handleRightClick opens the context menu for a tab or the editor area.
 func (a *App) handleRightClick(mx, my int) {
 	if len(a.tabs) == 0 {
+		return
+	}
+	// Explorer tree context menu.
+	if a.sidebarVisible && a.geom.sidebar.Contains(mx, my) && a.sidebarView == sidebarExplorer {
+		a.focus = focusExplorer
+		for i, r := range a.geom.treeRowRects {
+			if !r.Contains(mx, my) {
+				continue
+			}
+			idx := a.treeScroll + i
+			if idx >= len(a.tree) {
+				return
+			}
+			a.treeSel = idx
+			a.openExplorerContextMenu(a.tree[idx], mx, my)
+			return
+		}
 		return
 	}
 	a.syncGroup()

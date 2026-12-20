@@ -82,6 +82,19 @@ func (a *App) showSidebarView(view string) {
 	if view == sidebarChanges {
 		a.refreshGit()
 	}
+	if view == sidebarSearch {
+		// Prefill a single-line selection from the active buffer.
+		if t := a.ActiveTab(); t != nil {
+			if s, e, ok := t.Buf.SelectionRange(); ok && s.Line == e.Line {
+				if txt := t.Buf.SelectedText(); txt != "" && !strings.Contains(txt, "\n") {
+					a.searchView.Query = txt
+				}
+			}
+		}
+		if a.searchView.Query != "" {
+			a.scheduleSidebarSearch()
+		}
+	}
 }
 
 // selectActivityView handles an activity bar click: clicking the active view
@@ -189,6 +202,8 @@ func (a *App) mouseActivityClick(i int) {
 // sideCount returns the number of selectable rows in the active sidebar view.
 func (a *App) sideCount() int {
 	switch a.sidebarView {
+	case sidebarSearch:
+		return len(a.searchRows())
 	case sidebarChanges:
 		return len(a.changeEntries())
 	case sidebarExtensions:
@@ -291,6 +306,10 @@ func (a *App) activateExtensionRow(idx int) {
 
 // handleSideViewKey handles keys in the non-explorer sidebar views.
 func (a *App) handleSideViewKey(ev *tcell.EventKey) {
+	if a.sidebarView == sidebarSearch {
+		a.handleSearchViewKey(ev)
+		return
+	}
 	gotoEditor := func() { a.focus = focusEditor }
 	switch ev.Key() {
 	case tcell.KeyEscape:
@@ -320,10 +339,6 @@ func (a *App) handleSideViewKey(ev *tcell.EventKey) {
 			return
 		}
 		switch a.sidebarView {
-		case sidebarSearch:
-			// Typing starts a workspace search prefilled with the typed text.
-			a.openGrepPaletteQuery(s)
-			return
 		case sidebarChanges, sidebarExtensions:
 			switch rs[0] {
 			case 'k':
@@ -360,41 +375,6 @@ func (a *App) drawSidebarHint(c *ui.Canvas, r Rect, y int, text string) {
 		return
 	}
 	c.Put(r.X+2, y, r.W-3, ui.Fit(text, r.W-3), a.th.SidebarMuted.Background(a.th.SidebarBg.GetBackground()))
-}
-
-// drawSearchPane paints the Search sidebar view. It is an entry point: typing
-// (or Enter) opens the live grep palette with the query pre-filled.
-func (a *App) drawSearchPane(c *ui.Canvas, r Rect) {
-	th := a.th
-	bg := th.SidebarBg.GetBackground()
-	if r.H < 1 {
-		return
-	}
-	// Mock search input row.
-	c.Fill(r.X, r.Y, r.W, 1, th.SidebarSelected)
-	c.Put(r.X+2, r.Y, 2, glyphPrompt+" ", th.Prompt.Background(th.SidebarSelected.GetBackground()))
-	c.Put(r.X+4, r.Y, r.W-5, "Search workspace…", th.SidebarMuted)
-	lines := []string{
-		"Type to search across workspace files.",
-		"Enter opens the live search palette.",
-		"",
-		"Smart-case literal search, highlighted hits;",
-		"Enter on a result jumps to file, line, column.",
-		"",
-		"Ctrl+Shift+F  Search sidebar",
-		"Ctrl+K /       Live grep palette",
-	}
-	for i, line := range lines {
-		y := r.Y + 2 + i
-		if y >= r.Y+r.H {
-			break
-		}
-		st := th.SidebarText.Background(bg)
-		if strings.HasPrefix(line, "Ctrl+") {
-			st = th.SidebarMuted.Background(bg)
-		}
-		c.Put(r.X+2, y, r.W-3, ui.Fit(line, r.W-3), st)
-	}
 }
 
 // drawChangesPane paints the Source Control sidebar view: the branch and the

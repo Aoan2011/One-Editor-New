@@ -830,13 +830,64 @@ P2 结论：P2 范围内功能与验收项已完成。仅余明确归属后续�
 
 ### P3 工作区、资源管理器、导航与搜索（T3、T4）
 
-- T3 全部：多根工作区与 `.oen` 工作区文件、CLI 打开语义（多根/文件/行:列/单文件窗口）、资源管理器全功能
-  （CRUD、Duplicate 命名、Trash 三平台、Open in Terminal、Reveal+autoReveal、compact folders、hidden/gitignored、
-  git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局持久化）、快速打开（`?` 帮助主题、最近命令历史）、
-  命令面板历史与帮助、Outline 入口（符号数据 P6 接入）、克隆仓库。
-- T4 全部：侧边栏搜索视图与 ripgrep（rg 缺失时 Go 回退）、分组计数、选区预填、防抖、大小写/正则、包含/排除 glob、
-  多根、跨文件替换、展开折叠/清除/帮助。
-- 验收：在含多根/嵌套目录/忽略文件/未跟踪文件/非 ASCII 路径的工作区中跑通全部交互；T3/T4 编号勾选。
+目标（全部）：多根工作区与 `.oen` 工作区文件、CLI 打开语义（多根/文件/行:列/单文件窗口）；资源管理器全功能
+（CRUD、Duplicate 命名、Trash 三平台、Open in Terminal、Reveal+autoReveal、compact folders、hidden/gitignored、
+git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局持久化）；快速打开（`?` 帮助主题、最近命令历史）、
+命令面板历史与帮助、Outline 入口（符号数据 P6 接入）、克隆仓库；侧边栏搜索视图与 ripgrep（rg 缺失时 Go 回退）、
+分组计数、选区预填、防抖、大小写/正则、包含/排除 glob、多根、跨文件替换、展开折叠/清除/帮助。
+
+#### P3 第一批已完成（2026-12-20，提交见本次文档更新前的代码提交）
+
+- **资源管理器 CRUD（T3 部分）**：
+  - `New File…`（`a` 键 / 右键菜单 / 命令，默认在选中目录或选中文件的父目录；名称支持 `a/b.txt` 子路径并自动建父目录；
+    拒绝绝对路径与 `..` 穿越；创建后打开文件并选中树行）、`New Folder…`（`A` 键；空目录也会出现在树中）。
+  - `Rename…`（`F2`；禁止路径分隔符与穿越、冲突检测；有未保存缓冲区位于目标下时阻止；重命名目录会级联更新
+    所有打开标签的路径/语言/高亮/git diff；选中新路径）、`Duplicate`（`d`；ttt 命名 `name copy.ext`、
+    `name copy 2.ext`…，复制文件保留权限、递归复制目录；保持选中原项以便连续复制生成 copy 2）、
+    `Delete (Trash)…`（`Delete`；输入 `yes` 确认；调用 `internal/trash` 移动到系统回收站/废纸篓/XDG Trash；
+    先阻止脏缓冲区；成功后关闭被删路径下的标签并刷新树与 git）、`Copy Path`（`y`，写入系统剪贴板）、`Refresh`（`r`）。
+  - Explorer 右键菜单（非根行含全部操作，根行仅 New File/New Folder/Copy Path/Refresh）；树渲染支持空目录
+    （`finder.WalkDirs` 与 `buildTree` 显式补目录）；操作失败均有 toast 提示。
+  - `internal/trash`：Windows `SHFileOperationW(FO_DELETE, FOF_ALLOWUNDO|FOF_NOCONFIRMATION|FOF_SILENT|FOF_NOERRORUI)`
+    （shell32 不可用/失败包装 `ErrUnavailable`）；macOS `osascript` Finder delete（argv 传路径避免注入）；
+    Linux 优先 `gio trash`，否则手写 XDG Trash（`$XDG_DATA_HOME/Trash` files/info、名称去重、`.trashinfo`、跨文件系统 copy+remove）；
+    `Available()`。App 通过 `a.trashMove` 注入便于测试，不静默永久删除。
+- **快速打开与命令历史（T3 部分）**：
+  - 命令面板 MRU：`runCommand` 成功后记录命令 ID（最多 8 条，去重移到最前），命令面板空查询时最近使用命令排在最前；
+    历史持久化到 `<config>/state.json`（原子写，缺失/损坏忽略，下次启动加载）。
+  - `?` 帮助主题：在 Find File（`Ctrl+P`）或命令面板输入 `?` 自动切换到 “Help Topics” 面板，含快捷键、命令面板、
+    快速打开、实时搜索、跳转行、定义跳转、多光标、查找替换、Search/Source Control/Extensions 视图、Explorer 操作、
+    设置、菜单条、标签栏样式等 15 个主题，可继续输入过滤并回车执行。
+- **侧边栏 Search 正式视图（T4 部分）**：
+  - 输入框内联编辑（侧栏聚焦时直接键入/Backspace；选中单行文本后打开 Search 视图自动预填并搜索）；
+    选项条可点击或快捷键：`Aa`（Alt+C 大小写）、`.*`（Alt+R 正则）、`inc`（Ctrl+I 包含 glob）、
+    `exc`（Ctrl+E 排除 glob）、`✕` 清空；摘要行显示 `Searching…`/`N results in M files`/`No results`/`Error: …`。
+  - 150ms 防抖异步搜索（序号丢弃过期结果；`searchOptsFn` 可注入测试）；结果按文件分组树（文件头 + 匹配行，
+    文件头 `▾/▸` 折叠展开、匹配计数、匹配 rune 高亮、行:列 前缀），键盘 ↑↓/PgUp/PgDn/←→/Enter/Esc 与
+    鼠标点击 chip/行/chevron/双击跳转/滚轮；命中进入文件时保留折叠状态。
+  - 跨文件替换：`sidebar.searchReplace` 命令或 Search 视图 `Ctrl+H` 触发；查询为空先提示查找词，再提示替换词；
+    `search.ReplaceWithOptions` 字面量/正则（`$1` 捕获）/smart-case/Include/Exclude；替换后自动刷新树、git、
+    重载对应干净打开标签并立即刷新当前 Search 结果；脏缓冲区不覆盖并提示 “unsaved buffer(s) left untouched”。
+  - `internal/search` 扩展（队友产出）：`Options{Regex,CaseSensitive,WholeWord,Include,Exclude,Max}`、`GlobMatch`
+    （`*`/`?`/字符类/`**` 跨目录、无 `/` 模式同时匹配 basename、反斜杠归一）、`FindWithOptions`/`FindChecked`
+    （无效正则报错；字面量无 glob 用 rg，其余 Go 回退；位置/列号按 rune 计算；rg 路径跳过 `finder.SkipDir` 目录）、
+    `ReplaceWithOptions`（原子写、保留权限位与换行、跳过二进制/超大文件、统计 Files/Matches/Skipped/Errors）。
+  - `internal/quickinput.List.Filter` 修正：空查询保持调用方顺序（不再被 Fuzzy 按分数/长度/字母重排），
+    命令 MRU 与文件遍历顺序得以保留。
+- **测试**：search 新增 Options/GlobMatch/Replace 用例；trash 平台测试与交叉编译；App p3_test 覆盖 Explorer
+  CRUD/右键菜单/脏保护/重命名重定向/连续复制命名/回收站注入、帮助主题与命令历史持久化、Search 视图
+  结果树/选项/折叠/glob/正则错误/预填/跳转/防抖时序/替换流程与 toast、空目录建树（通过新建空目录选中断言）。
+
+#### P3 仍待完成
+
+- 多根工作区与 `.oen` 工作区文件、CLI 打开多根/文件:行:列/单文件窗口语义；Search/Explorer/Git 的多根分组。
+- Explorer：compact folders（单子目录折叠链）、hidden/gitignored 切换、筛选 `/`/Search in Folders、
+  Open in Terminal（P4 终端）、Reveal（平台文件管理器）、Follow Active File(自动定位)、侧边栏布局持久化。
+- Search：内联替换输入（当前替换走 prompt 流程）、整词匹配开关、多根分组、搜索帮助与清空历史等细节；
+  大工作区替换的进度/取消。
+- 快速打开：文件最近打开历史、帮助主题与命令历史的更多交互；欢迎页收藏/最近（P8）；Outline 入口（P6 符号）；
+  克隆仓库命令；单实例 reuseWindow（P10）。
+- 验收：在含多根/嵌套目录/忽略文件/未跟踪文件/非 ASCII 路径的工作区跑通；T3/T4 编号逐项勾选。
 
 ### P4 终端、面板与外部应用（T5）
 

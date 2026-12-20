@@ -401,6 +401,10 @@ func (a *App) handleExplorerKey(ev *tcell.EventKey) {
 		} else if a.treeSel+1 < len(a.tree) && a.tree[a.treeSel+1].Depth > a.tree[a.treeSel].Depth {
 			a.treeSel++
 		}
+	case tcell.KeyF2:
+		a.explorerRename()
+	case tcell.KeyDelete:
+		a.explorerDelete()
 	case tcell.KeyRune:
 		r := []rune(ev.Str())
 		if len(r) == 0 {
@@ -421,6 +425,16 @@ func (a *App) handleExplorerKey(ev *tcell.EventKey) {
 			a.handleExplorerKey(tcell.NewEventKey(tcell.KeyRight, "", 0))
 		case 'o', ' ':
 			a.activateTree(a.treeSel)
+		case 'a':
+			a.explorerNewFile()
+		case 'A':
+			a.explorerNewFolder()
+		case 'd':
+			a.explorerDuplicate()
+		case 'r':
+			a.explorerRefresh()
+		case 'y':
+			a.explorerCopyPath()
 		}
 	}
 }

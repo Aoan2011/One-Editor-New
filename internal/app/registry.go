@@ -83,11 +83,18 @@ func (a *App) commandTable() []appCommand {
 		{ID: "sidebar.toggle", Title: "Toggle Explorer", Hint: "Explorer", Glyph: "\ue5ff", Color: "blue", Run: a.toggleSidebar},
 		{ID: "sidebar.explorer", Title: "Show Explorer", Hint: "Explorer", Run: a.showExplorer},
 		{ID: "sidebar.search", Title: "Search Across Files", Hint: "Search", Glyph: "\uf002", Color: "blue", Run: func() { a.showSidebarView(sidebarSearch) }},
-		{ID: "sidebar.searchReplace", Title: "Replace in Files", Run: a.openGrepPalette},
+		{ID: "sidebar.searchReplace", Title: "Replace in Files", Run: a.searchReplaceFlow},
 		{ID: "sidebar.changes", Title: "Show Source Control", Hint: "Source Control", Glyph: glyphBranch, Color: "green", Run: func() { a.showSidebarView(sidebarChanges) }},
 		{ID: "sidebar.run", Title: "Show Run and Debug", Hint: "Run and Debug", Glyph: "\uf04b", Color: "red", Run: func() { a.showSidebarView(sidebarRun) }},
 		{ID: "sidebar.extensions", Title: "Show Extensions", Hint: "Extensions", Glyph: "\uf12e", Color: "mauve", Run: func() { a.showSidebarView(sidebarExtensions) }},
 		{ID: "sidebar.focus", Title: "Focus Sidebar", Run: a.focusSidebar},
+		{ID: "explorer.newFile", Title: "Explorer: New File…", Run: a.explorerNewFile},
+		{ID: "explorer.newFolder", Title: "Explorer: New Folder…", Run: a.explorerNewFolder},
+		{ID: "explorer.rename", Title: "Explorer: Rename…", Run: a.explorerRename},
+		{ID: "explorer.duplicate", Title: "Explorer: Duplicate", Run: a.explorerDuplicate},
+		{ID: "explorer.delete", Title: "Explorer: Delete (Move to Trash)…", Run: a.explorerDelete},
+		{ID: "explorer.refresh", Title: "Explorer: Refresh", Run: a.explorerRefresh},
+		{ID: "explorer.copyPath", Title: "Explorer: Copy Path", Run: a.explorerCopyPath},
 		{ID: "view.toggleAux", Title: "View: Toggle Secondary Side Bar", Run: a.toggleAuxSidebar},
 		{ID: "view.toggleSyntaxHighlight", Title: "View: Toggle Syntax Highlighting", Run: a.toggleSyntaxHighlight},
 		{ID: "editor.changeIndentation", Title: "Change Indentation…", Run: a.openIndentPalette},
@@ -204,6 +211,7 @@ func (a *App) runCommand(id string) {
 		return
 	}
 	if c, ok := a.findCommand(id); ok {
+		a.recordCommandUse(id)
 		if c.Run != nil {
 			c.Run()
 		}

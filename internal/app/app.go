@@ -23,6 +23,7 @@ import (
 	"github.com/one-editor-new/one-editor-new/internal/syntax"
 	"github.com/one-editor-new/one-editor-new/internal/term"
 	"github.com/one-editor-new/one-editor-new/internal/theme"
+	"github.com/one-editor-new/one-editor-new/internal/trash"
 	"github.com/one-editor-new/one-editor-new/internal/ui"
 )
 
@@ -167,6 +168,10 @@ type App struct {
 	searchSeq int
 	searching bool
 
+	// Full sidebar Search view state (query, options, grouped results).
+	searchView   searchViewState
+	searchOptsFn func(root, query string, opts search.Options) ([]search.Match, error)
+
 	// Plugin host (P1 plugin kernel).
 	plugins *plugin.Manager
 
@@ -238,6 +243,12 @@ type App struct {
 	clipRead  func() (string, error)
 	clipWrite func(string) error
 
+	// trashMove defaults to the OS trash; tests may inject a temporary sink.
+	trashMove func(string) error
+
+	// Command palette MRU history (persisted in state.json).
+	cmdHistory []string
+
 	// Confirmation windows.
 	pendingClose *Tab
 	pendingAt    time.Time
@@ -285,6 +296,7 @@ type geometry struct {
 	panelRect          Rect
 	panelTabRects      []Rect
 	panelRowRects      []Rect
+	searchChipRects    []Rect
 	groupRects         []Rect
 	dividerRects       []Rect
 	menuRect           Rect
@@ -337,7 +349,9 @@ func NewWithOptions(scr *term.Screen, cfg config.Settings, root string, opts Opt
 		auxWidth:       34,
 		clipRead:       clipboard.ReadText,
 		clipWrite:      clipboard.WriteText,
+		trashMove:      trash.Move,
 	}
+	a.loadState()
 	a.keyres = a.loadKeymap()
 	if opts.SettingsNotice != "" {
 		a.toastAsync(opts.SettingsNotice)
@@ -396,7 +410,7 @@ func (a *App) Run() error {
 }
 
 func (a *App) needsTimer() bool {
-	return a.toastText != "" || a.comp != nil || a.hover != nil || a.palette != nil || a.findBar != nil || a.tabAutoPending
+	return a.toastText != "" || a.comp != nil || a.hover != nil || a.palette != nil || a.findBar != nil || a.tabAutoPending || a.searchView.debouncePending
 }
 
 // tick expires transient state and asks the LSP layer for pending work.
@@ -415,6 +429,7 @@ func (a *App) tick() {
 		a.pendingQuit = time.Time{}
 	}
 	a.tickTabAutoHide(now)
+	a.tickSidebarSearch(now)
 }
 
 func (a *App) draw() {

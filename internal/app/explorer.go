@@ -26,11 +26,10 @@ type TreeRow struct {
 	Depth int
 }
 
-func buildTree(root string, files []string) *TreeNode {
+func buildTree(root string, files []string, dirs []string) *TreeNode {
 	r := &TreeNode{Name: filepath.Base(root), Dir: true}
 	index := map[string]*TreeNode{"": r}
-	for _, f := range files {
-		parts := strings.Split(f, "/")
+	ensure := func(parts []string, finalDir bool) {
 		cur := r
 		rel := ""
 		for i, part := range parts {
@@ -41,12 +40,23 @@ func buildTree(root string, files []string) *TreeNode {
 			}
 			child, ok := index[rel]
 			if !ok {
-				child = &TreeNode{Name: part, Rel: rel, Dir: i < len(parts)-1}
+				child = &TreeNode{Name: part, Rel: rel, Dir: i < len(parts)-1 || finalDir}
 				index[rel] = child
 				cur.Children = append(cur.Children, child)
 			}
 			cur = child
 		}
+	}
+	for _, f := range files {
+		ensure(strings.Split(f, "/"), false)
+	}
+	// Empty directories are not implied by any file path, so add them
+	// explicitly to keep the Explorer tree faithful to the filesystem.
+	for _, d := range dirs {
+		if d == "" {
+			continue
+		}
+		ensure(strings.Split(d, "/"), true)
 	}
 	sortTree(r)
 	return r
@@ -93,8 +103,9 @@ func (a *App) refreshTree() {
 		return
 	}
 	a.files = finder.Walk(a.root, 20000)
+	dirs := finder.WalkDirs(a.root, 5000)
 	a.filesLoaded = true
-	root := buildTree(a.root, a.files)
+	root := buildTree(a.root, a.files, dirs)
 	a.tree = flattenTree(root, a.expanded)
 	if a.treeSel >= len(a.tree) {
 		a.treeSel = max(0, len(a.tree)-1)

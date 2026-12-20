@@ -143,6 +143,11 @@ func findWithRG(bin, root, query string, caseSensitive bool, max int) ([]Match, 
 	capped := false
 	for sc.Scan() {
 		if m, ok := parseRGLine(sc.Text(), query, caseSensitive); ok {
+			// rg does not know finder's skip list, so drop matches under
+			// dependency/build folders to agree with the Go fallback.
+			if walkSkippedPath(m.Path) {
+				continue
+			}
 			matches = append(matches, m)
 			if len(matches) >= max {
 				capped = true
@@ -168,6 +173,18 @@ func findWithRG(bin, root, query string, caseSensitive bool, max int) ([]Match, 
 		return nil, false
 	}
 	return matches, true
+}
+
+// walkSkippedPath reports whether any directory segment of the slash-separated
+// relative path is skipped by the finder walker.
+func walkSkippedPath(rel string) bool {
+	parts := strings.Split(rel, "/")
+	for _, seg := range parts[:len(parts)-1] {
+		if finder.SkipDir(seg) {
+			return true
+		}
+	}
+	return false
 }
 
 // parseRGLine parses one ripgrep output line (path:line:col:text) into a

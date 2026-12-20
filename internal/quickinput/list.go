@@ -2,6 +2,7 @@ package quickinput
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/one-editor-new/one-editor-new/internal/finder"
 )
@@ -60,6 +61,25 @@ func (l *List[T]) Filter() {
 	limit := l.Limit
 	if limit <= 0 {
 		limit = defaultListLimit
+	}
+	if strings.TrimSpace(string(l.Query)) == "" {
+		// Empty query keeps the caller's order (palette MRU, file walk order);
+		// Fuzzy would otherwise re-sort by score/length/alphabet.
+		n := len(l.All)
+		if n > limit {
+			n = limit
+		}
+		items := make([]T, n)
+		for i := 0; i < n; i++ {
+			items[i] = l.All[i]
+			if l.SetPositions != nil {
+				l.SetPositions(&items[i], nil)
+			}
+		}
+		l.Items = items
+		l.clampSel()
+		l.clampScroll()
+		return
 	}
 	matches := finder.Fuzzy(string(l.Query), keys, limit)
 	items := make([]T, 0, len(matches))

@@ -26,6 +26,12 @@ func TestActivityBarSwitchesSidebarViews(t *testing.T) {
 		t.Fatal(err)
 	}
 	a.searchFn = func(r, q string, max int) []search.Match { return nil }
+	a.searchOptsFn = func(r, q string, o search.Options) ([]search.Match, error) {
+		if q == "g" {
+			return []search.Match{{Path: "main.go", Line: 4, Col: 11, Text: `greet("world")`, Positions: []int{0}}}, nil
+		}
+		return nil, nil
+	}
 	renderRows(a, 140, 40)
 	if a.geom.activityRect.W != activityBarWidth || a.geom.activityRect.X != 0 {
 		t.Fatalf("activity rect = %+v", a.geom.activityRect)
@@ -50,24 +56,45 @@ func TestActivityBarSwitchesSidebarViews(t *testing.T) {
 	for _, want := range []string{"SEARCH", "Search workspace", "EXPLORER"} {
 		_ = want
 	}
-	if !strings.Contains(out, "SEARCH") || !strings.Contains(out, "Search workspace") {
+	if !strings.Contains(out, "SEARCH") || !strings.Contains(out, "Aa") || !strings.Contains(out, "inc") {
 		t.Fatalf("search view not rendered\n%s", out)
 	}
 	if !strings.Contains(a.modeBadgeText(), "SEARCH") {
 		t.Fatalf("mode badge = %q", a.modeBadgeText())
 	}
-	// Typing in the Search view starts a live grep palette with the typed query.
+	// Typing in the Search view edits the query in place (debounced, no
+	// palette overlay) and results render as a grouped tree.
 	typeText(a, "g")
-	if a.palette == nil || a.palette.Kind != "grep" || string(a.palette.Query) != "g" {
-		t.Fatalf("typing in search view: palette=%+v", a.palette)
+	if a.palette != nil {
+		t.Fatalf("typing in search view should not open a palette: %+v", a.palette)
 	}
-	if !a.searching {
-		t.Fatal("prefilled grep query should start a search")
+	if a.searchView.Query != "g" || !a.searchView.debouncePending {
+		t.Fatalf("search state after typing: query=%q pending=%v", a.searchView.Query, a.searchView.debouncePending)
 	}
-	waitPosted(t, a, func() bool { return !a.searching })
+	a.runSidebarSearchNow()
+	if len(a.searchView.Results) != 1 || len(a.searchView.Rows) != 2 {
+		t.Fatalf("results=%d rows=%d, want 1 match in 2 rows", len(a.searchView.Results), len(a.searchView.Rows))
+	}
+	out = dump(renderRows(a, 140, 40))
+	for _, want := range []string{"1 results in 1 files", "main.go", `greet("world")`} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("search results missing %q\n%s", want, out)
+		}
+	}
+	// Down selects the match row and Enter jumps to main.go line 4.
+	a.handleKey(key(tcell.KeyDown, 0))
+	a.handleKey(key(tcell.KeyEnter, 0))
+	if tb := a.ActiveTab(); tb == nil || !strings.HasSuffix(tb.Buf.Doc.Path, "main.go") {
+		t.Fatalf("Enter on search result opened %+v", a.ActiveTab())
+	}
+	if line, col := a.cursorPos(); line != 3 || col != 10 {
+		t.Fatalf("search jump cursor = %d,%d, want 3,10", line, col)
+	}
+	// Return to the Search view; Escape leaves the sidebar.
+	a.showSidebarView(sidebarSearch)
 	a.handleKey(key(tcell.KeyEscape, 0))
-	if a.palette != nil || a.focus != focusExplorer {
-		t.Fatalf("Escape should close palette and keep sidebar focus: palette=%v focus=%d", a.palette != nil, a.focus)
+	if a.focus != focusEditor || !a.sidebarVisible {
+		t.Fatalf("Escape should return to the editor: focus=%d visible=%v", a.focus, a.sidebarVisible)
 	}
 
 	// Clicking the active icon hides the sidebar; clicking it again shows it.
