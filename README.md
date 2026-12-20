@@ -43,6 +43,11 @@ $ make build && ./bin/oen .
   line operations, text transforms, comment toggle, bracket matching,
   indent folding (`Ctrl+K [ / 0 / 9`), smart auto-indent / dedent / bracket
   pairing, `.editorconfig` and indent detection, horizontal scroll.
+- **Links & context menus** — Ctrl+hover underlines HTTP(S) URLs and
+  `path:line[:col]` file references; Ctrl+click opens the browser or the file
+  at that line/column. Right-clicking a tab or the editor opens a context menu
+  (split, close variants, pin, move, copy path, cut/copy/paste, find, go to
+  definition, command palette). Tabs can be dragged within and across groups.
 - **Find & replace bar** — `Ctrl+F` / `Ctrl+R` with regex (`Alt+R`), case
   (`Alt+C`), `F3` / `Shift+F3`, capture-group replacement, single-undo
   replace-current/all, streamed background scanning for large files with
@@ -70,8 +75,16 @@ $ make build && ./bin/oen .
 - **Large-file protection** — configurable highlight cutoff and read-only
   threshold (`largeFileHighlightMB`, `largeFileReadOnlyMB`).
 - **Workbench scaffold** — bottom panel placeholder (Problems / Output /
-  Terminal), optional top menu strip (`Alt+Shift+M`), notifications, status
-  items (cursor count, indentation, READ ONLY, ↻ Reload).
+  Terminal), optional top menu strip (`Alt+Shift+M`), tab bar styles
+  `extended` / `hidden` / `auto-hide`, notifications, status items (cursor
+  count, indentation, READ ONLY, ↻ Reload).
+- **Settings & keybindings** — schema-driven settings palette (`Ctrl+,`):
+  booleans toggle, enums cycle, numbers/strings prompt and validate; every
+  change is written to `settings.json`. Workspace overrides in
+  `.oen/settings.json` merge on top of user settings; a corrupt
+  `settings.json` is backed up to `settings.json.bak` with a startup notice.
+  JSON commands open settings/workspace settings/keybindings for direct
+  editing, and *Reload Settings* re-reads them without restarting.
 - **Themes** — palette-override JSON files; drop a file in
   `~/.config/one-editor-new/themes/<name>.json` and set `"theme": "<name>"`.
 - **Mouse** — click tabs to switch/close, drag tabs within and across groups,
@@ -94,6 +107,9 @@ regular binding tables; override, add or remove bindings in
 ]
 ```
 
+*Preferences: Open Keyboard Shortcuts (JSON)* creates/opens the file; *Open
+Keyboard Shortcuts* (`Ctrl+K ?`) shows the resolved binding table.
+
 | Shortcut | Command |
 | --- | --- |
 | `Ctrl+Shift+P` / `F1` | Command palette (VS Code preset) |
@@ -112,6 +128,8 @@ regular binding tables; override, add or remove bindings in
 | `Ctrl+D` / `Ctrl+K L` / `Ctrl+K U` | Add next occurrence / select all occurrences / undo cursor |
 | `Alt+Click` / `Alt+Shift+↑/↓` / `Alt+Shift+I` | Add cursor / add cursor above-below / split selection into lines |
 | `Ctrl+K [` / `Ctrl+K 0` / `Ctrl+K 9` | Toggle fold / fold all / unfold all |
+| Right-click tab / editor | Tab / editor context menus |
+| `Ctrl+hover` / `Ctrl+click` | Underline and open URLs and `path:line:col` references |
 | `Ctrl+F` / `Ctrl+R` / `Ctrl+H` | Find / replace (bar), `F3` / `Shift+F3` next-previous |
 | `Alt+C` / `Alt+R` / `Alt+X` (in find bar) | Toggle case-sensitive / regex |
 | `Ctrl+Enter` / `Ctrl+Alt+Enter` (in find bar) | Replace current / replace all (single undo step) |
@@ -324,7 +342,12 @@ truth (the numbered parity matrix lives in §12). Phases:
   Remaining for P2: soft-wrap rendering, bracket colorization, auto surround,
   link interaction, tab-bar style rendering, context menus, activity bar/aux
   sidebar, workspace settings scope + schema editor, keybinding editing UI,
-  `internal/quickinput` extraction, system clipboard (see `plan.md` P2 进度)
+  `internal/quickinput` extraction, system clipboard (see `plan.md` P2 进度).
+  Second batch (2026-12-20) landed soft-wrap rendering with visual-row
+  navigation, bracket colorization, auto surround, Ctrl-hover/click links,
+  tab/editor context menus, hidden/auto-hide tab bars, workspace-scoped
+  settings, schema-driven settings palette, JSON settings/keybindings commands
+  and corrupt-settings backup
 - **P3** workspaces, explorer, navigation and search (T3, T4): multi-root,
   explorer CRUD/trash/filter, quick open, command history, sidebar ripgrep
   search and replace

@@ -684,7 +684,7 @@ P1 已实现并校验的贡献点：`commands`、`views`、`statusBarItems`、`t
 
 #### P2 进度（2026-12-19，进行中）
 
-已完成并有自动化测试（提交 `6bbdebe`、`7d7e110`、`7ce7a00`、`7b1b870` 及本次文档提交）：
+已完成并有自动化测试（提交 `6bbdebe`、`7d7e110`、`7ce7a00`、`7b1b870`、`32b0646` 及本次文档提交）：
 
 - **键位系统** `internal/keymap`：和弦与多段序列解析（含 `+`、`,` 键与修饰顺序规范化）、`when` 表达式
   求值（`&&` `||` `!` `()` `==` `!=`、字符串/数字/布尔/上下文键）、前缀等待与提示、用户
@@ -722,17 +722,48 @@ P1 已实现并校验的贡献点：`commands`、`views`、`statusBarItems`、`t
   `largeFileHighlightMB`/`largeFileReadOnlyMB`、`showLineNumbers`/`showIndentGuides`、`restoreTabs`、
   `highlightActiveSplit`、`tabBarStyle`、`bracketPairColorization`、`fullLineSelection`；`config.Save`。
 
+第二批已完成（2026-12-20，提交 `32b0646`）：
+
+- **软换行**（T1-12）：`internal/ui/wrap.go` 分段算法（word/character、断点集合、宽字符、tab 制表位、空格留边、
+  超长 token 溢出断行、`WrapRowOf` 边界规则）；App 侧 wrap 布局缓存（版本/折叠签名/宽度/模式/tab 宽度失效）、
+  多行渲染（行号只出现在首行、续行 `↪` 标记、活动行背景覆盖所有折行、选区/搜索/折叠摘要跨行）、
+  光标屏幕映射、鼠标点选映射、上下/翻页按视觉行移动并保持目标显示列、滚动命令（scrollLine/scrollUp/Down）
+  按视觉行工作、状态栏滚动百分比、大文件 20000 行以上回退单行模型；每语言覆盖与 markdown 默认换行生效。
+- **括号对配色**（T1-10）：`internal/editor/colorize.go` 跨行栈式深度（错配/未匹配规则、深度 mod 8），
+  渲染按深度 8 色着色并保留选区背景；`bracketPairColorization` 设置即时生效。
+- **自动包围**（T1-18）：`internal/editor/surround.go`，有选区时输入括号/引号包裹选区并保持内部选中，
+  多光标同时包裹/混合裸光标插入单步撤销。
+- **链接交互**（T1-17 编辑器部分）：`internal/editor/links.go` 识别 HTTP(S) URL 与 `path:line[:col]` 文件引用
+  （Windows 盘符、`./`/`../`、尾部标点/括号修剪、排除时间与版本号、相对路径解析）；Ctrl+悬停下划线、
+  Ctrl+点击文件引用在编辑器打开并定位到行列、URL 用平台默认浏览器打开（`openURLFunc` 可注入），
+  失败提示 toast。
+- **右键上下文菜单**：标签菜单（Split Right/Down、Close Split、Open to the Side、Move to Other Group、
+  Pin/Unpin、Close Tab/Others/All Saved、Move Left/Right、Copy Path）与编辑器菜单（Cut/Copy/Paste/Select All、
+  Toggle Comment、Uppercase/Lowercase、Find/Find and Replace、Go to Line、Go to Definition、Command Palette），
+  支持键盘 Up/Down/Enter/Esc、鼠标点选、外部点击关闭；渲染在浮层最上层。
+- **标签栏样式**（T1-23 部分）：`extended`（常规单行标签条）、`hidden`（仅细分隔线，无鼠标标签目标，
+  键盘/面板/关闭等标签操作仍可用）、`auto-hide`（指针移到标签条顶边展开、离开收起）。
+- **设置体系**（`internal/config/workspace.go`、`schema.go`）：工作区 `.oen/settings.json` 作用域（全指针 overlay
+  仅覆盖显式键，嵌套 `lsp`/`languageOverrides` 按项合并，损坏回退用户设置）、`SaveScoped` 仅写入差异键、
+  `RemoveWorkspace`；用户 `settings.json` 损坏时备份到 `settings.json.bak` 并由 `LoadWithStatus` 报告，
+  启动 toast 提示；26 项 schema（编辑↔外观↔文件↔键位分组、枚举/范围），`GetSetting` 显示值。
+- **设置面板重写**：完全由 schema 驱动（布尔切换、枚举循环、数值/字符串输入校验并回写 `settings.json`），
+  新增 `Preferences: Open Settings (JSON)`、`Preferences: Open Workspace Settings (JSON)`、
+  `Preferences: Open Keyboard Shortcuts (JSON)`（缺失时自动创建并打开）、`Preferences: Reload Settings`。
+- **CLI**：启动按 `config.LoadWithStatus` + `LoadScoped(root)` 加载用户与工作区设置，损坏提示通过
+  `Options.SettingsNotice` 进入启动 toast。
+
 P2 尚未完成（后续 P2 补丁，不得移出 P2 验收；§12 中 T1/T2 各行的最终勾选在补丁完成时统一更新）：
 
-- 软换行渲染（配置与语言覆盖解析已就绪，渲染仍为单行水平滚动）。
-- 括号对配色渲染（配置存在未着色）、auto surround、手动缩进模式/大小选择器与状态栏交互。
-- 链接交互（Ctrl+悬停下划线、Ctrl+点击 `path:line:col` 与 HTTP(S)、OSC8）。
-- 标签栏样式 extended/hidden/auto-hide 渲染（当前仅保存配置）、标签/编辑器右键菜单、
-  activity bar 与右侧辅助侧栏、菜单条下拉菜单与 Options 完整子菜单（P8）。
-- 设置体系补完：工作区级作用域、schema 驱动设置编辑器、损坏配置备份提示、
-  键位编辑 UI（当前只读查看 + 手改 `keybindings.json`）、`internal/quickinput` 独立包抽取。
-- `fullLineSelection` 渲染语义、gutter 样式（minimal/compact/extended）、尾随换行显示、语法高亮开关命令。
-- T1-04 系统剪贴板（当前为进程内剪贴板）；大文件阈值基准测试。
+- 工作台壳层：activity bar、右侧辅助侧栏（AI 占位）、菜单条下拉菜单与 Options 完整子菜单（P8）、
+  面板内交互（Problems/Output/Terminal 仍为占位，随 P4/P6 接入数据）、侧边栏宽度拖拽/状态持久化（P3）。
+- 设置/键位 UI：表单式键位编辑 UI（当前为只读查看 + JSON 编辑 + `keybindings.json`）、
+  `internal/quickinput` 独立包抽取；工作区 overlay 对 `lsp`/`languageOverrides` 的删除语义；
+  `fullLineSelection` 渲染语义、gutter 样式（minimal/compact/extended）、尾随换行显示、语法高亮开关命令。
+- 标签栏：hidden 仅单行分隔（未像 ttt 三行 extended 那样腾出两行）、auto-hide 的 50ms/100ms 时序、
+  More 菜单（Split Right/Down/Close Split 已可通过命令/右键菜单完成）。
+- 链接：`links.native`（OSC 8）输出、Markdown 预览/diff/终端内的共用链接（后续阶段接入）。
+- 手动缩进模式/大小选择器与状态栏交互；T1-04 系统剪贴板（当前为进程内剪贴板）；大文件阈值基准测试。
 
 ### P3 工作区、资源管理器、导航与搜索（T3、T4）
 
