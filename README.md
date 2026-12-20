@@ -28,10 +28,12 @@ $ make build && ./bin/oen .
 - **Dashboard** — gradient block logo, centred action menu, workspace and
   branch footer. Opens when no file is open.
 - **Bufferline & splits** — one-row tab strip per editor group with Nerd Font
-  file icons, dirty dots, pins, close buttons and a directory pill. Up to 16
+  file icons, dirty dots, pins, close buttons and a directory pill (styles:
+  `extended`, `hidden` divider, `auto-hide` on top-edge hover). Up to 16
   editor groups via *Split: Split Right / Split Down* (draggable dividers,
   equalize sizes, active-group border), shared document views (open to the
-  side, move to other group) and drag-and-drop tabs within and across groups.
+  side, move to other group), drag-and-drop tabs within and across groups and
+  right-click tab menus.
 - **Sessions** — with `"restoreTabs": true` the workspace layout, groups,
   tabs, cursor/view positions and pins are restored on start (`sessions/`,
   128 tabs / 32 sessions / 30-day cleanup; untitled and undo history are not
@@ -42,7 +44,10 @@ $ make build && ./bin/oen .
   multi-cursor (`Ctrl+D`, `Ctrl+K L`, `Alt+Click`, `Alt+Shift` arrows, …),
   line operations, text transforms, comment toggle, bracket matching,
   indent folding (`Ctrl+K [ / 0 / 9`), smart auto-indent / dedent / bracket
-  pairing, `.editorconfig` and indent detection, horizontal scroll.
+  pairing, auto surround (typing a bracket/quote with a selection wraps it),
+  optional bracket-pair colorization, soft wrapping per language (`word` /
+  `character`, column cap, visual-row navigation and scrolling), `.editorconfig`
+  and indent detection, horizontal scroll.
 - **Links & context menus** — Ctrl+hover underlines HTTP(S) URLs and
   `path:line[:col]` file references; Ctrl+click opens the browser or the file
   at that line/column. Right-clicking a tab or the editor opens a context menu
