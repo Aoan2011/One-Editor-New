@@ -37,6 +37,9 @@ func (a *App) Render(c *ui.Canvas) {
 		a.geom.panelTabRects = a.geom.panelTabRects[:0]
 		a.geom.panelRowRects = a.geom.panelRowRects[:0]
 		a.geom.menuBarRects = a.geom.menuBarRects[:0]
+		a.geom.fullBodyH = 0
+		a.geom.termTabRects = a.geom.termTabRects[:0]
+		a.geom.termScrollRect = Rect{}
 		a.drawDashboard(c)
 		a.drawPalette(c)
 		a.drawInput(c)
@@ -90,13 +93,20 @@ func (a *App) Render(c *ui.Canvas) {
 		a.geom.treeRowRects = a.geom.treeRowRects[:0]
 		a.geom.sideRowRects = a.geom.sideRowRects[:0]
 	}
+	a.geom.fullBodyH = bodyH
 	editorH := bodyH
 	if a.panelVisible && bodyH >= 8 {
-		ph := min(8, max(4, bodyH/3))
+		ph := a.panelHeightFor(bodyH)
+		if a.panelFullscreen {
+			ph = bodyH
+		}
 		editorH = bodyH - ph
 		a.drawBottomPanel(c, Rect{X: editorX, Y: bodyY + editorH, W: editorW, H: ph})
 	} else {
 		a.geom.panelRect = Rect{}
+		a.geom.termTabRects = a.geom.termTabRects[:0]
+		a.geom.termScrollRect = Rect{}
+		a.geom.termCols, a.geom.termRows = 0, 0
 	}
 	if aux.W > 0 {
 		a.drawAuxSidebar(c, aux)

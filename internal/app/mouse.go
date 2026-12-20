@@ -57,6 +57,27 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 		}
 		return
 	}
+	// Terminal text selection drag continues while the button is held.
+	if a.termSelecting {
+		if btn&tcell.Button1 != 0 {
+			a.updateTermSelection(mx, my)
+		} else {
+			a.termSelecting = false
+		}
+		return
+	}
+	// Terminal scrollbar drag continues while the button is held.
+	if a.termScrollDrag {
+		if btn&tcell.Button1 != 0 {
+			sr := a.geom.termScrollRect
+			if sr.H > 1 {
+				a.scrollTerminalToBar(clampInt(my, sr.Y, sr.Y+sr.H-1))
+			}
+		} else {
+			a.termScrollDrag = false
+		}
+		return
+	}
 	// Divider drag continues while the button is held.
 	if a.dragSplit != nil {
 		if btn&tcell.Button1 != 0 {

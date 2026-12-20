@@ -198,8 +198,14 @@ func (a *App) activateProblem(e problemEntry) {
 	a.hover = nil
 }
 
-// handlePanelKey handles keys while the bottom panel has focus.
+// handlePanelKey handles keys while the bottom panel has focus. When the
+// Terminal tab has an active session, keys are forwarded to it (global
+// keymap shortcuts were already resolved by handleKey).
 func (a *App) handlePanelKey(ev *tcell.EventKey) {
+	if a.panelTab == panelTerminal && a.activeTerm() != nil {
+		a.handleTerminalKey(ev)
+		return
+	}
 	visible := max(1, a.geom.panelRect.H-1)
 	switch ev.Key() {
 	case tcell.KeyEscape:
@@ -234,7 +240,7 @@ func (a *App) handlePanelKey(ev *tcell.EventKey) {
 				a.activateProblem(list[a.panelSel])
 			}
 		case panelTerminal:
-			a.toast("Terminal sessions arrive with the terminal milestone (P4)", toastInfo)
+			a.newTerminalTab(true)
 		}
 	case tcell.KeyRune:
 		if ev.Modifiers()&(tcell.ModCtrl|tcell.ModAlt|tcell.ModMeta) != 0 {
@@ -295,6 +301,17 @@ func (a *App) handlePanelMouse(mx, my int, btn tcell.ButtonMask, mods tcell.ModM
 	}
 	r := a.geom.panelRect
 	if btn&tcell.WheelUp != 0 || btn&tcell.WheelDown != 0 {
+		if a.panelTab == panelTerminal {
+			if a.activeTerm() != nil {
+				a.focus = focusPanel
+				delta := -3
+				if btn&tcell.WheelDown != 0 {
+					delta = 3
+				}
+				a.terminalScrollBy(delta)
+			}
+			return
+		}
 		delta := -1
 		if btn&tcell.WheelDown != 0 {
 			delta = 1
@@ -318,6 +335,28 @@ func (a *App) handlePanelMouse(mx, my int, btn tcell.ButtonMask, mods tcell.ModM
 		return
 	}
 	a.focus = focusPanel
+	if a.panelTab == panelTerminal {
+		// Vertical terminal tab bar.
+		for i, tr := range a.geom.termTabRects {
+			if tr.Contains(mx, my) {
+				if i != a.termActive {
+					a.termActive = i
+					a.termClearSelection()
+				}
+				return
+			}
+		}
+		// Scrollbar track click jumps to that scroll position and starts a
+		// drag that keeps following the pointer.
+		if a.geom.termScrollRect.W > 0 && a.geom.termScrollRect.Contains(mx, my) {
+			a.termScrollDrag = true
+			a.scrollTerminalToBar(my)
+			return
+		}
+		// Text area: focus and start a selection.
+		a.startTermSelection(mx, my)
+		return
+	}
 	if a.panelTab == panelProblems {
 		for i, row := range a.geom.panelRowRects {
 			if !row.Contains(mx, my) {
@@ -487,9 +526,4 @@ func (a *App) drawOutputPanel(c *ui.Canvas, r Rect) {
 		text := ln.Text
 		c.Put(cx, y, body.X+body.W-cx-1, ui.Fit(text, body.X+body.W-cx-1), th.SidebarText.Background(rowBg))
 	}
-}
-
-func (a *App) drawTerminalPanel(c *ui.Canvas, r Rect) {
-	th := a.th
-	c.Put(r.X+2, r.Y, r.W-4, ui.Fit("Terminal sessions arrive with the terminal milestone (P4).", r.W-4), th.SidebarMuted.Background(th.Mantle))
 }

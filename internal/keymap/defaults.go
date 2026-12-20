@@ -51,6 +51,10 @@ func vscodeBindings() []Binding {
 	bind(&t, "ctrl+b", "sidebar.toggle", "")
 	bind(&t, "ctrl+0", "sidebar.focus", "")
 	bind(&t, "ctrl+shift+m", "panel.toggle", "")
+	// Terminal.
+	bind(&t, "ctrl+t", "terminal.toggle", "")
+	bind(&t, "alt+t", "terminal.fullscreen", "")
+	bind(&t, "ctrl+k t", "terminal.new", "")
 	bind(&t, "ctrl+,", "settings.openUI", "")
 	bind(&t, "f6", "focus.nextGroup", "")
 	bind(&t, "shift+f6", "focus.prevGroup", "")

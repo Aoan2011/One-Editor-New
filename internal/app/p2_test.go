@@ -142,7 +142,7 @@ func TestTTTKeymapPresetBehaviour(t *testing.T) {
 		t.Fatalf("ctrl+u changed lines: %#v", tb.Buf.Doc.Lines)
 	}
 	// Unimplemented ttt commands report a toast instead of crashing.
-	a.runCommand("terminal.toggle")
+	a.runCommand("debug.startOrContinue")
 	rows := renderRows(a, 120, 30)
 	if !strings.Contains(dump(rows), "not available") {
 		t.Fatalf("expected unavailable notice\n%s", dump(rows))

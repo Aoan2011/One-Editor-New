@@ -62,6 +62,44 @@ type Settings struct {
 	// LanguageOverrides holds per-language soft-wrap overrides keyed by
 	// language id (for example "markdown" or "typescript").
 	LanguageOverrides map[string]WrapOverride `json:"languageOverrides,omitempty"`
+	// Terminal configures the integrated terminal (ttt terminal.* settings).
+	Terminal TerminalSettings `json:"terminal"`
+}
+
+// TerminalSettings mirrors the ttt terminal.* settings.
+type TerminalSettings struct {
+	Shell            string   `json:"shell,omitempty"`
+	Args             []string `json:"args,omitempty"`
+	PaddingX         int      `json:"padding_x"`
+	Scrollback       int      `json:"scrollback"`
+	CtrlVPastes      *bool    `json:"ctrlVPastes,omitempty"`
+	ForwardShortcuts *bool    `json:"forwardShortcuts,omitempty"`
+	SelectionStyle   string   `json:"selectionStyle"`
+	ShellIntegration *bool    `json:"shellIntegration,omitempty"`
+}
+
+// DefaultTerminalSettings returns the built-in terminal configuration.
+func DefaultTerminalSettings() TerminalSettings {
+	return TerminalSettings{
+		PaddingX:       1,
+		Scrollback:     1000,
+		SelectionStyle: "background",
+	}
+}
+
+// CtrlVPastesOn reports whether Ctrl+V pastes into the terminal (default on).
+func (t TerminalSettings) CtrlVPastesOn() bool { return t.CtrlVPastes == nil || *t.CtrlVPastes }
+
+// ForwardShortcutsOn reports whether reserved shortcuts are forwarded to the
+// terminal (default off: global shortcuts keep priority).
+func (t TerminalSettings) ForwardShortcutsOn() bool {
+	return t.ForwardShortcuts != nil && *t.ForwardShortcuts
+}
+
+// ShellIntegrationOn reports whether shell prompt integration is enabled
+// (default on).
+func (t TerminalSettings) ShellIntegrationOn() bool {
+	return t.ShellIntegration == nil || *t.ShellIntegration
 }
 
 // Default returns the built-in settings.
@@ -82,6 +120,7 @@ func Default() Settings {
 		ShowTrailingNewline:  true,
 		GutterStyle:          "compact",
 		TabBarStyle:          "extended",
+		Terminal:             DefaultTerminalSettings(),
 		LSP: map[string]string{
 			"go":         "gopls",
 			"typescript": "typescript-language-server --stdio",
@@ -185,6 +224,15 @@ func (s *Settings) normalize() {
 	case "minimal", "compact", "extended":
 	default:
 		s.GutterStyle = "compact"
+	}
+	if s.Terminal.PaddingX < 0 {
+		s.Terminal.PaddingX = 0
+	}
+	if s.Terminal.Scrollback < 0 {
+		s.Terminal.Scrollback = 0
+	}
+	if s.Terminal.SelectionStyle != "invert" {
+		s.Terminal.SelectionStyle = "background"
 	}
 }
 

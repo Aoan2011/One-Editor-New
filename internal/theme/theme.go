@@ -142,6 +142,14 @@ type Theme struct {
 	ToastError   tcell.Style
 	ToastWarning tcell.Style
 
+	// Terminal ANSI palette (16 colours) plus defaults, cursor and selection.
+	TerminalAnsi        [16]tcell.Color
+	TerminalFg          tcell.Color
+	TerminalBg          tcell.Color
+	TerminalCursor      tcell.Color
+	TerminalSelectionBg tcell.Color
+	TerminalSelectionFg tcell.Color
+
 	// Syntax maps TextMate categories to styles.
 	Syntax map[textmate.TokenCategory]tcell.Style
 	// Icons maps icon color names (red, yellow, green, cyan, blue, magenta,
@@ -230,6 +238,20 @@ func Build(name string, p Palette) *Theme {
 	t.PopupGroup = fgbg(p.Yellow, p.Base).Bold(true)
 	t.PopupDivider = fgbg(p.Surface1, p.Base)
 	t.Prompt = fgbg(p.Blue, p.Base).Bold(true)
+
+	// Terminal ANSI colours derive from the theme palette so theme switches
+	// apply live to running terminals.
+	t.TerminalAnsi = [16]tcell.Color{
+		c(p.Surface1), c(p.Red), c(p.Green), c(p.Yellow),
+		c(p.Blue), c(p.Mauve), c(p.Sapphire), c(p.Subtext1),
+		c(p.Overlay0), c(p.Red), c(p.Green), c(p.Yellow),
+		c(p.Blue), c(p.Pink), c(p.Sky), c(p.Text),
+	}
+	t.TerminalFg = c(p.Text)
+	t.TerminalBg = c(p.Base)
+	t.TerminalCursor = c(p.Lavender)
+	t.TerminalSelectionBg = c(p.Surface1)
+	t.TerminalSelectionFg = c(p.Text)
 
 	t.Logo = []tcell.Style{
 		fg(p.Blue).Bold(true),

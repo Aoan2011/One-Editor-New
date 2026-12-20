@@ -142,7 +142,7 @@ func TestPanelProblemsOutputInteraction(t *testing.T) {
 	if a.panelTab != panelTerminal {
 		t.Fatalf("Tab from Output should reach Terminal, got %d", a.panelTab)
 	}
-	if !strings.Contains(dump(renderRows(a, 120, 34)), "Terminal sessions arrive with the terminal milestone (P4).") {
+	if !strings.Contains(dump(renderRows(a, 120, 34)), "No terminal sessions.") {
 		t.Fatal("terminal placeholder missing")
 	}
 	a.handleKey(runeKey("p"))

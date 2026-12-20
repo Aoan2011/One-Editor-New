@@ -11,6 +11,7 @@ func TestSchemaCoversEverySettingsJSONField(t *testing.T) {
 	excluded := map[string]bool{
 		"lsp":               true, // structured map, edited through its own UI
 		"languageOverrides": true, // structured per-language map
+		"terminal":          true, // structured terminal settings block
 	}
 	typ := reflect.TypeOf(Settings{})
 	want := make(map[string]bool)

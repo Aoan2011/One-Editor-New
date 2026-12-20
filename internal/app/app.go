@@ -23,6 +23,7 @@ import (
 	"github.com/one-editor-new/one-editor-new/internal/search"
 	"github.com/one-editor-new/one-editor-new/internal/syntax"
 	"github.com/one-editor-new/one-editor-new/internal/term"
+	"github.com/one-editor-new/one-editor-new/internal/terminal"
 	"github.com/one-editor-new/one-editor-new/internal/theme"
 	"github.com/one-editor-new/one-editor-new/internal/trash"
 	"github.com/one-editor-new/one-editor-new/internal/ui"
@@ -259,12 +260,23 @@ type App struct {
 	lastWatch time.Time
 
 	// Bottom panel and menu bar visibility.
-	panelVisible bool
-	panelTab     int
-	panelSel     int
-	panelScroll  int
-	panelChannel int
-	menuVisible  bool
+	panelVisible    bool
+	panelTab        int
+	panelSel        int
+	panelScroll     int
+	panelChannel    int
+	panelFullscreen bool
+	panelHeight     int // custom panel height in rows (0 = automatic)
+	menuVisible     bool
+
+	// Integrated terminal sessions shown in the Terminal panel tab.
+	termTabs       []*termTab
+	termActive     int
+	termSeq        int
+	termSelecting  bool
+	termScrollDrag bool
+	termSel        *termSelection
+	newTermSession func(cols, rows int, onExit func(error)) (*terminal.Session, error)
 
 	// Recently closed file tabs (for Reopen Closed Tab).
 	closedStack []closedTab
@@ -347,6 +359,13 @@ type geometry struct {
 	menuRect           Rect
 	menuBarRects       []Rect
 	completionRowRects []Rect
+	fullBodyH          int
+	termTabRects       []Rect
+	termScrollRect     Rect
+	termTextX          int
+	termTextY          int
+	termCols           int
+	termRows           int
 }
 
 // Options configures optional startup behaviour of the app.

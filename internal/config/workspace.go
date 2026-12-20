@@ -64,6 +64,19 @@ type workspaceOverlay struct {
 	TabBarStyle             *string                       `json:"tabBarStyle,omitempty"`
 	HighlightSplit          *bool                         `json:"highlightActiveSplit,omitempty"`
 	LanguageOverrides       map[string]*wrapOverridePatch `json:"languageOverrides,omitempty"`
+	Terminal                *terminalOverlay              `json:"terminal,omitempty"`
+}
+
+// terminalOverlay is the partial shape of the workspace "terminal" block.
+type terminalOverlay struct {
+	Shell            *string  `json:"shell,omitempty"`
+	Args             []string `json:"args,omitempty"`
+	PaddingX         *int     `json:"padding_x,omitempty"`
+	Scrollback       *int     `json:"scrollback,omitempty"`
+	CtrlVPastes      *bool    `json:"ctrlVPastes,omitempty"`
+	ForwardShortcuts *bool    `json:"forwardShortcuts,omitempty"`
+	SelectionStyle   *string  `json:"selectionStyle,omitempty"`
+	ShellIntegration *bool    `json:"shellIntegration,omitempty"`
 }
 
 // LoadScoped returns the user settings with the workspace overlay for root
@@ -213,6 +226,35 @@ func applyOverlay(base Settings, ov *workspaceOverlay) Settings {
 		s.HighlightSplit = cloneBoolPtr(ov.HighlightSplit)
 	}
 	s.LanguageOverrides = mergeLanguageOverrides(base.LanguageOverrides, ov.LanguageOverrides)
+	if ov.Terminal != nil {
+		t := s.Terminal
+		p := ov.Terminal
+		if p.Shell != nil {
+			t.Shell = *p.Shell
+		}
+		if p.Args != nil {
+			t.Args = append([]string(nil), p.Args...)
+		}
+		if p.PaddingX != nil {
+			t.PaddingX = *p.PaddingX
+		}
+		if p.Scrollback != nil {
+			t.Scrollback = *p.Scrollback
+		}
+		if p.CtrlVPastes != nil {
+			t.CtrlVPastes = cloneBoolPtr(p.CtrlVPastes)
+		}
+		if p.ForwardShortcuts != nil {
+			t.ForwardShortcuts = cloneBoolPtr(p.ForwardShortcuts)
+		}
+		if p.SelectionStyle != nil {
+			t.SelectionStyle = *p.SelectionStyle
+		}
+		if p.ShellIntegration != nil {
+			t.ShellIntegration = cloneBoolPtr(p.ShellIntegration)
+		}
+		s.Terminal = t
+	}
 	return s
 }
 
@@ -318,6 +360,19 @@ type workspaceSave struct {
 	TabBarStyle             *string                  `json:"tabBarStyle,omitempty"`
 	HighlightSplit          *bool                    `json:"highlightActiveSplit,omitempty"`
 	LanguageOverrides       map[string]*WrapOverride `json:"languageOverrides,omitempty"`
+	Terminal                *terminalSave            `json:"terminal,omitempty"`
+}
+
+// terminalSave is the diff shape written for the workspace terminal block.
+type terminalSave struct {
+	Shell            *string  `json:"shell,omitempty"`
+	Args             []string `json:"args,omitempty"`
+	PaddingX         *int     `json:"padding_x,omitempty"`
+	Scrollback       *int     `json:"scrollback,omitempty"`
+	CtrlVPastes      *bool    `json:"ctrlVPastes,omitempty"`
+	ForwardShortcuts *bool    `json:"forwardShortcuts,omitempty"`
+	SelectionStyle   *string  `json:"selectionStyle,omitempty"`
+	ShellIntegration *bool    `json:"shellIntegration,omitempty"`
 }
 
 func boolDiff(v, base bool) *bool {
@@ -448,7 +503,63 @@ func diffWorkspace(s, base Settings) workspaceSave {
 		TabBarStyle:             stringDiff(s.TabBarStyle, base.TabBarStyle),
 		HighlightSplit:          ptrBoolDiff(s.HighlightSplit, base.HighlightSplit),
 		LanguageOverrides:       languageOverridesDiff(s.LanguageOverrides, base.LanguageOverrides),
+		Terminal:                terminalDiff(s.Terminal, base.Terminal),
 	}
+}
+
+// terminalDiff returns the terminal fields that differ from base, or nil when
+// the whole block is unchanged.
+func terminalDiff(v, base TerminalSettings) *terminalSave {
+	out := &terminalSave{}
+	changed := false
+	if v.Shell != base.Shell {
+		s := v.Shell
+		out.Shell = &s
+		changed = true
+	}
+	if len(v.Args) != len(base.Args) {
+		out.Args = append([]string(nil), v.Args...)
+		changed = true
+	} else {
+		for i := range v.Args {
+			if v.Args[i] != base.Args[i] {
+				out.Args = append([]string(nil), v.Args...)
+				changed = true
+				break
+			}
+		}
+	}
+	if v.PaddingX != base.PaddingX {
+		n := v.PaddingX
+		out.PaddingX = &n
+		changed = true
+	}
+	if v.Scrollback != base.Scrollback {
+		n := v.Scrollback
+		out.Scrollback = &n
+		changed = true
+	}
+	if p := ptrBoolDiff(v.CtrlVPastes, base.CtrlVPastes); p != nil {
+		out.CtrlVPastes = p
+		changed = true
+	}
+	if p := ptrBoolDiff(v.ForwardShortcuts, base.ForwardShortcuts); p != nil {
+		out.ForwardShortcuts = p
+		changed = true
+	}
+	if v.SelectionStyle != base.SelectionStyle {
+		s := v.SelectionStyle
+		out.SelectionStyle = &s
+		changed = true
+	}
+	if p := ptrBoolDiff(v.ShellIntegration, base.ShellIntegration); p != nil {
+		out.ShellIntegration = p
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	return out
 }
 
 // SaveScoped writes the keys of s that differ from the user settings into the
