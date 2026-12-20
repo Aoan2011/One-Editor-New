@@ -68,6 +68,10 @@ type Tab struct {
 	HasGit  bool
 	// Pinned tabs stay open in Close Others.
 	Pinned bool
+	// placeholder marks an untouched untitled document created by a split;
+	// number is its workspace-wide untitled number (0 for plain scratches).
+	placeholder bool
+	number      int
 	// ReadOnly marks files above the large-file read-only threshold.
 	ReadOnly bool
 	// freeScroll lets scroll-only commands move the viewport while the caret
@@ -95,6 +99,7 @@ func (r Rect) Contains(x, y int) bool {
 const (
 	focusEditor = iota
 	focusExplorer
+	focusPanel
 )
 
 // App is the running editor.
@@ -147,6 +152,24 @@ type App struct {
 
 	// Plugin host (P1 plugin kernel).
 	plugins *plugin.Manager
+
+	// Editor groups (splits). tabs/active mirror groups[activeGroup].
+	groups      []*Group
+	activeGroup int
+	layout      *splitNode
+	dividers    []divider
+	dragSplit   *splitNode
+	nextGroupID int
+
+	// Tab drag state (T2-03).
+	dragTab    *Tab
+	dragFrom   *Group
+	dragStartX int
+	dragStartY int
+	dragMoved  bool
+
+	// Session saving is paused after "Clear Saved Tabs" until next launch.
+	sessionPaused bool
 
 	// Keymap and pending chord state.
 	keyres      *keymap.Resolver
@@ -211,6 +234,8 @@ type geometry struct {
 	hoverRect          Rect
 	findRect           Rect
 	panelRect          Rect
+	groupRects         []Rect
+	dividerRects       []Rect
 	completionRowRects []Rect
 }
 
@@ -277,6 +302,7 @@ func (a *App) Run() error {
 	}
 	defer a.CloseLSP()
 	defer a.ClosePlugins()
+	defer a.saveSession()
 	for !a.quit {
 		a.draw()
 		var timer <-chan time.Time
@@ -383,8 +409,12 @@ func (a *App) newTab(buf *editor.Buffer) *Tab {
 }
 
 func (a *App) addTab(t *Tab) {
-	a.tabs = append(a.tabs, t)
-	a.active = len(a.tabs) - 1
+	a.ensureGroup()
+	a.syncGroup()
+	g := a.groups[a.activeGroup]
+	a.addTabToGroup(g, t)
+	a.tabs = g.Tabs
+	a.active = g.Active
 	a.focus = focusEditor
 	a.closePalette()
 	a.clearPending()
@@ -396,39 +426,19 @@ func (a *App) addTab(t *Tab) {
 	a.lspOpen(t)
 }
 
-// OpenPath opens path in a tab, switching to it when already open.
+// OpenPath opens path in the active group, switching to it when already open
+// there. When another group already shows the document, the active group gets
+// a new view sharing text, undo history and save state.
 func (a *App) OpenPath(path string) error {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return err
 	}
-	for i, t := range a.tabs {
-		if t.Buf.Doc.Path == abs {
-			a.active = i
-			a.focus = focusEditor
-			return nil
-		}
-	}
-	buf, err := editor.Load(abs)
-	if err != nil {
+	a.ensureGroup()
+	a.syncGroup()
+	if err := a.openPathInGroup(abs, a.activeGroup); err != nil {
 		return err
 	}
-	t := a.newTab(buf)
-	// Large-file safeguards (T1-20): highlighting is disabled above the
-	// highlight threshold and editing above the read-only threshold.
-	if fi, statErr := os.Stat(abs); statErr == nil {
-		mb := fi.Size() / (1024 * 1024)
-		if a.cfg.LargeFileHighlightMB > 0 && mb >= int64(a.cfg.LargeFileHighlightMB) {
-			t.Syn = nil
-		}
-		if a.cfg.LargeFileReadOnlyMB > 0 && mb >= int64(a.cfg.LargeFileReadOnlyMB) {
-			t.ReadOnly = true
-		}
-	}
-	if fi, statErr := os.Stat(abs); statErr == nil {
-		t.mtime = fi.ModTime()
-	}
-	a.addTab(t)
 	a.revealInTree(abs)
 	return nil
 }
@@ -479,6 +489,12 @@ func (a *App) closeActiveTab() {
 	a.hover = nil
 	if a.findBar != nil {
 		a.closeFindBar()
+	}
+	if len(a.tabs) == 0 {
+		a.closeEmptyGroup()
+		a.saveSession()
+	} else if a.activeGroup < len(a.groups) {
+		a.syncGroup()
 	}
 }
 
@@ -549,10 +565,14 @@ func tabName(t *Tab) string {
 		return ""
 	}
 	if t.Buf.Doc.Path == "" {
-		if t.Buf.Doc.Dirty {
-			return "untitled*"
+		base := "untitled"
+		if t.number > 0 {
+			base = "untitled-" + itoa(t.number)
 		}
-		return "untitled"
+		if t.Buf.Doc.Dirty {
+			return base + "*"
+		}
+		return base
 	}
 	return filepath.Base(t.Buf.Doc.Path)
 }

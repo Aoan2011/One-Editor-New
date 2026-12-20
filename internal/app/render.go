@@ -22,6 +22,8 @@ func (a *App) Render(c *ui.Canvas) {
 	if len(a.tabs) == 0 {
 		a.geom.tabY = 0
 		a.geom.bodyY, a.geom.bodyH = 0, c.H
+		a.geom.groupRects = a.geom.groupRects[:0]
+		a.geom.dividerRects = a.geom.dividerRects[:0]
 		a.drawDashboard(c)
 		a.drawPalette(c)
 		a.drawInput(c)
@@ -30,13 +32,13 @@ func (a *App) Render(c *ui.Canvas) {
 		a.drawToast(c)
 		return
 	}
+	a.ensureGroup()
+	a.syncGroup()
 	y := 0
 	if a.menuVisible {
 		a.drawMenuBar(c, 0)
 		y = 1
 	}
-	a.geom.tabY = y
-	a.drawBufferline(c)
 	bodyY := y + 1
 	bodyH := max(0, c.H-bodyY-1)
 	editorX, editorW := 0, c.W
@@ -58,7 +60,40 @@ func (a *App) Render(c *ui.Canvas) {
 		a.geom.panelRect = Rect{}
 	}
 	a.geom.bodyY, a.geom.bodyH = bodyY, editorH
-	a.drawEditor(c, a.ActiveTab(), Rect{X: editorX, Y: bodyY, W: editorW, H: editorH})
+	area := Rect{X: editorX, Y: bodyY, W: editorW, H: editorH}
+	a.layoutGroups(area)
+	if len(a.groups) <= 1 {
+		// Single group: the tab strip sits on the top row and the editor fills
+		// the remaining body, exactly as before splits existed.
+		a.geom.tabY = y
+		g := a.groups[0]
+		a.drawBufferlineIn(c, g, true, 0, y, c.W)
+		g.X, g.Y, g.W, g.H = editorX, bodyY, editorW, editorH
+		a.drawEditor(c, a.ActiveTab(), area, true)
+	} else {
+		prevG, prevTabs, prevActive := a.activeGroup, a.tabs, a.active
+		order := make([]int, 0, len(a.groups))
+		for i := range a.groups {
+			if i != prevG {
+				order = append(order, i)
+			}
+		}
+		order = append(order, prevG)
+		for _, gi := range order {
+			g := a.groups[gi]
+			focused := gi == prevG
+			a.activeGroup = gi
+			a.tabs = g.Tabs
+			a.active = g.Active
+			a.drawGroup(c, g, focused)
+		}
+		a.activeGroup, a.tabs, a.active = prevG, prevTabs, prevActive
+		a.syncGroup()
+		a.drawDividers(c)
+		if a.cfg.HighlightActiveSplit() && prevG >= 0 && prevG < len(a.groups) {
+			a.drawActiveGroupBorder(c, a.groups[prevG])
+		}
+	}
 	a.drawStatusline(c)
 	a.drawCompletion(c)
 	a.drawHover(c)
@@ -68,6 +103,64 @@ func (a *App) Render(c *ui.Canvas) {
 	a.drawInput(c)
 	a.drawApproval(c)
 	a.drawToast(c)
+}
+
+// drawGroup paints one editor group in a split layout: its own tab strip on
+// the first row and the editor below it.
+func (a *App) drawGroup(c *ui.Canvas, g *Group, focused bool) {
+	if g.W <= 0 || g.H <= 0 {
+		return
+	}
+	a.drawBufferlineIn(c, g, focused, g.X, g.Y, g.W)
+	if g.H > 1 {
+		a.drawEditor(c, a.ActiveTab(), Rect{X: g.X, Y: g.Y + 1, W: g.W, H: g.H - 1}, focused)
+	}
+}
+
+// drawDividers paints the one-cell separators between split groups.
+func (a *App) drawDividers(c *ui.Canvas) {
+	th := a.th
+	for _, d := range a.dividers {
+		r := d.rect
+		if r.W <= 0 && r.H <= 0 {
+			continue
+		}
+		if d.dir == splitRight {
+			for y := r.Y; y < r.Y+r.H; y++ {
+				if y >= 0 && y < c.H && r.X >= 0 && r.X < c.W {
+					c.Set(r.X, y, "│", th.TabSeparator)
+				}
+			}
+			continue
+		}
+		for x := r.X; x < r.X+r.W; x++ {
+			if x >= 0 && x < c.W && r.Y >= 0 && r.Y < c.H {
+				c.Set(x, r.Y, "─", th.TabSeparator)
+			}
+		}
+	}
+}
+
+// drawActiveGroupBorder outlines the focused group with heavy vertical box
+// characters on its left and right edges (T2-04, toggleable via
+// highlightActiveSplit). Horizontal edges are omitted so tab strips stay
+// readable.
+func (a *App) drawActiveGroupBorder(c *ui.Canvas, g *Group) {
+	if g.W < 2 || g.H < 2 {
+		return
+	}
+	st := a.th.TabSeparator.Bold(true)
+	y0, y1 := g.Y, g.Y+g.H-1
+	for y := y0; y <= y1; y++ {
+		if y < 0 || y >= c.H {
+			continue
+		}
+		for _, x := range [2]int{g.X, g.X + g.W - 1} {
+			if x >= 0 && x < c.W {
+				c.Set(x, y, "┃", st)
+			}
+		}
+	}
 }
 
 // lineMatchesFor returns the find-bar matches on lineIdx and the current
@@ -91,9 +184,11 @@ func (a *App) lineMatchesFor(lineIdx int) (all []editor.Match, cur editor.Match,
 
 // drawEditor paints the active tab: gutter, folded/wrapped lines, selections of
 // every cursor, search and bracket highlights and secondary carets.
-func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect) {
+func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect, focused bool) {
 	th := a.th
-	a.geom.editorX, a.geom.editorY, a.geom.editorW, a.geom.editorH = r.X, r.Y, r.W, r.H
+	if focused {
+		a.geom.editorX, a.geom.editorY, a.geom.editorW, a.geom.editorH = r.X, r.Y, r.W, r.H
+	}
 	if t == nil || r.W <= 0 || r.H <= 0 {
 		return
 	}
@@ -108,7 +203,9 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect) {
 	if !a.cfg.ShowLineNumbers {
 		gutterW = 3
 	}
-	a.geom.gutterW = gutterW
+	if focused {
+		a.geom.gutterW = gutterW
+	}
 	textX := r.X + gutterW
 	textW := r.W - gutterW
 	if textW < 1 {
@@ -157,7 +254,7 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect) {
 	// covers the buffer.
 	var bracketPos [2]core.Pos
 	hasBracket := false
-	if a.focus == focusEditor && a.findBar == nil && a.comp == nil {
+	if focused && a.focus == focusEditor && a.findBar == nil && a.comp == nil {
 		if m := b.MatchBracketAt(cur); m.OK {
 			bracketPos = [2]core.Pos{m.Open, m.Close}
 			hasBracket = true
@@ -171,7 +268,7 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect) {
 		}
 		y := r.Y + visRow
 		visRow++
-		isCur := lineIdx == cur.Line && a.focus == focusEditor
+		isCur := lineIdx == cur.Line && focused && a.focus == focusEditor
 		rowBg := th.BaseBg
 		rowStyle := th.EditorBg
 		if isCur && a.focus == focusEditor {
@@ -463,34 +560,44 @@ func (a *App) drawBottomPanel(c *ui.Canvas, r Rect) {
 	c.PutRight(r.Y, r.X+r.W-2, " Ctrl+K B ", th.SidebarMuted)
 }
 
-// drawBufferline paints the tab strip of every open tab.
-func (a *App) drawBufferline(c *ui.Canvas) {
+// drawBufferlineIn paints the tab strip of group g inside [x, y, w). It
+// records the tab hit rectangles on the group and, for the focused group,
+// on the shared geometry for mouse handling.
+func (a *App) drawBufferlineIn(c *ui.Canvas, g *Group, focused bool, x, y, w int) {
 	th := a.th
-	y := a.geom.tabY
-	c.Fill(0, y, c.W, 1, th.TabBar)
-	a.geom.tabRects = a.geom.tabRects[:0]
-	rightLimit := c.W - 1
+	if w <= 0 {
+		return
+	}
+	c.Fill(x, y, w, 1, th.TabBar)
+	g.tabRects = g.tabRects[:0]
+	if focused {
+		a.geom.tabRects = a.geom.tabRects[:0]
+		a.geom.tabY = y
+	}
+	rightLimit := x + w - 1
 
 	// Right-side breadcrumb pill.
-	if t := a.ActiveTab(); t != nil {
-		dir := a.relDir(t)
-		if dir != "" {
-			pill := " " + dir + " "
-			maxPill := max(6, c.W/3)
-			if ui.Width(pill) > maxPill {
-				pill = " " + ui.Fit(dir, maxPill-2) + " "
-			}
-			pw := ui.Width(pill)
-			if pw < c.W-12 {
-				c.Put(c.W-1-pw, y, pw, pill, th.TabPill)
-				rightLimit = c.W - 1 - pw - 1
+	if focused {
+		if t := a.ActiveTab(); t != nil {
+			dir := a.relDir(t)
+			if dir != "" {
+				pill := " " + dir + " "
+				maxPill := max(6, w/3)
+				if ui.Width(pill) > maxPill {
+					pill = " " + ui.Fit(dir, maxPill-2) + " "
+				}
+				pw := ui.Width(pill)
+				if pw < w-12 {
+					c.Put(x+w-1-pw, y, pw, pill, th.TabPill)
+					rightLimit = x + w - 1 - pw - 1
+				}
 			}
 		}
 	}
 
-	x := 0
-	for i, tab := range a.tabs {
-		active := i == a.active
+	cx0 := x
+	for i, tab := range g.Tabs {
+		active := i == g.Active
 		base := tabName(tab)
 		dirty := tab.Buf.Doc.Dirty
 		base = strings.TrimSuffix(base, "*")
@@ -513,14 +620,14 @@ func (a *App) drawBufferline(c *ui.Canvas) {
 		if active {
 			total++ // accent cell
 		}
-		if x+total > rightLimit {
+		if cx0+total > rightLimit {
 			break
 		}
-		startX := x
-		segX := x
+		startX := cx0
+		segX := cx0
 		if active {
-			c.Set(x, y, glyphTabAccent, th.TabAccent)
-			segX = x + 1
+			c.Set(cx0, y, glyphTabAccent, th.TabAccent)
+			segX = cx0 + 1
 		}
 		fill := th.TabInactive
 		textStyle := th.TabInactive
@@ -531,6 +638,10 @@ func (a *App) drawBufferline(c *ui.Canvas) {
 			textStyle = th.TabActive
 			dotStyle = th.TabDirty
 			closeStyle = th.TabClose
+		}
+		if focused && active {
+			// The focused group's active tab keeps the bright accent.
+			fill = th.TabActive
 		}
 		c.Fill(segX, y, segW+closeW, 1, fill)
 		bg := fill.GetBackground()
@@ -551,9 +662,21 @@ func (a *App) drawBufferline(c *ui.Canvas) {
 			cx++
 			c.Set(cx, y, glyphClose, closeStyle)
 		}
-		a.geom.tabRects = append(a.geom.tabRects, Rect{X: startX, Y: y, W: total, H: 1})
-		x += total
+		r := Rect{X: startX, Y: y, W: total, H: 1}
+		g.tabRects = append(g.tabRects, r)
+		cx0 += total
 	}
+	if focused {
+		a.geom.tabRects = append(a.geom.tabRects, g.tabRects...)
+	}
+}
+
+// drawBufferline paints the top-level tab strip for the single-group layout.
+func (a *App) drawBufferline(c *ui.Canvas) {
+	if len(a.groups) == 0 {
+		return
+	}
+	a.drawBufferlineIn(c, a.groups[a.activeGroup], true, 0, a.geom.tabY, c.W)
 }
 
 // modeBadge returns the labelled block shown at the left of the status line.
@@ -564,6 +687,8 @@ func (a *App) modeBadge() (string, tcell.Style) {
 		return " COMMAND ", th.ModeCommand
 	case a.focus == focusExplorer:
 		return " EXPLORER ", th.ModeExplorer
+	case a.focus == focusPanel:
+		return " PANEL ", th.ModeCommand
 	case a.ActiveTab() != nil && a.ActiveTab().Buf.HasSelection():
 		return " VISUAL ", th.ModeVisual
 	default:

@@ -55,6 +55,10 @@ func main() {
 	defer scr.Close()
 
 	a := app.NewWithOptions(scr, cfg, root, app.Options{SafeMode: *safeMode || *disablePlugins})
+	// Explicit file arguments take precedence over session restoration.
+	if cfg.RestoreTabs && len(files) == 0 {
+		a.RestoreSession()
+	}
 	for _, f := range files {
 		if err := a.OpenNewFile(f); err != nil {
 			fmt.Fprintln(os.Stderr, "oen:", err)

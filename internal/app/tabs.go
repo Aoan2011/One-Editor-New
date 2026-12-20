@@ -138,6 +138,9 @@ func (a *App) closeOtherTabs() {
 	}
 	a.comp = nil
 	a.hover = nil
+	if a.activeGroup < len(a.groups) {
+		a.syncGroup()
+	}
 	if skipped > 0 {
 		a.toast("Kept "+itoa(skipped)+" unsaved tab(s)", toastWarn)
 	}
@@ -168,6 +171,12 @@ func (a *App) closeAllTabsCmd() {
 	}
 	a.comp = nil
 	a.hover = nil
+	if len(a.tabs) == 0 {
+		a.closeEmptyGroup()
+		a.saveSession()
+	} else if a.activeGroup < len(a.groups) {
+		a.syncGroup()
+	}
 	if skipped > 0 {
 		a.toast("Kept "+itoa(skipped)+" unsaved tab(s)", toastWarn)
 	}
@@ -202,6 +211,12 @@ func (a *App) closeAllSavedTabs() {
 	}
 	a.comp = nil
 	a.hover = nil
+	if len(a.tabs) == 0 {
+		a.closeEmptyGroup()
+		a.saveSession()
+	} else if a.activeGroup < len(a.groups) {
+		a.syncGroup()
+	}
 }
 
 // reopenClosedTab reopens the most recently closed file tab and restores its

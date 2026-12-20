@@ -131,6 +131,12 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 		a.triggerCompletion()
 		return
 	}
+	// Escape cancels a tab drag before anything else consumes it.
+	if a.dragTab != nil && ev.Key() == tcell.KeyEscape {
+		a.dragTab, a.dragFrom, a.dragMoved = nil, nil, false
+		a.doingDragReset()
+		return
+	}
 	if len(a.tabs) == 0 {
 		a.handleDashboardKey(ev)
 		return
@@ -139,8 +145,17 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 		a.handleExplorerKey(ev)
 		return
 	}
+	if a.focus == focusPanel {
+		if ev.Key() == tcell.KeyEscape {
+			a.focus = focusEditor
+		}
+		return
+	}
 	a.handleEditorKey(ev)
 }
+
+// doingDragReset clears leftover drag flags after a cancelled tab drag.
+func (a *App) doingDragReset() { a.dragging = false }
 
 // isCtrlSpace reports whether ev is Ctrl+Space, which terminals encode either
 // as NUL or as a space rune with the control modifier.

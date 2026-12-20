@@ -48,6 +48,8 @@ type Settings struct {
 	ShowIndentGuides    bool   `json:"showIndentGuides"`
 	ShowTrailingNewline bool   `json:"showTrailingNewline"`
 	TabBarStyle         string `json:"tabBarStyle"`
+	// HighlightSplit outlines the focused editor group when splits are shown.
+	HighlightSplit *bool `json:"highlightActiveSplit,omitempty"`
 	// LanguageOverrides holds per-language soft-wrap overrides keyed by
 	// language id (for example "markdown" or "typescript").
 	LanguageOverrides map[string]WrapOverride `json:"languageOverrides,omitempty"`
@@ -181,6 +183,11 @@ func (s Settings) AutoCloseOn() bool { return s.AutoClose == nil || *s.AutoClose
 
 // AutoReloadOn reports whether externally changed files reload automatically.
 func (s Settings) AutoReloadOn() bool { return s.AutoReload == nil || *s.AutoReload }
+
+// HighlightActiveSplit reports whether the focused group gets a border.
+func (s Settings) HighlightActiveSplit() bool {
+	return s.HighlightSplit == nil || *s.HighlightSplit
+}
 
 // MenuBarVisible reports whether the menu bar is shown. It is hidden by
 // default so the bufferline stays on row 0; Alt+Shift+M or the settings
