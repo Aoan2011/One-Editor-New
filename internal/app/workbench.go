@@ -186,6 +186,8 @@ func (a *App) cycleSetting(key string) {
 			a.cfg.ShowIndentGuides = nv
 		case "showTrailingNewline":
 			a.cfg.ShowTrailingNewline = nv
+		case "syntaxHighlight":
+			a.cfg.SyntaxHighlight = &nv
 		case "highlightActiveSplit":
 			a.cfg.HighlightSplit = &nv
 		}
@@ -210,6 +212,8 @@ func (a *App) cycleSetting(key string) {
 			a.cfg.WordWrapBreak = nv
 		case "tabBarStyle":
 			a.cfg.TabBarStyle = nv
+		case "gutterStyle":
+			a.cfg.GutterStyle = nv
 		case "theme":
 			a.cfg.Theme = nv
 			a.th = theme.Load(nv)

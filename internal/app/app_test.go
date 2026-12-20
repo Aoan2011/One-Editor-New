@@ -39,6 +39,9 @@ func newTestApp(t *testing.T) (*App, string) {
 	cfg.LSP = map[string]string{} // keep language servers out of the UI fixture tests
 	a := New(nil, cfg, root)
 	t.Cleanup(a.CloseLSP)
+	var sysClip string
+	a.clipRead = func() (string, error) { return sysClip, nil }
+	a.clipWrite = func(s string) error { sysClip = s; return nil }
 	now := time.Unix(1700000000, 0)
 	a.now = func() time.Time {
 		now = now.Add(10 * time.Millisecond)
@@ -250,10 +253,13 @@ func TestGitRepoShowsBranchPillBadgesAndGutterMarks(t *testing.T) {
 	sidebar := ""
 	for y := 1; y < 26; y++ {
 		runes := []rune(rows[y])
-		if len(runes) > a.geom.sidebar.W {
-			runes = runes[:a.geom.sidebar.W]
+		sx, sw := a.geom.sidebar.X, a.geom.sidebar.W
+		if sx+sw > len(runes) {
+			sw = len(runes) - sx
 		}
-		sidebar += string(runes) + "\n"
+		if sw > 0 {
+			sidebar += string(runes[sx:sx+sw]) + "\n"
+		}
 	}
 	if !strings.Contains(sidebar, "M") {
 		t.Errorf("sidebar missing modified badge\n%s", sidebar)
@@ -262,7 +268,8 @@ func TestGitRepoShowsBranchPillBadgesAndGutterMarks(t *testing.T) {
 	found := false
 	for y := 1; y < 26; y++ {
 		runes := []rune(rows[y])
-		if len(runes) > a.geom.sidebar.W+4 && strings.Contains(string(runes[a.geom.sidebar.W:a.geom.sidebar.W+4]), glyphGitBar) {
+		gx := a.geom.editorX
+		if len(runes) > gx+4 && strings.Contains(string(runes[gx:gx+4]), glyphGitBar) {
 			found = true
 		}
 	}

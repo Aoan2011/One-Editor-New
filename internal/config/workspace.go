@@ -58,6 +58,8 @@ type workspaceOverlay struct {
 	ShowLineNumbers         *bool                        `json:"showLineNumbers,omitempty"`
 	ShowIndentGuides        *bool                        `json:"showIndentGuides,omitempty"`
 	ShowTrailingNewline     *bool                        `json:"showTrailingNewline,omitempty"`
+	GutterStyle             *string                      `json:"gutterStyle,omitempty"`
+	SyntaxHighlight         *bool                        `json:"syntaxHighlight,omitempty"`
 	TabBarStyle             *string                      `json:"tabBarStyle,omitempty"`
 	HighlightSplit          *bool                        `json:"highlightActiveSplit,omitempty"`
 	LanguageOverrides       map[string]wrapOverridePatch `json:"languageOverrides,omitempty"`
@@ -190,6 +192,12 @@ func applyOverlay(base Settings, ov *workspaceOverlay) Settings {
 	if ov.ShowTrailingNewline != nil {
 		s.ShowTrailingNewline = *ov.ShowTrailingNewline
 	}
+	if ov.GutterStyle != nil {
+		s.GutterStyle = *ov.GutterStyle
+	}
+	if ov.SyntaxHighlight != nil {
+		s.SyntaxHighlight = cloneBoolPtr(ov.SyntaxHighlight)
+	}
 	if ov.TabBarStyle != nil {
 		s.TabBarStyle = *ov.TabBarStyle
 	}
@@ -291,6 +299,8 @@ type workspaceSave struct {
 	ShowLineNumbers         *bool                   `json:"showLineNumbers,omitempty"`
 	ShowIndentGuides        *bool                   `json:"showIndentGuides,omitempty"`
 	ShowTrailingNewline     *bool                   `json:"showTrailingNewline,omitempty"`
+	GutterStyle             *string                 `json:"gutterStyle,omitempty"`
+	SyntaxHighlight         *bool                   `json:"syntaxHighlight,omitempty"`
 	TabBarStyle             *string                 `json:"tabBarStyle,omitempty"`
 	HighlightSplit          *bool                   `json:"highlightActiveSplit,omitempty"`
 	LanguageOverrides       map[string]WrapOverride `json:"languageOverrides,omitempty"`
@@ -391,6 +401,8 @@ func diffWorkspace(s, base Settings) workspaceSave {
 		ShowLineNumbers:         boolDiff(s.ShowLineNumbers, base.ShowLineNumbers),
 		ShowIndentGuides:        boolDiff(s.ShowIndentGuides, base.ShowIndentGuides),
 		ShowTrailingNewline:     boolDiff(s.ShowTrailingNewline, base.ShowTrailingNewline),
+		GutterStyle:             stringDiff(s.GutterStyle, base.GutterStyle),
+		SyntaxHighlight:         ptrBoolDiff(s.SyntaxHighlight, base.SyntaxHighlight),
 		TabBarStyle:             stringDiff(s.TabBarStyle, base.TabBarStyle),
 		HighlightSplit:          ptrBoolDiff(s.HighlightSplit, base.HighlightSplit),
 		LanguageOverrides:       languageOverridesDiff(s.LanguageOverrides, base.LanguageOverrides),

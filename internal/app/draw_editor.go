@@ -41,10 +41,37 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect, focused bool) {
 	if a.cfg.ShowLineNumbers {
 		numW = max(2, len(itoa(total)))
 	}
-	gutterW := 3 + numW + 1 // git bar, sign, pad, number, gap
-	if !a.cfg.ShowLineNumbers {
-		gutterW = 3
+	// Gutter layout follows ttt editor.gutterStyle widths:
+	//   minimal  = digits + 1          (line numbers only, no markers)
+	//   compact  = digits + 3          (marker + sign, then number)
+	//   extended = digits + 5          (marker + sign + fold column, then number)
+	gStyle := a.cfg.GutterStyle
+	if gStyle != "minimal" && gStyle != "compact" && gStyle != "extended" {
+		gStyle = "compact"
 	}
+	gutterW, numStart := 0, 0
+	switch gStyle {
+	case "minimal":
+		if a.cfg.ShowLineNumbers {
+			gutterW, numStart = numW+1, 0
+		}
+	case "extended":
+		numStart = 4
+		if a.cfg.ShowLineNumbers {
+			gutterW = numW + 5
+		} else {
+			gutterW = 4
+		}
+	default: // compact
+		numStart = 2
+		if a.cfg.ShowLineNumbers {
+			gutterW = numW + 3
+		} else {
+			gutterW = 2
+		}
+	}
+	markers := gStyle != "minimal"
+	syntaxOn := a.cfg.SyntaxHighlightOn()
 	if focused {
 		a.geom.gutterW = gutterW
 	}
@@ -54,7 +81,7 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect, focused bool) {
 		textW = 1
 	}
 	cur := b.Cursor
-	if t.Syn != nil {
+	if syntaxOn && t.Syn != nil {
 		t.Syn.Sync(b.Doc.Lines, b.Doc.Version)
 	}
 	tabW := b.TabSize
@@ -147,28 +174,40 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect, focused bool) {
 		c.Fill(r.X, y, r.W, 1, rowStyle)
 
 		if firstRow {
-			// Git gutter bar.
-			if t.HasGit {
-				ch, st := "", th.GitAdded
-				if lineIdx < len(t.GitDiff.Marks) {
-					switch t.GitDiff.Marks[lineIdx] {
-					case git.MarkAdded:
-						ch, st = glyphGitBar, th.GitAdded
-					case git.MarkModified:
-						ch, st = glyphGitBar, th.GitModified
+			if markers {
+				// Git gutter bar.
+				if t.HasGit {
+					ch, st := "", th.GitAdded
+					if lineIdx < len(t.GitDiff.Marks) {
+						switch t.GitDiff.Marks[lineIdx] {
+						case git.MarkAdded:
+							ch, st = glyphGitBar, th.GitAdded
+						case git.MarkModified:
+							ch, st = glyphGitBar, th.GitModified
+						}
+					}
+					if ch == "" && t.GitDiff.DeletedAfter[lineIdx] {
+						ch, st = glyphGitDeleted, th.GitDeleted
+					}
+					if ch != "" {
+						c.Set(r.X, y, ch, st.Background(rowBg))
 					}
 				}
-				if ch == "" && t.GitDiff.DeletedAfter[lineIdx] {
-					ch, st = glyphGitDeleted, th.GitDeleted
+				// Diagnostic sign.
+				if sev, ok := diagSev[lineIdx]; ok {
+					ch, st := diagSign(sev, th)
+					c.Set(r.X+1, y, ch, st.Background(rowBg))
 				}
-				if ch != "" {
-					c.Set(r.X, y, ch, st.Background(rowBg))
+				// Extended gutter adds a fold column between signs and numbers.
+				if gStyle == "extended" {
+					if b.FoldStartAt(lineIdx) {
+						chev := glyphChevDown
+						if _, folded := b.FoldedRange(lineIdx); folded {
+							chev = glyphChevRight
+						}
+						c.Set(r.X+2, y, chev, th.LineNumber.Background(rowBg))
+					}
 				}
-			}
-			// Diagnostic sign.
-			if sev, ok := diagSev[lineIdx]; ok {
-				ch, st := diagSign(sev, th)
-				c.Set(r.X+1, y, ch, st.Background(rowBg))
 			}
 			// Hybrid line numbers: absolute on the cursor line, distance elsewhere.
 			if a.cfg.ShowLineNumbers {
@@ -182,19 +221,19 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect, focused bool) {
 					numStyle = th.LineNumberActive
 				}
 				digits := itoa(num)
-				c.Put(r.X+3+numW-ui.Width(digits), y, numW, digits, numStyle)
+				c.Put(r.X+numStart+numW-ui.Width(digits), y, numW, digits, numStyle)
 			}
 		} else if a.cfg.ShowLineNumbers {
 			// Wrapped continuation rows carry a small marker instead of a
 			// repeated line number.
-			c.Put(r.X+3, y, numW, ui.Fit("↪", numW), th.LineNumber.Background(rowBg))
+			c.Put(r.X+numStart, y, numW, ui.Fit("↪", numW), th.LineNumber.Background(rowBg))
 		}
 
 		line := b.Doc.Lines[lineIdx]
 		runes := []rune(line)
 		lineLen := len(runes)
 		var synSpans []syntax.Span
-		if t.Syn != nil {
+		if syntaxOn && t.Syn != nil {
 			synSpans = t.Syn.Spans(lineIdx, line)
 		}
 		leadW := indentWidth(line, tabW)
@@ -366,8 +405,15 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect, focused bool) {
 					}
 				}
 			}
-			for col := max(rowVW, left); col < left+textW; col++ {
-				c.Set(textX+col-left, y, " ", th.Selection)
+			if a.cfg.FullLineSelection {
+				for col := max(rowVW, left); col < left+textW; col++ {
+					c.Set(textX+col-left, y, " ", th.Selection)
+				}
+			} else {
+				// Default: highlight one cell for the selected line break.
+				if col := max(rowVW, left); col < left+textW {
+					c.Set(textX+col-left, y, " ", th.Selection)
+				}
 			}
 		}
 		// Fold placeholder after the folded header's last visual row.

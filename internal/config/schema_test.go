@@ -62,7 +62,7 @@ func TestSchemaCoversEverySettingsJSONField(t *testing.T) {
 		"fullLineSelection", "restoreTabs", "showMenuBar", "showPanel",
 		"autoReload", "autoReloadMaxMB", "largeFileHighlightMB",
 		"largeFileReadOnlyMB", "showLineNumbers", "showIndentGuides",
-		"showTrailingNewline", "tabBarStyle", "highlightActiveSplit",
+		"showTrailingNewline", "gutterStyle", "syntaxHighlight", "tabBarStyle", "highlightActiveSplit",
 	}
 	if len(entries) != len(required) {
 		t.Errorf("Schema length = %d, want %d", len(entries), len(required))
@@ -268,6 +268,8 @@ func TestGetSettingValues(t *testing.T) {
 	s.ShowLineNumbers = false
 	s.ShowIndentGuides = false
 	s.ShowTrailingNewline = true
+	s.GutterStyle = "extended"
+	s.SyntaxHighlight = boolPtr(false)
 	s.TabBarStyle = "auto-hide"
 	s.HighlightSplit = boolPtr(false)
 
@@ -296,6 +298,8 @@ func TestGetSettingValues(t *testing.T) {
 		"showLineNumbers":         "Off",
 		"showIndentGuides":        "Off",
 		"showTrailingNewline":     "On",
+		"gutterStyle":             "extended",
+		"syntaxHighlight":         "Off",
 		"tabBarStyle":             "auto-hide",
 		"highlightActiveSplit":    "Off",
 	}

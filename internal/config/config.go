@@ -44,10 +44,15 @@ type Settings struct {
 	LargeFileHighlightMB int `json:"largeFileHighlightMB"`
 	LargeFileReadOnlyMB  int `json:"largeFileReadOnlyMB"`
 	// Editor paragraph styling.
-	ShowLineNumbers     bool   `json:"showLineNumbers"`
-	ShowIndentGuides    bool   `json:"showIndentGuides"`
-	ShowTrailingNewline bool   `json:"showTrailingNewline"`
-	TabBarStyle         string `json:"tabBarStyle"`
+	ShowLineNumbers     bool `json:"showLineNumbers"`
+	ShowIndentGuides    bool `json:"showIndentGuides"`
+	ShowTrailingNewline bool `json:"showTrailingNewline"`
+	// GutterStyle selects the gutter layout: "minimal", "compact" or
+	// "extended" (ttt editor.gutterStyle).
+	GutterStyle string `json:"gutterStyle"`
+	// SyntaxHighlight toggles syntax highlighting (default true when omitted).
+	SyntaxHighlight *bool  `json:"syntaxHighlight,omitempty"`
+	TabBarStyle     string `json:"tabBarStyle"`
 	// HighlightSplit outlines the focused editor group when splits are shown.
 	HighlightSplit *bool `json:"highlightActiveSplit,omitempty"`
 	// LanguageOverrides holds per-language soft-wrap overrides keyed by
@@ -70,6 +75,7 @@ func Default() Settings {
 		LargeFileReadOnlyMB:  10,
 		ShowLineNumbers:      true,
 		ShowIndentGuides:     true,
+		GutterStyle:          "compact",
 		TabBarStyle:          "extended",
 		LSP: map[string]string{
 			"go":         "gopls",
@@ -170,7 +176,15 @@ func (s *Settings) normalize() {
 	if s.TabBarStyle == "" {
 		s.TabBarStyle = "extended"
 	}
+	switch s.GutterStyle {
+	case "minimal", "compact", "extended":
+	default:
+		s.GutterStyle = "compact"
+	}
 }
+
+// SyntaxHighlightOn reports whether syntax highlighting is enabled.
+func (s Settings) SyntaxHighlightOn() bool { return s.SyntaxHighlight == nil || *s.SyntaxHighlight }
 
 // AutoIndentOn reports whether Enter should keep indentation.
 func (s Settings) AutoIndentOn() bool { return s.AutoIndent == nil || *s.AutoIndent }

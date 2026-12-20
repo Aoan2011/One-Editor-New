@@ -109,21 +109,20 @@ func (a *App) openCommandPalette() {
 }
 
 // openKeymapPalette lists every binding of the active preset (and user
-// overrides) in a searchable palette.
+// overrides) in a searchable, editable palette: Enter edits the selected
+// shortcut, Delete removes it. User overrides are saved to keybindings.json.
 func (a *App) openKeymapPalette() {
 	ctx := a.keyContext()
 	bindings := a.keyres.Bindings()
-	items := make([]PaletteItem, 0, len(bindings))
+	items := make([]PaletteItem, 0, len(bindings)+4)
 	seen := map[string]bool{}
 	for i := len(bindings) - 1; i >= 0; i-- {
 		b := bindings[i]
 		if len(b.Keys) == 0 {
 			continue
 		}
-		label := b.Command
-		if c, ok := a.findCommand(b.Command); ok {
-			label = c.Title
-		} else {
+		label := a.commandTitle(b.Command)
+		if _, ok := a.findCommand(b.Command); !ok {
 			label += " (not available)"
 		}
 		detail := b.Label()
@@ -142,12 +141,25 @@ func (a *App) openKeymapPalette() {
 		if !keymap.EvalWhen(b.When, ctx) {
 			color = "blue"
 		}
+		bb := b
 		items = append(items, PaletteItem{
 			Label:     detail,
 			Detail:    label,
 			Icon:      "\uf11c",
 			IconColor: color,
+			Binding:   &bb,
+			Run:       func() { a.editKeybinding(bb) },
 		})
 	}
-	a.openPalette("Keymaps ("+a.cfg.KeymapPreset+" preset)", "keymaps", items)
+	items = append(items,
+		PaletteItem{Label: "Open keybindings.json", Detail: "edit file", Icon: "\uf15c", IconColor: "yellow", Run: func() {
+			a.closePalette()
+			a.openKeybindingsJSON()
+		}},
+		PaletteItem{Label: "Reset All Custom Keybindings…", Detail: "restore preset", Icon: "\uf01e", IconColor: "red", Run: func() {
+			a.closePalette()
+			a.resetUserKeybindingsPrompt()
+		}},
+	)
+	a.openPalette("Keymaps ("+a.cfg.KeymapPreset+" preset) — Enter edit · Del remove", "keymaps", items)
 }

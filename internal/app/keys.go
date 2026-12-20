@@ -2,6 +2,7 @@ package app
 
 import (
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
@@ -146,7 +147,11 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 		return
 	}
 	if a.focus == focusExplorer {
-		a.handleExplorerKey(ev)
+		if a.sidebarView == sidebarExplorer {
+			a.handleExplorerKey(ev)
+		} else {
+			a.handleSideViewKey(ev)
+		}
 		return
 	}
 	if a.focus == focusPanel {
@@ -181,7 +186,8 @@ func (a *App) requestQuit() {
 	a.Quit()
 }
 
-// toggleSidebar shows/focuses the explorer or hides it when already focused.
+// toggleSidebar shows/focuses the active sidebar view or hides it when already
+// focused (Ctrl+B keeps the existing focus-toggling habit).
 func (a *App) toggleSidebar() {
 	if len(a.tabs) == 0 {
 		a.sidebarVisible = !a.sidebarVisible
@@ -196,26 +202,30 @@ func (a *App) toggleSidebar() {
 	default:
 		a.focus = focusEditor
 	}
+	a.whichKey = nil
 	a.comp = nil
 	a.hover = nil
 }
 
-// showExplorer makes the explorer visible and focuses it.
-func (a *App) showExplorer() {
-	a.sidebarVisible = true
-	a.focus = focusExplorer
-	a.comp = nil
-	a.hover = nil
+// setClipboard stores text in the internal fallback buffer and writes it to
+// the system clipboard when a backend is available. Clipboard failures never
+// block editing; paste falls back to the internal buffer.
+func (a *App) setClipboard(text string) {
+	a.clipboard = text
+	if a.clipWrite != nil {
+		_ = a.clipWrite(text)
+	}
 }
 
-// focusSidebar focuses the sidebar, showing it first when hidden.
-func (a *App) focusSidebar() {
-	a.showExplorer()
-}
-
-// showChangesPlaceholder reports that the Git view lands with the SCM phase.
-func (a *App) showChangesPlaceholder() {
-	a.toast("Source Control view arrives with the Git milestone (P5)", toastInfo)
+// readClipboard returns the system clipboard text when readable, falling back
+// to the internal buffer only when no system backend is available.
+func (a *App) readClipboard() string {
+	if a.clipRead != nil {
+		if text, err := a.clipRead(); err == nil {
+			return strings.ReplaceAll(text, "\r\n", "\n")
+		}
+	}
+	return a.clipboard
 }
 
 func (a *App) copySelection() {
@@ -224,7 +234,7 @@ func (a *App) copySelection() {
 		a.toast("Nothing selected — drag or Shift+arrows to select", toastInfo)
 		return
 	}
-	a.clipboard = t.Buf.SelectedText()
+	a.setClipboard(t.Buf.SelectedText())
 	a.toast("Copied "+itoa(len([]rune(a.clipboard)))+" chars", toastInfo)
 }
 
@@ -234,17 +244,21 @@ func (a *App) cutSelection() {
 		a.toast("Nothing selected — drag or Shift+arrows to select", toastInfo)
 		return
 	}
-	a.clipboard = t.Buf.CutSelection()
+	a.setClipboard(t.Buf.CutSelection())
 	a.afterEdit(t)
 	a.toast("Cut "+itoa(len([]rune(a.clipboard)))+" chars", toastInfo)
 }
 
 func (a *App) pasteClipboard() {
 	t := a.ActiveTab()
-	if t == nil || a.focus != focusEditor || a.clipboard == "" {
+	if t == nil || a.focus != focusEditor {
 		return
 	}
-	t.Buf.InsertText(a.clipboard)
+	text := a.readClipboard()
+	if text == "" {
+		return
+	}
+	t.Buf.InsertText(text)
 	a.afterEdit(t)
 }
 

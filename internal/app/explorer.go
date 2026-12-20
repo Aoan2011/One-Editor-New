@@ -186,15 +186,45 @@ func (a *App) gitBadgeStyle(code byte) tcell.Style {
 	}
 }
 
-// drawSidebar paints the explorer panel into rect.
+// drawSidebar paints the active sidebar view (Explorer, Search, Source
+// Control, Run or Extensions) into rect.
 func (a *App) drawSidebar(c *ui.Canvas, rect Rect) {
 	th := a.th
 	a.geom.sidebar = rect
 	a.geom.treeRowRects = a.geom.treeRowRects[:0]
+	a.geom.sideRowRects = a.geom.sideRowRects[:0]
 	if rect.W < 8 || rect.H < 2 {
 		return
 	}
 	c.Fill(rect.X, rect.Y, rect.W, rect.H, th.SidebarBg)
+	title := strings.ToUpper(a.sidebarTitle())
+	c.Fill(rect.X, rect.Y, rect.W, 1, th.SidebarBg)
+	c.Put(rect.X+2, rect.Y, rect.W-3, ui.Fit(title, rect.W-3), th.SidebarHeader)
+	if rect.H < 3 {
+		return
+	}
+	body := Rect{X: rect.X, Y: rect.Y + 1, W: rect.W, H: rect.H - 1}
+	switch a.sidebarView {
+	case sidebarSearch:
+		a.drawSearchPane(c, body)
+	case sidebarChanges:
+		a.drawChangesPane(c, body)
+	case sidebarRun:
+		a.drawRunPane(c, body)
+	case sidebarExtensions:
+		a.drawExtensionsPane(c, body)
+	default:
+		a.drawExplorerTree(c, body)
+	}
+}
+
+// drawExplorerTree paints the workspace file tree into rect.
+func (a *App) drawExplorerTree(c *ui.Canvas, rect Rect) {
+	th := a.th
+	a.geom.treeRowRects = a.geom.treeRowRects[:0]
+	if rect.W < 8 || rect.H < 2 {
+		return
+	}
 
 	// Scroll so the selected row stays visible.
 	visible := rect.H

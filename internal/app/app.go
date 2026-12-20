@@ -11,6 +11,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 
+	"github.com/one-editor-new/one-editor-new/internal/clipboard"
 	"github.com/one-editor-new/one-editor-new/internal/config"
 	"github.com/one-editor-new/one-editor-new/internal/core"
 	"github.com/one-editor-new/one-editor-new/internal/editor"
@@ -130,6 +131,17 @@ type App struct {
 	files          []string
 	filesLoaded    bool
 
+	// Workbench shell: activity bar view selection, secondary (AI) sidebar
+	// and per-view selection for non-explorer sidebar views.
+	sidebarView   string
+	auxVisible    bool
+	auxWidth      int
+	sideSel       int
+	sideScroll    int
+	gitListCache  []string
+	pluginList    []plugin.PluginInfo
+	pluginListSeq int
+
 	// Repository state.
 	branch        string
 	gitEntries    map[string]git.Entry
@@ -173,6 +185,9 @@ type App struct {
 	tabBarHover bool
 	openURLFunc func(string) error
 
+	// Sidebar resize drag (boundary column between sidebar and editor).
+	dragSidebar bool
+
 	// Tab drag state (T2-03).
 	dragTab    *Tab
 	dragFrom   *Group
@@ -207,6 +222,10 @@ type App struct {
 	untitledSeq int
 
 	clipboard string
+	// clipRead/clipWrite default to the system clipboard; tests may inject
+	// in-memory replacements. a.clipboard stays as the fallback buffer.
+	clipRead  func() (string, error)
+	clipWrite func(string) error
 
 	// Confirmation windows.
 	pendingClose *Tab
@@ -233,7 +252,12 @@ type App struct {
 type geometry struct {
 	tabY               int
 	bodyY, bodyH       int
+	activityRect       Rect
+	activityRects      []Rect
 	sidebar            Rect
+	auxRect            Rect
+	sideRowRects       []Rect
+	statusIndentRect   Rect
 	editorX, editorY   int
 	editorW, editorH   int
 	gutterW            int
@@ -293,6 +317,10 @@ func NewWithOptions(scr *term.Screen, cfg config.Settings, root string, opts Opt
 		now:            time.Now,
 		menuVisible:    cfg.MenuBarVisible(),
 		wrapGoalX:      -1,
+		sidebarView:    sidebarExplorer,
+		auxWidth:       34,
+		clipRead:       clipboard.ReadText,
+		clipWrite:      clipboard.WriteText,
 	}
 	a.keyres = a.loadKeymap()
 	if opts.SettingsNotice != "" {

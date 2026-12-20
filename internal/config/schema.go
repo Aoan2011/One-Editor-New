@@ -135,6 +135,23 @@ var schemaEntries = []SchemaEntry{
 		Kind:        KindBool,
 		Default:     "Off",
 	},
+	{
+		Key:         "gutterStyle",
+		Section:     "editor",
+		Title:       "Gutter Style",
+		Description: "Gutter layout: minimal, compact or extended.",
+		Kind:        KindEnum,
+		Enum:        []string{"minimal", "compact", "extended"},
+		Default:     "compact",
+	},
+	{
+		Key:         "syntaxHighlight",
+		Section:     "editor",
+		Title:       "Syntax Highlighting",
+		Description: "Color source code using the active theme's syntax palette.",
+		Kind:        KindBool,
+		Default:     "On",
+	},
 
 	// Appearance.
 	{
@@ -336,6 +353,10 @@ func GetSetting(s Settings, key string) (string, bool) {
 		return onOff(s.ShowIndentGuides), true
 	case "showTrailingNewline":
 		return onOff(s.ShowTrailingNewline), true
+	case "gutterStyle":
+		return s.GutterStyle, true
+	case "syntaxHighlight":
+		return onOff(s.SyntaxHighlightOn()), true
 	case "tabBarStyle":
 		return s.TabBarStyle, true
 	case "highlightActiveSplit":

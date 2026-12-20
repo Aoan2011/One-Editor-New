@@ -9,6 +9,7 @@ import (
 
 	"github.com/one-editor-new/one-editor-new/internal/fileicons"
 	"github.com/one-editor-new/one-editor-new/internal/finder"
+	"github.com/one-editor-new/one-editor-new/internal/keymap"
 	"github.com/one-editor-new/one-editor-new/internal/search"
 	"github.com/one-editor-new/one-editor-new/internal/theme"
 	"github.com/one-editor-new/one-editor-new/internal/ui"
@@ -93,10 +94,13 @@ func (a *App) handleInputKey(ev *tcell.EventKey) {
 		if in.Cursor < len(in.Text) {
 			in.Cursor++
 		}
-	case tcell.KeyHome:
+	case tcell.KeyHome, tcell.KeyCtrlA:
 		in.Cursor = 0
-	case tcell.KeyEnd:
+	case tcell.KeyEnd, tcell.KeyCtrlE:
 		in.Cursor = len(in.Text)
+	case tcell.KeyCtrlU:
+		in.Text = in.Text[:0]
+		in.Cursor = 0
 	case tcell.KeyBackspace, tcell.KeyBackspace2:
 		if in.Cursor > 0 {
 			in.Text = append(in.Text[:in.Cursor-1], in.Text[in.Cursor:]...)
@@ -164,6 +168,9 @@ type PaletteItem struct {
 	Run       func()
 	Positions []int
 	SelBg     bool
+	// Binding is set on keymap palette rows so the Delete key can remove the
+	// shortcut without parsing the label back.
+	Binding *keymap.Binding
 }
 
 func (it PaletteItem) matchText() string {
@@ -246,11 +253,21 @@ const grepLimit = search.DefaultMax
 
 // openGrepPalette opens the live workspace grep palette (Ctrl+K /).
 func (a *App) openGrepPalette() {
+	a.openGrepPaletteQuery("")
+}
+
+// openGrepPaletteQuery opens the live workspace grep palette with an initial
+// query (typing in the Search sidebar view starts one).
+func (a *App) openGrepPaletteQuery(initial string) {
 	if a.root == "" {
 		a.toast("No workspace folder to search", toastWarn)
 		return
 	}
-	a.setPalette(&Palette{Title: "Live Grep", Kind: "grep"})
+	p := &Palette{Title: "Live Grep", Kind: "grep", Query: []rune(initial)}
+	a.setPalette(p)
+	if initial != "" {
+		a.scheduleGrep()
+	}
 }
 
 // scheduleGrep starts an async search for the palette query. Older in-flight
@@ -336,6 +353,13 @@ func (a *App) handlePaletteKey(ev *tcell.EventKey) {
 			if run != nil {
 				run()
 			}
+		}
+	case tcell.KeyDelete:
+		// Keymap palette: Delete removes the selected shortcut.
+		if p.Kind == "keymaps" && p.Sel >= 0 && p.Sel < len(p.Items) && p.Items[p.Sel].Binding != nil {
+			b := *p.Items[p.Sel].Binding
+			a.closePalette()
+			a.removeKeybinding(b)
 		}
 	case tcell.KeyBackspace, tcell.KeyBackspace2:
 		if len(p.Query) > 0 {

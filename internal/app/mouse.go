@@ -26,6 +26,9 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 	if btn&tcell.Button1 != 0 && len(a.pendingKeys) > 0 {
 		a.clearPending()
 	}
+	// In-progress drags are handled before chrome hit-testing so dragging across
+	// the activity bar or status line keeps resizing/dropping instead of
+	// triggering icons underneath.
 	// Tab drag release: drop on the group under the pointer.
 	if a.dragTab != nil && btn&tcell.Button1 == 0 {
 		a.finishTabDrag(mx, my)
@@ -38,6 +41,19 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 		}
 		return
 	}
+	// Sidebar resize drag continues while the button is held.
+	if a.dragSidebar {
+		if btn&tcell.Button1 != 0 {
+			a.sidebarWidth = clampInt(mx-a.geom.sidebar.X+1, 16, 80)
+			return
+		}
+		a.dragSidebar = false
+		if a.sidebarWidth != a.cfg.ExplorerWidth {
+			a.cfg.ExplorerWidth = a.sidebarWidth
+			a.saveSettings()
+		}
+		return
+	}
 	// Divider drag continues while the button is held.
 	if a.dragSplit != nil {
 		if btn&tcell.Button1 != 0 {
@@ -45,6 +61,25 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 			return
 		}
 		a.dragSplit = nil
+	}
+	// Activity bar clicks switch sidebar views (or toggle the secondary bar and
+	// open settings for the bottom icons).
+	if btn&tcell.Button1 != 0 {
+		for i, r := range a.geom.activityRects {
+			if r.Contains(mx, my) {
+				a.mouseActivityClick(i)
+				return
+			}
+		}
+	}
+	// The secondary side bar swallows pointer input while visible.
+	if a.auxVisible && a.geom.auxRect.Contains(mx, my) {
+		return
+	}
+	// Clicking the indentation status item opens the indent selector.
+	if btn&tcell.Button1 != 0 && a.geom.statusIndentRect.Contains(mx, my) {
+		a.openIndentPalette()
+		return
 	}
 	if a.findBar != nil {
 		if btn&tcell.Button1 != 0 && !a.geom.findRect.Contains(mx, my) {
@@ -81,7 +116,11 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 			delta = 3
 		}
 		if a.geom.sidebar.Contains(mx, my) && a.sidebarVisible {
-			a.treeSel = clampInt(a.treeSel+delta/3, 0, max(0, len(a.tree)-1))
+			if a.sidebarView == sidebarExplorer {
+				a.treeSel = clampInt(a.treeSel+delta/3, 0, max(0, len(a.tree)-1))
+			} else {
+				a.sideSel = clampInt(a.sideSel+delta/3, 0, max(0, a.sideCount()-1))
+			}
 			return
 		}
 		if t != nil {
@@ -94,6 +133,14 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 		return
 	}
 	if btn&tcell.Button1 == 0 {
+		return
+	}
+	// Dragging the column on the sidebar's right edge resizes the sidebar
+	// (VS Code-style sash); the width is persisted to settings on release.
+	if a.sidebarVisible && a.geom.sidebar.W > 0 && mx == a.geom.sidebar.X+a.geom.sidebar.W-1 &&
+		my >= a.geom.sidebar.Y && my < a.geom.sidebar.Y+a.geom.sidebar.H {
+		a.dragSidebar = true
+		a.dragging = false
 		return
 	}
 
@@ -155,25 +202,45 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 		}
 	}
 
-	// Explorer.
+	// Sidebar views.
 	if a.sidebarVisible && a.geom.sidebar.Contains(mx, my) {
 		a.focus = focusExplorer
-		for i, r := range a.geom.treeRowRects {
+		if a.sidebarView == sidebarExplorer {
+			for i, r := range a.geom.treeRowRects {
+				if !r.Contains(mx, my) {
+					continue
+				}
+				idx := a.treeScroll + i
+				if idx >= len(a.tree) {
+					return
+				}
+				dbl := idx == a.treeSel && a.now().Sub(a.lastClick) < 450*time.Millisecond &&
+					mx == a.lastClickX && my == a.lastClickY
+				a.treeSel = idx
+				a.lastClick, a.lastClickX, a.lastClickY = a.now(), mx, my
+				if a.tree[idx].Node.Dir {
+					a.toggleTreeDir(idx)
+				} else if dbl {
+					a.activateTree(idx)
+				}
+				return
+			}
+			return
+		}
+		for i, r := range a.geom.sideRowRects {
 			if !r.Contains(mx, my) {
 				continue
 			}
-			idx := a.treeScroll + i
-			if idx >= len(a.tree) {
+			idx := a.sideScroll + i
+			if idx >= a.sideCount() {
 				return
 			}
-			dbl := idx == a.treeSel && a.now().Sub(a.lastClick) < 450*time.Millisecond &&
-				mx == a.lastClickX && my == a.lastClickY
-			a.treeSel = idx
-			a.lastClick, a.lastClickX, a.lastClickY = a.now(), mx, my
-			if a.tree[idx].Node.Dir {
-				a.toggleTreeDir(idx)
-			} else if dbl {
-				a.activateTree(idx)
+			a.sideSel = idx
+			switch a.sidebarView {
+			case sidebarExtensions:
+				a.activateExtensionRow(idx)
+			default:
+				a.activateSideRow(idx)
 			}
 			return
 		}

@@ -21,6 +21,13 @@ func (a *App) Render(c *ui.Canvas) {
 		a.geom.bodyY, a.geom.bodyH = 0, c.H
 		a.geom.groupRects = a.geom.groupRects[:0]
 		a.geom.dividerRects = a.geom.dividerRects[:0]
+		a.geom.activityRect = Rect{}
+		a.geom.activityRects = a.geom.activityRects[:0]
+		a.geom.auxRect = Rect{}
+		a.geom.sideRowRects = a.geom.sideRowRects[:0]
+		a.geom.statusIndentRect = Rect{}
+		a.geom.sidebar = Rect{}
+		a.geom.panelRect = Rect{}
 		a.drawDashboard(c)
 		a.drawPalette(c)
 		a.drawInput(c)
@@ -38,15 +45,33 @@ func (a *App) Render(c *ui.Canvas) {
 	}
 	bodyY := y + 1
 	bodyH := max(0, c.H-bodyY-1)
-	editorX, editorW := 0, c.W
-	if a.sidebarVisible && c.W >= 50 && bodyH >= 3 {
-		sw := min(a.sidebarWidth, c.W/2)
-		a.drawSidebar(c, Rect{X: 0, Y: bodyY, W: sw, H: bodyH})
-		editorX = sw
-		editorW = c.W - sw
+	a.geom.activityRect = Rect{}
+	a.geom.activityRects = a.geom.activityRects[:0]
+	a.geom.auxRect = Rect{}
+	a.geom.sideRowRects = a.geom.sideRowRects[:0]
+	contentX := 0
+	if c.W >= 40 && bodyH >= 3 {
+		// Activity bar runs down the left edge of the body, below the tab row.
+		a.drawActivityBar(c, Rect{X: 0, Y: bodyY, W: activityBarWidth, H: bodyH})
+		contentX = activityBarWidth
+	}
+	availRight := c.W
+	var aux Rect
+	if a.auxVisible && c.W >= 80 && bodyH >= 3 {
+		aw := clampInt(a.auxWidth, 22, c.W/3)
+		aux = Rect{X: c.W - aw, Y: bodyY, W: aw, H: bodyH}
+		availRight = c.W - aw
+	}
+	editorX, editorW := contentX, availRight-contentX
+	if a.sidebarVisible && availRight-contentX >= 46 && bodyH >= 3 {
+		sw := min(a.sidebarWidth, (availRight-contentX)/2)
+		a.drawSidebar(c, Rect{X: contentX, Y: bodyY, W: sw, H: bodyH})
+		editorX = contentX + sw
+		editorW = availRight - editorX
 	} else {
 		a.geom.sidebar = Rect{}
 		a.geom.treeRowRects = a.geom.treeRowRects[:0]
+		a.geom.sideRowRects = a.geom.sideRowRects[:0]
 	}
 	editorH := bodyH
 	if a.panelVisible && bodyH >= 8 {
@@ -55,6 +80,11 @@ func (a *App) Render(c *ui.Canvas) {
 		a.drawBottomPanel(c, Rect{X: editorX, Y: bodyY + editorH, W: editorW, H: ph})
 	} else {
 		a.geom.panelRect = Rect{}
+	}
+	if aux.W > 0 {
+		a.drawAuxSidebar(c, aux)
+	} else {
+		a.geom.auxRect = Rect{}
 	}
 	a.geom.bodyY, a.geom.bodyH = bodyY, editorH
 	area := Rect{X: editorX, Y: bodyY, W: editorW, H: editorH}
@@ -395,7 +425,7 @@ func (a *App) modeBadge() (string, tcell.Style) {
 	case a.palette != nil || a.input != nil:
 		return " COMMAND ", th.ModeCommand
 	case a.focus == focusExplorer:
-		return " EXPLORER ", th.ModeExplorer
+		return a.sidebarModeLabel(), th.ModeExplorer
 	case a.focus == focusPanel:
 		return " PANEL ", th.ModeCommand
 	case a.ActiveTab() != nil && a.ActiveTab().Buf.HasSelection():
@@ -408,6 +438,7 @@ func (a *App) modeBadge() (string, tcell.Style) {
 // drawStatusline paints the pill status line on the last row.
 func (a *App) drawStatusline(c *ui.Canvas) {
 	th := a.th
+	a.geom.statusIndentRect = Rect{}
 	y := c.H - 1
 	c.Fill(0, y, c.W, 1, th.StatusBar)
 	x := 0
@@ -458,7 +489,11 @@ func (a *App) drawStatusline(c *ui.Canvas) {
 		if t.Buf.UseTabs {
 			indent = " Tabs: " + itoa(t.Buf.TabSize) + " "
 		}
-		place(indent, th.StatusInfo)
+		if iw := ui.Width(indent); rx-iw >= x+1 {
+			c.Put(rx-iw, y, iw, indent, th.StatusInfo)
+			a.geom.statusIndentRect = Rect{X: rx - iw, Y: y, W: iw, H: 1}
+			rx -= iw
+		}
 		rx--
 		place(" "+itoa(a.scrollPercent(t))+"% ", th.StatusInfo)
 		rx--
