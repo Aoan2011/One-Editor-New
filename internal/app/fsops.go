@@ -273,6 +273,13 @@ func copyTree(src, dst string) error {
 		switch {
 		case d.IsDir():
 			return os.MkdirAll(target, info.Mode().Perm()|0o700)
+		case d.Type()&os.ModeSymlink != 0:
+			// Preserve symbolic links as links instead of following them.
+			link, lerr := os.Readlink(path)
+			if lerr != nil {
+				return lerr
+			}
+			return os.Symlink(link, target)
 		case info.Mode().IsRegular():
 			return copyRegularFile(path, target, info.Mode())
 		default:
@@ -394,19 +401,37 @@ func (a *App) explorerDelete() {
 		a.toast("Save or close unsaved files under "+row.Node.Name+" first", toastWarn)
 		return
 	}
-	a.openInput("Delete "+row.Node.Rel+"? Type yes to move it to Trash", "", func(input string) {
+	if a.useTrash {
+		a.openInput("Delete "+row.Node.Rel+"? Type yes to move it to Trash", "", func(input string) {
+			if !strings.EqualFold(strings.TrimSpace(input), "yes") {
+				a.toast("Delete cancelled", toastInfo)
+				return
+			}
+			if err := a.moveToTrash(abs); err != nil {
+				a.toast("Cannot move to Trash: "+err.Error(), toastError)
+				return
+			}
+			a.closeTabsUnder(abs)
+			a.reloadTree()
+			a.refreshGit()
+			a.toast("Moved "+row.Node.Name+" to Trash", toastInfo)
+		})
+		return
+	}
+	// useTrash=false: permanent deletion still requires the typed confirmation.
+	a.openInput("Permanently delete "+row.Node.Rel+"? Type yes to delete (cannot be undone)", "", func(input string) {
 		if !strings.EqualFold(strings.TrimSpace(input), "yes") {
 			a.toast("Delete cancelled", toastInfo)
 			return
 		}
-		if err := a.moveToTrash(abs); err != nil {
-			a.toast("Cannot move to Trash: "+err.Error(), toastError)
+		if err := os.RemoveAll(abs); err != nil {
+			a.toast("Delete failed: "+err.Error(), toastError)
 			return
 		}
 		a.closeTabsUnder(abs)
 		a.reloadTree()
 		a.refreshGit()
-		a.toast("Moved "+row.Node.Name+" to Trash", toastInfo)
+		a.toast("Deleted "+row.Node.Name+" permanently", toastWarn)
 	})
 }
 
@@ -483,10 +508,15 @@ func (a *App) openExplorerContextMenu(row TreeRow, mx, my int) {
 		if a.hideGitIgnored {
 			ignored = "Show Git-Ignored Files"
 		}
+		trash := "Delete Permanently (Trash Off)"
+		if !a.useTrash {
+			trash = "Delete to Trash (Trash On)"
+		}
 		items = append(items,
 			menuItem{Label: hidden, Run: a.toggleHiddenFiles},
 			menuItem{Label: compact, Run: a.toggleCompactFolders},
 			menuItem{Label: ignored, Run: a.toggleGitIgnored},
+			menuItem{Label: trash, Run: a.toggleUseTrash},
 		)
 	}
 	items = append(items, menuItem{Label: "Refresh", Hint: "r", Run: a.explorerRefresh})

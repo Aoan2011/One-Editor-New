@@ -2,6 +2,7 @@ package search
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io/fs"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/one-editor-new/one-editor-new/internal/finder"
 )
@@ -36,9 +38,20 @@ type ReplaceResult struct {
 // applies; opts.Max is ignored for replace (all matches are replaced).
 // Invalid regex returns an empty result and an error.
 func ReplaceWithOptions(root, query, replacement string, opts Options) (ReplaceResult, error) {
+	return ReplaceWithOptionsContext(context.Background(), root, query, replacement, opts)
+}
+
+// ReplaceWithOptionsContext is ReplaceWithOptions with a cancellation context.
+// The context is checked before each file; on cancellation the files already
+// rewritten stay modified and the partial result is returned together with
+// ctx.Err().
+func ReplaceWithOptionsContext(ctx context.Context, root, query, replacement string, opts Options) (ReplaceResult, error) {
 	var res ReplaceResult
 	if query == "" || root == "" {
 		return res, nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	var re *regexp.Regexp
 	if opts.Regex {
@@ -50,6 +63,12 @@ func ReplaceWithOptions(root, query, replacement string, opts Options) (ReplaceR
 	}
 	caseSensitive := caseSensitiveFor(query, opts)
 	for _, rel := range finder.Walk(root, 20000) {
+		select {
+		case <-ctx.Done():
+			sort.Slice(res.Files, func(i, j int) bool { return res.Files[i].Path < res.Files[j].Path })
+			return res, ctx.Err()
+		default:
+		}
 		if !pathIncluded(rel, opts.Include, opts.Exclude) {
 			continue
 		}
@@ -126,6 +145,88 @@ func ReplaceWithOptions(root, query, replacement string, opts Options) (ReplaceR
 	}
 	sort.Slice(res.Files, func(i, j int) bool { return res.Files[i].Path < res.Files[j].Path })
 	return res, nil
+}
+
+// ReplaceAt replaces the single match of query that starts at the 1-based
+// line and rune column col in rel (a slash-separated path relative to root)
+// and rewrites the file atomically. It mirrors the matching rules of
+// ReplaceWithOptions (Regex, CaseSensitive smart-case, WholeWord). ok is false
+// when no match starts at that position. Invalid regex returns an error.
+func ReplaceAt(root, rel, query, replacement string, line, col int, opts Options) (ok bool, err error) {
+	if root == "" || rel == "" || query == "" || line < 1 || col < 1 {
+		return false, nil
+	}
+	var re *regexp.Regexp
+	if opts.Regex {
+		compiled, cerr := compileRegex(query, opts)
+		if cerr != nil {
+			return false, cerr
+		}
+		re = compiled
+	}
+	full := filepath.Join(root, filepath.FromSlash(rel))
+	info, serr := os.Stat(full)
+	if serr != nil {
+		return false, serr
+	}
+	if info.Size() > maxFileSize {
+		return false, nil
+	}
+	data, rerr := os.ReadFile(full)
+	if rerr != nil {
+		return false, rerr
+	}
+	if bytes.IndexByte(data, 0) >= 0 {
+		return false, nil
+	}
+	lines := strings.Split(string(data), "\n")
+	limit := len(lines)
+	if limit > 1 && lines[limit-1] == "" {
+		limit--
+	}
+	if line > limit {
+		return false, nil
+	}
+	raw := lines[line-1]
+	body, suffix := raw, ""
+	if strings.HasSuffix(body, "\r") {
+		body = body[:len(body)-1]
+		suffix = "\r"
+	}
+	wantRune := col - 1
+	if re != nil {
+		locs := re.FindAllStringSubmatchIndex(body, -1)
+		for _, loc := range locs {
+			if utf8.RuneCountInString(body[:loc[0]]) != wantRune {
+				continue
+			}
+			rep := re.ExpandString(nil, replacement, body, loc)
+			lines[line-1] = body[:loc[0]] + string(rep) + body[loc[1]:] + suffix
+			if werr := writeFileAtomic(full, []byte(strings.Join(lines, "\n")), info.Mode().Perm()); werr != nil {
+				return false, werr
+			}
+			return true, nil
+		}
+		return false, nil
+	}
+	caseSensitive := caseSensitiveFor(query, opts)
+	var positions []int
+	if opts.WholeWord {
+		positions = occurrencesWholeWord(body, query, caseSensitive)
+	} else {
+		positions = Occurrences(body, query, caseSensitive)
+	}
+	for _, p := range positions {
+		if p != wantRune {
+			continue
+		}
+		lines[line-1] = replaceLiteral(body, query, replacement, []int{p}) + suffix
+		if werr := writeFileAtomic(full, []byte(strings.Join(lines, "\n")), info.Mode().Perm()); werr != nil {
+			return false, werr
+		}
+		return true, nil
+	}
+	return false, nil
 }
 
 // replaceLiteral splices replacement into line at the given non-overlapping

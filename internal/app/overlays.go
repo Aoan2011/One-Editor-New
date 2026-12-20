@@ -267,6 +267,10 @@ func (a *App) scheduleGrep() {
 		fn = search.Find
 	}
 	rootsCopy := append([]string(nil), roots...)
+	nestedByRoot := make([][]string, len(rootsCopy))
+	for i := range rootsCopy {
+		nestedByRoot[i] = a.nestedRootRels(i)
+	}
 	a.searching = true
 	go func() {
 		var matches []search.Match
@@ -276,7 +280,11 @@ func (a *App) scheduleGrep() {
 				break
 			}
 			found := fn(root, query, remaining)
+			nested := nestedByRoot[i]
 			for _, m := range found {
+				if underAnyRel(m.Path, nested) {
+					continue
+				}
 				m.Root = i
 				matches = append(matches, m)
 				remaining--

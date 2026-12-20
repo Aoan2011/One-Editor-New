@@ -211,6 +211,9 @@ func (a *App) refreshTree() {
 	for i, root := range roots {
 		files := finder.WalkOpts(root, 20000, a.showHidden)
 		dirs := finder.WalkDirsOpts(root, 5000, a.showHidden)
+		if nested := a.nestedRootRels(i); len(nested) > 0 {
+			files, dirs = filterNestedPaths(files, dirs, nested)
+		}
 		if a.hideGitIgnored {
 			ign := git.Ignored(root)
 			a.ignoredByRoot[root] = ign
@@ -386,9 +389,8 @@ func (a *App) drawSidebar(c *ui.Canvas, rect Rect) {
 		return
 	}
 	c.Fill(rect.X, rect.Y, rect.W, rect.H, th.SidebarBg)
-	title := strings.ToUpper(a.sidebarTitle())
 	c.Fill(rect.X, rect.Y, rect.W, 1, th.SidebarBg)
-	c.Put(rect.X+2, rect.Y, rect.W-3, ui.Fit(title, rect.W-3), th.SidebarHeader)
+	a.drawSidebarHeader(c, rect)
 	if rect.H < 3 {
 		return
 	}

@@ -710,8 +710,13 @@ func TestSearchInlineReplaceWholeWordAndPersistence(t *testing.T) {
 		t.Fatalf("Tab focus = %d", a.searchView.Focus)
 	}
 	a.handleKey(key(tcell.KeyTab, 0))
-	// Enter in the replace row replaces whole-word matches only.
+	// Enter in the replace row replaces whole-word matches only (asynchronous
+	// replace job; wait for the completion toast).
 	a.handleKey(key(tcell.KeyEnter, 0))
+	waitPosted(t, a, func() bool { return strings.Contains(a.toastText, "Replaced 3 occurrence(s)") })
+	if a.replaceJob != nil {
+		t.Fatal("replace job still running after completion toast")
+	}
 	data, _ := os.ReadFile(filepath.Join(root, "words.txt"))
 	if string(data) != "dog catalog dog\nscatter dog\n" {
 		t.Fatalf("inline whole-word replace = %q", data)

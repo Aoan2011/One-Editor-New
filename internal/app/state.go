@@ -15,6 +15,7 @@ type explorerPrefs struct {
 	CompactFolders *bool `json:"compactFolders,omitempty"`
 	AutoReveal     *bool `json:"autoReveal,omitempty"`
 	HideGitIgnored *bool `json:"hideGitIgnored,omitempty"`
+	UseTrash       *bool `json:"useTrash,omitempty"`
 }
 
 // uiState is persisted in <config>/state.json. It stores small cross-session
@@ -22,14 +23,15 @@ type explorerPrefs struct {
 // files, sidebar view, Explorer display toggles, per-workspace expanded
 // folders and favorite workspace folders.
 type uiState struct {
-	CommandHistory   []string            `json:"commandHistory,omitempty"`
-	RecentFiles      []string            `json:"recentFiles,omitempty"`
-	SidebarView      string              `json:"sidebarView,omitempty"`
-	SidebarVisible   *bool               `json:"sidebarVisible,omitempty"`
-	Explorer         *explorerPrefs      `json:"explorer,omitempty"`
-	Expanded         map[string][]string `json:"expanded,omitempty"`
-	Favorites        []string            `json:"favoriteFolders,omitempty"`
-	SearchDebounceMs int                 `json:"searchDebounceMs,omitempty"`
+	CommandHistory    []string            `json:"commandHistory,omitempty"`
+	RecentFiles       []string            `json:"recentFiles,omitempty"`
+	SidebarView       string              `json:"sidebarView,omitempty"`
+	SidebarTitleStyle string              `json:"sidebarTitleStyle,omitempty"`
+	SidebarVisible    *bool               `json:"sidebarVisible,omitempty"`
+	Explorer          *explorerPrefs      `json:"explorer,omitempty"`
+	Expanded          map[string][]string `json:"expanded,omitempty"`
+	Favorites         []string            `json:"favoriteFolders,omitempty"`
+	SearchDebounceMs  int                 `json:"searchDebounceMs,omitempty"`
 }
 
 const (
@@ -78,6 +80,10 @@ func (a *App) loadState() {
 	case sidebarExplorer, sidebarSearch, sidebarChanges, sidebarRun, sidebarExtensions:
 		a.sidebarView = st.SidebarView
 	}
+	switch st.SidebarTitleStyle {
+	case "label", "label-icon", "icon":
+		a.sidebarTitleStyle = st.SidebarTitleStyle
+	}
 	if st.SidebarVisible != nil {
 		a.sidebarVisible = *st.SidebarVisible
 	}
@@ -93,6 +99,9 @@ func (a *App) loadState() {
 		}
 		if st.Explorer.HideGitIgnored != nil {
 			a.hideGitIgnored = *st.Explorer.HideGitIgnored
+		}
+		if st.Explorer.UseTrash != nil {
+			a.useTrash = *st.Explorer.UseTrash
 		}
 	}
 	seenFav := map[string]bool{}
@@ -145,16 +154,17 @@ func (a *App) collectExpanded() []string {
 // saveState writes state.json atomically, creating the config directory.
 func (a *App) saveState() {
 	st := uiState{
-		CommandHistory:   append([]string(nil), a.cmdHistory...),
-		RecentFiles:      append([]string(nil), a.recentFiles...),
-		SidebarView:      a.sidebarView,
-		Favorites:        append([]string(nil), a.favoriteFolders...),
-		SearchDebounceMs: a.searchDebounceMs,
+		CommandHistory:    append([]string(nil), a.cmdHistory...),
+		RecentFiles:       append([]string(nil), a.recentFiles...),
+		SidebarView:       a.sidebarView,
+		SidebarTitleStyle: a.sidebarTitleStyle,
+		Favorites:         append([]string(nil), a.favoriteFolders...),
+		SearchDebounceMs:  a.searchDebounceMs,
 	}
 	visible := a.sidebarVisible
 	st.SidebarVisible = &visible
-	hidden, compact, reveal, hideIgnored := a.showHidden, a.compactFolders, a.autoReveal, a.hideGitIgnored
-	st.Explorer = &explorerPrefs{ShowHidden: &hidden, CompactFolders: &compact, AutoReveal: &reveal, HideGitIgnored: &hideIgnored}
+	hidden, compact, reveal, hideIgnored, useTrash := a.showHidden, a.compactFolders, a.autoReveal, a.hideGitIgnored, a.useTrash
+	st.Explorer = &explorerPrefs{ShowHidden: &hidden, CompactFolders: &compact, AutoReveal: &reveal, HideGitIgnored: &hideIgnored, UseTrash: &useTrash}
 	// Merge the current workspace's expanded folders into the saved map.
 	merged := map[string][]string{}
 	for k, v := range a.savedExpanded {

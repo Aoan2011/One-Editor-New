@@ -8,6 +8,7 @@ import (
 
 	"github.com/one-editor-new/one-editor-new/internal/config"
 	"github.com/one-editor-new/one-editor-new/internal/git"
+	"github.com/one-editor-new/one-editor-new/internal/search"
 )
 
 // rootGitState is the cached git state of one workspace folder.
@@ -99,6 +100,77 @@ func (a *App) rootOfTab(t *Tab) int {
 		return idx
 	}
 	return 0
+}
+
+// nestedRootRels returns the slash-separated relative paths, under workspace
+// folder i, of other workspace folders nested inside it. Parent folder walks
+// skip these paths so nested roots stay independent (their files belong to
+// the deeper root only).
+func (a *App) nestedRootRels(i int) []string {
+	roots := a.workspaceRoots()
+	if i < 0 || i >= len(roots) {
+		return nil
+	}
+	base := roots[i]
+	var out []string
+	for j, other := range roots {
+		if j == i || other == "" || other == base {
+			continue
+		}
+		if pathWithin(other, base) {
+			if rel, err := filepath.Rel(base, other); err == nil && rel != "." && !strings.HasPrefix(rel, "..") {
+				out = append(out, filepath.ToSlash(rel))
+			}
+		}
+	}
+	return out
+}
+
+// underAnyRel reports whether slash path rel equals or lies under one of the
+// directory prefixes in dirs.
+func underAnyRel(rel string, dirs []string) bool {
+	for _, d := range dirs {
+		if rel == d || strings.HasPrefix(rel, d+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// filterNestedPaths removes files and directories under nested root paths.
+func filterNestedPaths(files, dirs []string, nested []string) ([]string, []string) {
+	if len(nested) == 0 {
+		return files, dirs
+	}
+	kf := make([]string, 0, len(files))
+	for _, f := range files {
+		if underAnyRel(f, nested) {
+			continue
+		}
+		kf = append(kf, f)
+	}
+	kd := make([]string, 0, len(dirs))
+	for _, d := range dirs {
+		if underAnyRel(d, nested) {
+			continue
+		}
+		kd = append(kd, d)
+	}
+	return kf, kd
+}
+
+// searchOptionsForRoot returns a copy of opts that excludes nested workspace
+// folders inside root index i.
+func (a *App) searchOptionsForRoot(opts search.Options, i int) search.Options {
+	nested := a.nestedRootRels(i)
+	if len(nested) == 0 {
+		return opts
+	}
+	opts.Exclude = append([]string(nil), opts.Exclude...)
+	for _, rel := range nested {
+		opts.Exclude = append(opts.Exclude, rel+"/**")
+	}
+	return opts
 }
 
 // expandedKey builds the expanded-map key for rel under workspace folder

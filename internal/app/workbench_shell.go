@@ -39,6 +39,125 @@ func (a *App) sidebarTitle() string {
 	}
 }
 
+// sidebarViewGlyph returns the activity-bar glyph for the active sidebar
+// view.
+func (a *App) sidebarViewGlyph() string {
+	switch a.sidebarView {
+	case sidebarSearch:
+		return "\uf002"
+	case sidebarChanges:
+		return glyphBranch
+	case sidebarRun:
+		return "\uf04b"
+	case sidebarExtensions:
+		return "\uf12e"
+	default:
+		return "\ue5ff"
+	}
+}
+
+// sidebarAction is one clickable title-bar button of a sidebar view.
+type sidebarAction struct {
+	glyph string
+	label string
+	run   func()
+}
+
+// sidebarActions returns the title-bar action buttons of the active view.
+func (a *App) sidebarActions() []sidebarAction {
+	switch a.sidebarView {
+	case sidebarExplorer:
+		return []sidebarAction{
+			{"\uf15b", "New File", a.explorerNewFile},
+			{"\uf07b", "New Folder", a.explorerNewFolder},
+			{"\uf021", "Refresh", a.explorerRefresh},
+			{"\uf066", "Collapse All", a.collapseAllFolders},
+			{"/", "Filter", a.startTreeFilter},
+		}
+	case sidebarSearch:
+		return []sidebarAction{
+			{"✕", "Clear Results", func() { a.clearSidebarSearch(); a.closeSearchSecondary() }},
+			{"\uf066", "Collapse All", func() { a.toggleSearchCollapseAll(false) }},
+			{"\uf067", "Expand All", func() { a.toggleSearchCollapseAll(true) }},
+			{"?", "Search Help", a.searchHelp},
+		}
+	case sidebarChanges:
+		return []sidebarAction{
+			{"\uf021", "Refresh", func() { a.refreshGit(); a.toast("Source control refreshed", toastInfo) }},
+		}
+	case sidebarExtensions:
+		return []sidebarAction{
+			{"\uf021", "Reload Plugins", func() { a.pluginListSeq++; a.reloadPlugins() }},
+		}
+	}
+	return nil
+}
+
+// drawSidebarHeader paints the view title honouring sidebarTitleStyle
+// ("label", "label-icon" or "icon") and records clickable action buttons on
+// the right edge.
+func (a *App) drawSidebarHeader(c *ui.Canvas, rect Rect) {
+	th := a.th
+	bg := th.SidebarBg.GetBackground()
+	actions := a.sidebarActions()
+	a.geom.sidebarActionRects = make([]Rect, len(actions))
+	right := rect.X + rect.W
+	for i := len(actions) - 1; i >= 0; i-- {
+		const w = 3
+		if right-w < rect.X+6 {
+			break
+		}
+		right -= w
+		a.geom.sidebarActionRects[i] = Rect{X: right, Y: rect.Y, W: w, H: 1}
+		c.Put(right, rect.Y, w, " "+actions[i].glyph+" ", th.SidebarMuted.Background(bg))
+	}
+	title := strings.ToUpper(a.sidebarTitle())
+	label := title
+	switch a.sidebarTitleStyle {
+	case "icon":
+		label = a.sidebarViewGlyph()
+	case "label-icon":
+		label = a.sidebarViewGlyph() + " " + title
+	}
+	avail := max(0, right-1-(rect.X+2))
+	c.Put(rect.X+2, rect.Y, avail, ui.Fit(label, avail), th.SidebarHeader.Background(bg))
+}
+
+// cycleSidebarTitleStyle cycles label → label-icon → icon and persists it.
+func (a *App) cycleSidebarTitleStyle() {
+	order := []string{"label", "label-icon", "icon"}
+	cur := a.sidebarTitleStyle
+	if cur == "" {
+		cur = "label"
+	}
+	next := "label"
+	for i, v := range order {
+		if v == cur {
+			next = order[(i+1)%len(order)]
+			break
+		}
+	}
+	a.sidebarTitleStyle = next
+	a.saveState()
+	a.toast("Sidebar title style: "+next, toastInfo)
+}
+
+// collapseAllFolders collapses every expanded Explorer folder (and the root
+// groups in multi-root workspaces).
+func (a *App) collapseAllFolders() {
+	if len(a.workspaceRoots()) > 1 {
+		a.expanded = map[string]bool{}
+	} else {
+		a.expanded = map[string]bool{"": true}
+	}
+	a.treeFilter = ""
+	a.treeFilterEditing = false
+	a.treeSel, a.treeScroll = 0, 0
+	a.refreshTree()
+	a.saveState()
+	a.toast("Explorer: collapsed folders", toastInfo)
+}
+
 // activityEntry is one icon in the activity bar.
 type activityEntry struct {
 	view  string // sidebar view to open; empty for standalone actions

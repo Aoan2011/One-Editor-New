@@ -24,10 +24,13 @@ type searchViewState struct {
 	Include       string
 	Exclude       string
 
-	// Inline replace row (Ctrl+H). Focus selects which input receives typing:
-	// 0 = query, 1 = replace.
+	// Inline secondary inputs: replace row (Ctrl+H), include and exclude glob
+	// rows (Ctrl+I / Ctrl+E or clicking the inc/exc chips). Focus selects which
+	// input receives typing (searchFocus* constants).
 	ReplaceOpen bool
 	Replace     string
+	IncludeOpen bool
+	ExcludeOpen bool
 	Focus       int
 
 	Results   []search.Match
@@ -44,6 +47,16 @@ type searchViewState struct {
 	debouncePending bool
 	debounceAt      time.Time
 }
+
+// Search view input focus identifiers. Visible inputs are ordered query,
+// replace (when open), include (when open), exclude (when open); Tab and
+// Shift+Tab cycle through the visible ones.
+const (
+	searchFocusQuery = iota
+	searchFocusReplace
+	searchFocusInclude
+	searchFocusExclude
+)
 
 // searchRow is one visible row of the Search result tree: a workspace-folder
 // group header (multi-root only), a file header or a match line.
@@ -170,7 +183,7 @@ func (a *App) runSearchAcrossRoots(fn func(root, query string, opts search.Optio
 		if root == "" {
 			continue
 		}
-		matches, err := fn(root, query, opts)
+		matches, err := fn(root, query, a.searchOptionsForRoot(opts, i))
 		if err != nil {
 			return nil, err
 		}
@@ -353,24 +366,80 @@ func (a *App) toggleSearchCollapseAll(expand bool) {
 // searchHelp shows a summary of the Search view shortcuts.
 func (a *App) searchHelp() {
 	a.showSidebarView(sidebarSearch)
-	a.toast("Search: type to filter · Alt+C case · Alt+R regex · Alt+W whole word · Ctrl+I/E globs · Ctrl+H replace · Enter open", toastInfo)
+	a.toast("Search: type to filter · Alt+C case · Alt+R regex · Alt+W word · Ctrl+I/E globs · Tab switch inputs · Ctrl+H replace · Alt+Enter replace current", toastInfo)
 }
 
-// promptSearchGlob opens an input prompt for the include/exclude globs.
-func (a *App) promptSearchGlob(key string) {
+// searchVisibleFocuses lists the currently visible input focus ids in Tab
+// order.
+func (a *App) searchVisibleFocuses() []int {
 	st := &a.searchView
-	title, initial := "Include files (globs, comma separated)", st.Include
-	if key == "exclude" {
-		title, initial = "Exclude files (globs, comma separated)", st.Exclude
+	out := []int{searchFocusQuery}
+	if st.ReplaceOpen {
+		out = append(out, searchFocusReplace)
 	}
-	a.openInput(title, initial, func(input string) {
-		if key == "exclude" {
-			a.searchView.Exclude = strings.TrimSpace(input)
-		} else {
-			a.searchView.Include = strings.TrimSpace(input)
+	if st.IncludeOpen {
+		out = append(out, searchFocusInclude)
+	}
+	if st.ExcludeOpen {
+		out = append(out, searchFocusExclude)
+	}
+	return out
+}
+
+// focusSearchInput opens the secondary input row belonging to id and focuses
+// it.
+func (a *App) focusSearchInput(id int) {
+	st := &a.searchView
+	switch id {
+	case searchFocusReplace:
+		st.ReplaceOpen = true
+	case searchFocusInclude:
+		st.IncludeOpen = true
+	case searchFocusExclude:
+		st.ExcludeOpen = true
+	}
+	st.Focus = id
+}
+
+// closeSearchSecondary closes the replace/include/exclude rows and returns
+// focus to the query.
+func (a *App) closeSearchSecondary() {
+	st := &a.searchView
+	st.ReplaceOpen = false
+	st.IncludeOpen = false
+	st.ExcludeOpen = false
+	st.Focus = searchFocusQuery
+}
+
+// cycleSearchFocus moves focus to the next (or previous) visible input.
+func (a *App) cycleSearchFocus(reverse bool) {
+	st := &a.searchView
+	ids := a.searchVisibleFocuses()
+	if len(ids) <= 1 {
+		return
+	}
+	idx := 0
+	for i, id := range ids {
+		if id == st.Focus {
+			idx = i
+			break
 		}
-		a.scheduleSidebarSearch()
-	})
+	}
+	if reverse {
+		idx = (idx - 1 + len(ids)) % len(ids)
+	} else {
+		idx = (idx + 1) % len(ids)
+	}
+	st.Focus = ids[idx]
+}
+
+// openSearchGlobInput opens and focuses the inline include or exclude row.
+func (a *App) openSearchGlobInput(key string) {
+	if key == "exclude" {
+		a.focusSearchInput(searchFocusExclude)
+		return
+	}
+	a.focusSearchInput(searchFocusInclude)
 }
 
 // activateSearchRow opens the selected match or toggles the selected group.
@@ -393,15 +462,26 @@ func (a *App) handleSearchViewKey(ev *tcell.EventKey) {
 	mods := ev.Modifiers()
 	switch ev.Key() {
 	case tcell.KeyEscape:
-		if st.ReplaceOpen {
-			st.ReplaceOpen = false
-			st.Focus = 0
+		if a.replaceJob != nil {
+			a.cancelReplace()
+			return
+		}
+		if st.ReplaceOpen || st.IncludeOpen || st.ExcludeOpen {
+			a.closeSearchSecondary()
 			return
 		}
 		a.focus = focusEditor
 	case tcell.KeyEnter:
-		if st.ReplaceOpen && st.Focus == 1 {
-			a.replaceInFiles(st.Query, st.Replace)
+		switch st.Focus {
+		case searchFocusReplace:
+			if mods&tcell.ModAlt != 0 {
+				a.replaceCurrentSearchMatch()
+			} else {
+				a.startReplaceInFiles(st.Query, st.Replace)
+			}
+			return
+		case searchFocusInclude, searchFocusExclude:
+			st.Focus = searchFocusQuery
 			return
 		}
 		st.Rows = a.searchRows()
@@ -409,9 +489,9 @@ func (a *App) handleSearchViewKey(ev *tcell.EventKey) {
 			a.activateSearchRow(st.Rows[st.Sel])
 		}
 	case tcell.KeyTab:
-		if st.ReplaceOpen {
-			st.Focus = 1 - st.Focus
-		}
+		a.cycleSearchFocus(mods&tcell.ModShift != 0)
+	case tcell.KeyBacktab:
+		a.cycleSearchFocus(true)
 	case tcell.KeyUp:
 		a.moveSearchSel(-1)
 	case tcell.KeyDown:
@@ -421,6 +501,9 @@ func (a *App) handleSearchViewKey(ev *tcell.EventKey) {
 	case tcell.KeyPgDn:
 		a.moveSearchSel(8)
 	case tcell.KeyLeft:
+		if st.Focus != searchFocusQuery {
+			return
+		}
 		st.Rows = a.searchRows()
 		if st.Sel >= 0 && st.Sel < len(st.Rows) {
 			row := st.Rows[st.Sel]
@@ -433,6 +516,9 @@ func (a *App) handleSearchViewKey(ev *tcell.EventKey) {
 			}
 		}
 	case tcell.KeyRight:
+		if st.Focus != searchFocusQuery {
+			return
+		}
 		st.Rows = a.searchRows()
 		if st.Sel >= 0 && st.Sel < len(st.Rows) {
 			row := st.Rows[st.Sel]
@@ -447,9 +533,9 @@ func (a *App) handleSearchViewKey(ev *tcell.EventKey) {
 		}
 		a.backspaceSearchInput()
 	case tcell.KeyCtrlI:
-		a.promptSearchGlob("include")
+		a.openSearchGlobInput("include")
 	case tcell.KeyCtrlE:
-		a.promptSearchGlob("exclude")
+		a.openSearchGlobInput("exclude")
 	case tcell.KeyCtrlH:
 		a.toggleSearchReplace()
 	case tcell.KeyRune:
@@ -474,34 +560,63 @@ func (a *App) handleSearchViewKey(ev *tcell.EventKey) {
 		if mods&tcell.ModMeta != 0 {
 			return
 		}
-		s := ev.Str()
-		if s != "" {
-			if st.ReplaceOpen && st.Focus == 1 {
-				st.Replace += s
-			} else {
-				st.Query += s
-				st.Sel, st.Scroll = 0, 0
-				a.scheduleSidebarSearch()
-			}
+		if s := ev.Str(); s != "" {
+			a.typeSearchInput(s)
 		}
+	}
+}
+
+// typeSearchInput inserts text into the focused Search view input.
+func (a *App) typeSearchInput(text string) {
+	st := &a.searchView
+	switch st.Focus {
+	case searchFocusReplace:
+		if st.ReplaceOpen {
+			st.Replace += text
+		}
+	case searchFocusInclude:
+		if st.IncludeOpen {
+			st.Include += text
+			a.scheduleSidebarSearch()
+		}
+	case searchFocusExclude:
+		if st.ExcludeOpen {
+			st.Exclude += text
+			a.scheduleSidebarSearch()
+		}
+	default:
+		st.Query += text
+		st.Sel, st.Scroll = 0, 0
+		a.scheduleSidebarSearch()
 	}
 }
 
 // backspaceSearchInput removes one rune from the focused Search view input.
 func (a *App) backspaceSearchInput() {
 	st := &a.searchView
-	if st.ReplaceOpen && st.Focus == 1 {
-		rs := []rune(st.Replace)
-		if len(rs) > 0 {
-			st.Replace = string(rs[:len(rs)-1])
+	trimLast := func(v string) string {
+		rs := []rune(v)
+		if len(rs) == 0 {
+			return v
 		}
-		return
+		return string(rs[:len(rs)-1])
 	}
-	rs := []rune(st.Query)
-	if len(rs) > 0 {
-		st.Query = string(rs[:len(rs)-1])
-		st.Sel, st.Scroll = 0, 0
+	switch st.Focus {
+	case searchFocusReplace:
+		st.Replace = trimLast(st.Replace)
+	case searchFocusInclude:
+		st.Include = trimLast(st.Include)
 		a.scheduleSidebarSearch()
+	case searchFocusExclude:
+		st.Exclude = trimLast(st.Exclude)
+		a.scheduleSidebarSearch()
+	default:
+		rs := []rune(st.Query)
+		if len(rs) > 0 {
+			st.Query = string(rs[:len(rs)-1])
+			st.Sel, st.Scroll = 0, 0
+			a.scheduleSidebarSearch()
+		}
 	}
 }
 
@@ -510,15 +625,15 @@ func (a *App) backspaceSearchInput() {
 func (a *App) toggleSearchReplace() {
 	st := &a.searchView
 	if st.ReplaceOpen {
-		if st.Focus == 1 {
-			st.Focus = 0
+		if st.Focus == searchFocusReplace {
+			st.Focus = searchFocusQuery
 		} else {
-			st.Focus = 1
+			st.Focus = searchFocusReplace
 		}
 		return
 	}
 	st.ReplaceOpen = true
-	st.Focus = 1
+	st.Focus = searchFocusReplace
 }
 
 // moveSearchSel moves the selection within the visible result rows.
@@ -554,7 +669,7 @@ func (a *App) searchReplaceFlow() {
 	if a.sidebarView == sidebarSearch && a.sidebarVisible {
 		a.focus = focusExplorer
 		st.ReplaceOpen = true
-		st.Focus = 1
+		st.Focus = searchFocusReplace
 		return
 	}
 	a.promptReplaceWith(st.Query)
@@ -577,11 +692,11 @@ func (a *App) replaceInFiles(query, replacement string) {
 	opts.Max = 0 // replace ignores the match cap
 	changed := map[string]bool{}
 	totalMatches, totalFiles, totalSkipped := 0, 0, 0
-	for _, root := range a.workspaceRoots() {
+	for i, root := range a.workspaceRoots() {
 		if root == "" {
 			continue
 		}
-		res, err := search.ReplaceWithOptions(root, query, replacement, opts)
+		res, err := search.ReplaceWithOptions(root, query, replacement, a.searchOptionsForRoot(opts, i))
 		if err != nil {
 			a.toast("Replace failed: "+err.Error(), toastError)
 			return
@@ -643,12 +758,15 @@ func (a *App) drawSearchPane(c *ui.Canvas, r Rect) {
 	bg := th.SidebarBg.GetBackground()
 	a.geom.searchChipRects = a.geom.searchChipRects[:0]
 	a.geom.searchInputRects = a.geom.searchInputRects[:0]
+	a.geom.searchInputIDs = a.geom.searchInputIDs[:0]
 	if r.H < 1 {
 		return
 	}
 	focused := a.focus == focusExplorer
-	drawInputRow := func(y int, prompt, text string, active, isReplace bool) {
+	drawInputRow := func(y, id int, prompt, text, placeholder string) {
+		active := st.Focus == id
 		a.geom.searchInputRects = append(a.geom.searchInputRects, Rect{X: r.X, Y: y, W: r.W, H: 1})
+		a.geom.searchInputIDs = append(a.geom.searchInputIDs, id)
 		inputSt := th.SidebarBg
 		if focused && active {
 			inputSt = th.SidebarSelected
@@ -663,25 +781,32 @@ func (a *App) drawSearchPane(c *ui.Canvas, r Rect) {
 			c.Set(end, y, "▏", th.Prompt.Background(ibg))
 		}
 		if text == "" && !(focused && active) {
-			ph := "Search workspace…"
-			if isReplace {
-				ph = "Replace…"
-			}
-			c.Put(r.X+3, y, max(0, r.W-4), ph, th.SidebarMuted.Background(ibg))
+			c.Put(r.X+3, y, max(0, r.W-4), placeholder, th.SidebarMuted.Background(ibg))
 		}
 	}
-	// Row 0: query input.
-	drawInputRow(r.Y, glyphPrompt, st.Query, !st.ReplaceOpen || st.Focus == 0, false)
-	if r.H < 2 {
-		return
+	row := r.Y
+	type inputSpec struct {
+		id          int
+		prompt      string
+		text        string
+		placeholder string
 	}
-	row := r.Y + 1
+	inputs := []inputSpec{{searchFocusQuery, glyphPrompt, st.Query, "Search workspace…"}}
 	if st.ReplaceOpen {
-		drawInputRow(row, "⇄", st.Replace, st.Focus == 1, true)
-		row++
-		if r.H < 3 {
+		inputs = append(inputs, inputSpec{searchFocusReplace, "⇄", st.Replace, "Replace…"})
+	}
+	if st.IncludeOpen {
+		inputs = append(inputs, inputSpec{searchFocusInclude, "+", st.Include, "Include globs (e.g. *.go, src/**)"})
+	}
+	if st.ExcludeOpen {
+		inputs = append(inputs, inputSpec{searchFocusExclude, "-", st.Exclude, "Exclude globs (e.g. vendor/**)"})
+	}
+	for _, in := range inputs {
+		if row >= r.Y+r.H {
 			return
 		}
+		drawInputRow(row, in.id, in.prompt, in.text, in.placeholder)
+		row++
 	}
 	// Option chips (clear, case, regex, whole word, include, exclude).
 	type chip struct {
@@ -694,8 +819,11 @@ func (a *App) drawSearchPane(c *ui.Canvas, r Rect) {
 		{"case", "Aa", st.CaseSensitive},
 		{"regex", ".*", st.Regex},
 		{"word", "ab", st.WholeWord},
-		{"include", "inc", st.Include != ""},
-		{"exclude", "exc", st.Exclude != ""},
+		{"include", "inc", st.Include != "" || st.IncludeOpen},
+		{"exclude", "exc", st.Exclude != "" || st.ExcludeOpen},
+	}
+	if row >= r.Y+r.H {
+		return
 	}
 	x := r.X + 1
 	for _, ch := range chips {
@@ -720,12 +848,20 @@ func (a *App) drawSearchPane(c *ui.Canvas, r Rect) {
 	var summary string
 	multi := len(a.workspaceRoots()) > 1
 	switch {
+	case a.replaceJob != nil:
+		summary = a.replaceProgress
+		if summary == "" {
+			summary = "Replacing…"
+		}
+		if !a.replaceJob.canceling {
+			summary += " · Esc cancel"
+		}
 	case st.Err != "":
 		summary = "Error: " + st.Err
 	case st.Searching || st.debouncePending:
 		summary = "Searching…"
 	case strings.TrimSpace(st.Query) == "":
-		summary = "Type to search · Aa .* ab · Ctrl+H replace"
+		summary = "Type to search · Aa .* ab · Ctrl+I/E globs · Ctrl+H replace"
 	case len(st.Results) == 0:
 		summary = "No results"
 	default:
@@ -894,29 +1030,25 @@ func (a *App) handleSearchViewMouse(mx, my int, btn tcell.ButtonMask, mods tcell
 		if i < len(ids) {
 			id = ids[i]
 		}
-		st := &a.searchView
 		switch id {
 		case "clear":
 			a.clearSidebarSearch()
-			st.ReplaceOpen = false
-			st.Focus = 0
+			a.closeSearchSecondary()
 		case "case", "regex", "word":
 			a.toggleSearchOption(id)
 		case "include", "exclude":
-			a.promptSearchGlob(id)
+			a.openSearchGlobInput(id)
 		}
 		return true
 	}
-	// Inline query / replace inputs: clicking focuses the clicked input.
+	// Inline inputs: clicking focuses the clicked query/replace/glob row.
 	st := &a.searchView
 	for i, ir := range a.geom.searchInputRects {
 		if !ir.Contains(mx, my) {
 			continue
 		}
-		if i == 0 {
-			st.Focus = 0
-		} else if st.ReplaceOpen {
-			st.Focus = 1
+		if i < len(a.geom.searchInputIDs) {
+			st.Focus = a.geom.searchInputIDs[i]
 		}
 		return true
 	}

@@ -105,6 +105,18 @@ func (a *App) toggleGitIgnored() {
 	}
 }
 
+// toggleUseTrash switches Explorer Delete between moving items to the OS trash
+// (default) and permanent deletion (still requires typing "yes").
+func (a *App) toggleUseTrash() {
+	a.useTrash = !a.useTrash
+	a.saveState()
+	if a.useTrash {
+		a.toast("Explorer: Delete moves items to Trash", toastInfo)
+	} else {
+		a.toast("Explorer: Delete removes items permanently", toastWarn)
+	}
+}
+
 // toggleAutoReveal toggles Follow Active File (autoReveal).
 func (a *App) toggleAutoReveal() {
 	a.autoReveal = !a.autoReveal

@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -145,6 +146,7 @@ type App struct {
 	showHidden        bool
 	compactFolders    bool
 	hideGitIgnored    bool
+	useTrash          bool
 	ignoredByRoot     map[string]map[string]bool
 	treeFilter        string
 	treeFilterEditing bool
@@ -159,14 +161,15 @@ type App struct {
 
 	// Workbench shell: activity bar view selection, secondary (AI) sidebar
 	// and per-view selection for non-explorer sidebar views.
-	sidebarView   string
-	auxVisible    bool
-	auxWidth      int
-	sideSel       int
-	sideScroll    int
-	gitListCache  []string
-	pluginList    []plugin.PluginInfo
-	pluginListSeq int
+	sidebarView       string
+	sidebarTitleStyle string // "label", "label-icon" or "icon"
+	auxVisible        bool
+	auxWidth          int
+	sideSel           int
+	sideScroll        int
+	gitListCache      []string
+	pluginList        []plugin.PluginInfo
+	pluginListSeq     int
 
 	// Repository state.
 	branch        string
@@ -197,6 +200,11 @@ type App struct {
 	searchView       searchViewState
 	searchOptsFn     func(root, query string, opts search.Options) ([]search.Match, error)
 	searchDebounceMs int // sidebar search debounce override in ms (0 = 150ms)
+	// Asynchronous replace job (inline replace row Enter). replaceFn may be
+	// injected by tests; nil uses search.ReplaceWithOptionsContext.
+	replaceJob      *replaceJob
+	replaceProgress string
+	replaceFn       func(ctx context.Context, root, query, replacement string, opts search.Options) (search.ReplaceResult, error)
 
 	// Plugin host (P1 plugin kernel).
 	plugins *plugin.Manager
@@ -332,6 +340,8 @@ type geometry struct {
 	panelRowRects      []Rect
 	searchChipRects    []Rect
 	searchInputRects   []Rect
+	searchInputIDs     []int
+	sidebarActionRects []Rect
 	groupRects         []Rect
 	dividerRects       []Rect
 	menuRect           Rect
@@ -386,6 +396,7 @@ func NewWithOptions(scr *term.Screen, cfg config.Settings, root string, opts Opt
 		sidebarView:    sidebarExplorer,
 		compactFolders: true,
 		autoReveal:     true,
+		useTrash:       true,
 		revealFunc:     defaultReveal,
 		auxWidth:       34,
 		clipRead:       clipboard.ReadText,

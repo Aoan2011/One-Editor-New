@@ -223,6 +223,19 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 	// Sidebar views.
 	if a.sidebarVisible && a.geom.sidebar.Contains(mx, my) {
 		a.focus = focusExplorer
+		// Title-bar action buttons.
+		actions := a.sidebarActions()
+		for i, ar := range a.geom.sidebarActionRects {
+			if ar.W > 0 && ar.Contains(mx, my) {
+				if i < len(actions) && actions[i].run != nil {
+					actions[i].run()
+				}
+				return
+			}
+		}
+		if my == a.geom.sidebar.Y {
+			return
+		}
 		if a.sidebarView == sidebarExplorer {
 			for i, r := range a.geom.treeRowRects {
 				if !r.Contains(mx, my) {
