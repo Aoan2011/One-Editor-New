@@ -124,9 +124,33 @@ $ make build && ./bin/oen .
   (diagnostics aggregated across open tabs with severity icons, location and
   message; `Enter` or double-click jumps to the file position), **Output**
   (plugin output channels; `[`/`]` or arrows switch channels, `c` clears the
-  selected channel) and a Terminal placeholder (P4). Click tabs, scroll rows,
-  or focus the panel with `F6`; `Tab`/`Shift+Tab` or `p`/`o`/`t` switch tabs,
-  `j`/`k` and `Enter` navigate problems, `Esc` returns to the editor.
+  selected channel) and **Terminal** (integrated terminal, see below). Click
+  tabs, scroll rows, or focus the panel with `F6`; `Tab`/`Shift+Tab` or
+  `p`/`o`/`t` switch tabs when the terminal has no session, `j`/`k` and
+  `Enter` navigate problems, `Esc` returns to the editor. *Panel: Increase /
+  Decrease Height* adjusts the panel height.
+- **Integrated terminal (P4 first batch)** — real PTY-backed shells (pure-Go
+  VT/xterm emulator via `xterm-go`, `go-pty` for Unix PTY / Windows ConPTY):
+  `Ctrl+T` toggles the terminal panel at half height, `Alt+T` toggles
+  fullscreen, `Ctrl+K T` starts a new terminal tab (vertical tab bar on the
+  left edge of the panel, click to switch, *Terminal: Rename*), *Terminal:
+  Kill Active Terminal* / *Close All*, and an exited shell shows a restart
+  hint (`Enter` restarts). Rendering maps the 16 ANSI colours from the active
+  theme (live on theme switch) plus 256-colour and 24-bit RGB, bold / dim /
+  italic / underline / strikethrough / blink / inverse, wide characters,
+  alternate screen, block cursor when focused and `padding_x` horizontal
+  padding; the normal buffer keeps a scrollbar column with a draggable thumb.
+  Scrollback is configurable (`terminal.scrollback`, default 1000); mouse
+  wheel scrolls 3 lines, `Shift+PgUp`/`Shift+PgDn` half a page, and any key
+  snap-back returns to live output. Drag to select text, `Ctrl+C` /
+  `Ctrl+Shift+C` copies the selection (otherwise `Ctrl+C` sends `^C`),
+  `Ctrl+V` / `Ctrl+Shift+V` pastes (`terminal.ctrlVPastes` can turn Ctrl+V
+  into a literal `^V`), and `terminal.selectionStyle` chooses background or
+  inverted selection. `terminal.shell` and `terminal.args` customise the
+  shell; keys are encoded as xterm sequences including application cursor
+  mode. Later P4 batches: editor terminal tabs, shortcut forwarding, shell
+  integration, terminal links, right-docked panel, apps sidebar and Open
+  With.
 - **Menu bar** — optional top strip (`Alt+Shift+M` or *Toggle Menu Bar*) with
   working drop-down menus for File, Edit, Selection, View, Go, Run, Terminal
   and Help; click a title or use `menu.*` commands (ttt preset: `Alt+F/E/S/V/O/H`).
@@ -202,7 +226,10 @@ $ make build && ./bin/oen .
   `.oen/settings.json` merge on top of user settings; a corrupt
   `settings.json` is backed up to `settings.json.bak` with a startup notice.
   JSON commands open settings/workspace settings/keybindings for direct
-  editing, and *Reload Settings* re-reads them without restarting.
+  editing, and *Reload Settings* re-reads them without restarting. Terminal
+  settings live under `"terminal": { "shell", "args", "padding_x",
+  "scrollback", "ctrlVPastes", "forwardShortcuts", "selectionStyle",
+  "shellIntegration" }` (workspace overlays merge field by field).
 - **Themes** — palette-override JSON files; drop a file in
   `~/.config/one-editor-new/themes/<name>.json` and set `"theme": "<name>"`.
 - **Mouse** — click tabs to switch/close, drag tabs within and across groups,
@@ -517,9 +544,18 @@ truth (the numbered parity matrix lives in §12). Phases:
   toggle and staged dim, quick-open preview tabs, sidebar panel order
   customization, replace preview/undo across files, welcome favorites (P8),
   real Outline symbols (P6), reuseWindow (P10), breakpoints/Watch (P7)
-- **P4** terminal, panels and apps (T5): full VT/PTY emulator, panel/editor
-  terminals, shortcut forwarding, shell integration, bottom/right panel,
-  Output panel, Apps and Open With
+- **P4** terminal, panels and apps (T5) — in progress. First batch: pure-Go
+  VT/xterm emulator integration (`internal/terminal`: palette/colour
+  resolution, key encoding, PTY session with process reaping and ConPTY
+  shutdown, loopback test backend), terminal settings + workspace overlay,
+  theme-derived ANSI palette, the Terminal panel (half/fullscreen toggles,
+  vertical tabs, rename, new/kill/close-all, resize, draggable scrollbar,
+  wheel/Shift+PgUp/PgDn scrollback, mouse selection with copy/paste and
+  selection style, `padding_x`, block cursor, exited/restart state). Remaining
+  in P4: editor terminal tabs, shortcut forwarding (`forwardShortcuts`,
+  SendNextKey, Ctrl+F6), OSC 133 shell integration, terminal links/OSC 8,
+  right-docked panel and tab-order persistence, Output multi-source channels,
+  Apps sidebar and Open With, process-group termination.
 - **P5** source control, diff, merge and PR (T6): staging/commit/history/blame,
   editable unified/split/current-changes diffs, merge conflict editor, GitHub PR
   review, Jujutsu, SCM providers

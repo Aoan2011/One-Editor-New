@@ -993,6 +993,67 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 - Output 面板多通道（LSP 日志、debug:<target>、formatter、插件输出、search/update、清空/切换）。
 - Apps 侧栏全功能（配置模型、{file}/{dir}/{workspace} 占位符、location editor|panel、keepOpen、Open With、
   Open Current File With、运行中聚焦、Add App/Remove App、App: 命令、侧边栏/面板焦点循环）。
+#### P4 第一批已完成（2026-12-20）—— 终端内核与终端面板
+
+- **依赖**：`github.com/eugenioenko/xterm-go v0.1.3`（纯 Go headless VT/xterm 模拟器，VT500/xterm.js 移植）与
+  `github.com/aymanbagabas/go-pty v0.2.3`（跨平台 PTY/ConPTY）。
+- **`internal/terminal` 终端内核（T5-01/04/08 基础）**：
+  - `palette.go`：`Palette{Ansi[16],Fg,Bg,Cursor,SelectionBg,SelectionFg}`、`DefaultPalette`、`IndexedColor`
+    （16 调色板 / 16-231 6×6×6 立方 / 232-255 灰阶）、`ResolveColor`（default/palette/RGB）、`StyleFor`（粗体/
+    暗淡/斜体/下划线/删除线/闪烁/inverse/invisible）。
+  - `keys.go`：`EncodeKey(ev, appCursor)`——tcell v3 的 `KeyCtrlA..KeyCtrlZ` 常量映射 C0 字节、rune/Ctrl/Alt
+    组合、光标 CSI `[A..H/F` 与 DECCKM SS3 `OA..OF`、修饰键 `CSI 1;m X`、`~` 系列（Insert/Delete/PgUp/
+    PgDn/F5-F12）、F1-F4 SS3、Tab/Backtab（`[Z`）、Enter/Backspace/Escape；`BracketedPaste`（剥离内容里的
+    `[201~`）、`NormalizePaste`（换行→CR）。
+  - `session.go`：`Backend` 接口（PTY 或内存 loopback）、`Options`、`Session`；`New` 解析 shell/args 启动 go-pty
+    （`ptyBackend` 的 waiter goroutine `cmd.Wait` 回收进程，并在 150ms drain 宽限后关闭 ConPTY 以解除 Windows 上
+    `Read` 的阻塞）；`NewWithBackend`/`LoopbackBackend`（`Emit`/`Input`/`TakeInput`/`LastSize`/`Killed`）供测试；
+    `OnData` 把模拟器应答（DSR 等）回写后端；OSC 标题/响铃回调；`View` 锁内快照（Line/LineAt/YBase/YDisp/Cursor/
+    AltScreen/AppCursor/BracketedPaste/Modes/LinkData）；`Resize`（下限 2×1，同步 emulator+PTY）、`ScrollLines/
+    ScrollToBottom/ScrollToTop/ScrollToLine/AtBottom`、`Paste`、`EncodeKey`、`WriteInput`、`Title/Alive/Done/ExitErr/
+    Close`（幂等，Kill+Close，OnExit 仅触发一次）。`ResolveShell`（空 shell：Windows `%COMSPEC%`→cmd；Unix
+    `$SHELL`→/bin/bash→zsh→sh）、`SplitCommandLine`（支持引号；反斜杠仅转义空白/引号/反斜杠，保留 Windows 路径）、
+    `buildEnv`（强制 `TERM=xterm-256color`、`COLORTERM=truecolor` 并去重）。
+  - `session_test.go`：loopback 渲染/SGR 颜色（16/256/RGB/粗体/下划线/DSR 应答）、alt screen/标题/scrollback/
+    resize/title、bracket paste/输入/Close Killed/OnExit、EncodeKey 全表、shell 解析与 env、真实 PTY 执行命令并退出
+    （Windows ConPTY 实测通过）。
+- **配置与主题**：`config.Settings.Terminal TerminalSettings`（`terminal.{shell,args,padding_x,scrollback,
+  ctrlVPastes,forwardShortcuts,selectionStyle,shellIntegration}`；默认 padding_x=1、scrollback=1000、
+  selectionStyle=background，`CtrlVPastesOn/ForwardShortcutsOn/ShellIntegrationOn`）；normalize 负值归零；
+  `schema_test` 将 `terminal` 列为结构化字段；workspace overlay/`SaveScoped`（`terminalOverlay`/`terminalSave`/
+  `terminalDiff`）。`theme.Theme` 新增 `TerminalAnsi[16]`、`TerminalFg/Bg/Cursor/SelectionBg/Fg`（由调色板派生，
+  每次绘制读取，主题切换实时生效）。
+- **App 终端面板（T5-02/04/09 部分）**：
+  - `terminal.go`：`termTab`（sess/name/number/exited/exitErr/lastCols/lastRows）、`termSelection`；`newTermSession`
+    可注入工厂（默认 `terminal.New` 使用终端设置与工作区根目录 cwd）；`newTerminalTab`、`onTerminalExit`（标记
+    exited+toast）、`restartTerminalTab`、`closeTerminalTab/closeAllTerminals`、`toggleTerminal`（Ctrl+T 半屏显示并
+    聚焦/已聚焦则隐藏回编辑器）、`toggleTerminalFullscreen`（Alt+T 全屏/再按隐藏）、`renameTerminalPrompt`、
+    `panelHeightFor`（终端半屏 `bodyH/2`、自定义 `panelHeight`、全屏 `bodyH`、其余旧默认）、`adjustPanelHeight`
+    （`panel.taller`/`panel.shorter` ±2 行）、`termPalette`、`handleTerminalKey`（Shift+PgUp/PgDn 半页滚动；已退出
+    时 Enter 重启；Ctrl+V/Ctrl+Shift+V 粘贴受 `ctrlVPastes` 控制；Ctrl+C/Ctrl+Shift+C 有选区复制否则 ^C；其他键
+    回 live、清选区并 `EncodeKey` 转发）、`terminalPaste`、`termSelectedText/copyTermSelection`（按绝对行索引跨行
+    提取，wrapped 行不插换行）、`terminalViewportCell/startTermSelection/updateTermSelection`、
+    `scrollTerminalToBar/terminalScrollBy`。
+  - `terminal_draw.go`：左侧竖排标签栏（`termTabRects`，序号+名称、运行/退出变暗、底部 `^K T new` 提示）、
+    `padding_x` 自适应（窄面板减半）、normal 缓冲右侧保留 1 列滚动条（alt screen 释放为文本列）、主题色逐格渲染
+    （宽字符续格跳过）、`selectionStyle` background/invert 选区高亮、焦点块状光标、滚动条 thumb（按 YBase/YDisp
+    比例，`termScrollRect`）、`[process exited — press Enter to restart]` 提示行、空态占位
+    “No terminal sessions.”。
+  - `panel.go`：Terminal 标签有活动会话时所有未命中全局键位的按键交由 `handleTerminalKey`；空态 Enter 新建终端；
+    滚轮上/下滚动 3 行并聚焦面板；点击竖排标签切换；点击/拖拽滚动条；文本区按下开始选区拖拽。`mouse.go`：
+    `termSelecting`/`termScrollDrag` 进行中拖拽在通用命中之前处理。`render.go`：`panelHeightFor`、全屏
+    `ph=bodyH`（编辑器高度 0，drawEditor 已守卫）、`geom.fullBodyH`、面板隐藏时清空终端几何。
+  - 命令：`terminal.toggle`、`terminal.fullscreen`、`terminal.new`、`terminal.close`、`terminal.closeAll`、
+    `terminal.rename`、`panel.taller`、`panel.shorter`；键位：vscode 预设新增 `ctrl+t`、`alt+t`、`ctrl+k t`
+    （ttt 预设原有 `ctrl+t→terminal.toggle`、`alt+t→terminal.fullscreen`、`ctrl+k t→terminal.new` 现已对应实现命令）。
+  - `app/p4_test.go`：3 个测试（开关半屏/全屏/自定义高度/竖排标签/新建/重命名/方向键与 Ctrl 编码/粘贴与
+    ctrlVPastes=off/Shift+PgUp/滚轮/滚动条点击与拖拽/任意键回 live/关闭全部/占位符+Enter 新建；选区复制/无选区 ^C/
+    跨行选区/多标签独立选区/进程退出提示+Enter 重启；主题调色板接线）。`p2d_test` 终端占位文案更新。
+- **P4 仍待（后续批次）**：编辑器终端标签（T5-03）、快捷键转发/SendNextKey/`forwardShortcuts`/Ctrl+F6（T5-05）、
+  shell integration OSC133 与 bash rcfile（T5-06）、终端链接/折行 URL/OSC8/links.native（T5-07）、面板 dock right/
+  面板标签顺序持久化/References 与插件面板（T5-09）、Output 面板接入 LSP/debug/formatter/search 等多来源通道与
+  自动滚动（T5-10）、Apps 侧栏与 Open With/App 命令（T5-11/12）、进程组终止与 SIGHUP/退出清理细化（T5-13）。
+
 - 验收：真实 shell（bash/zsh/fish 或可用的 Windows shell）交互测试；VT 转义夹具与 PTY 集成测试；T5 编号勾选。
 
 ### P5 源代码管理、Diff、合并与 PR（T6）
@@ -1224,19 +1285,19 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 
 | 编号 | ttt 功能 | 现状 | 阶段 | 验收要点 |
 | --- | --- | --- | --- | --- |
-| T5-01 | 终端模拟器内核：VT 转义/xterm 兼容、PTY 管理、24-bit/256 色/RGB、alternate screen、光标、窗口 resize/SIGWINCH | 无 | P4 | VT 夹具与真实 shell 集成 |
-| T5-02 | 终端面板：Ctrl+T 半屏切换、Alt+T 全屏、Ctrl+K T 新标签、左侧竖排标签栏、Close All、关闭后焦点恢复、dock bottom/right、restoreVisibility | 无 | P4 | 多标签与尺寸变化 |
-| T5-03 | 编辑器终端标签：New Terminal in Editor、独立命名、程序退出自动关闭、关闭标签终止程序、重命名、跨分屏/面板移动、标签快捷键交给程序 | 无 | P4 | 与终端面板互通 |
-| T5-04 | 终端交互：scrollback 可配（默认 1000）、滚轮 3 行、Shift+PgUp/PgDn 半页、可拖滚动条、点击聚焦/按键回到 live、选择与复制粘贴（Ctrl+V / Ctrl+Shift+V / ctrlVPastes / 终端选择样式 / 鼠标）、padding_x、shell/args | 无 | P4 | 粘贴/选择/滚动逐项测试 |
-| T5-05 | 快捷键转发：Ctrl+K SendNextKey、forwardShortcuts 设置、Ctrl+F6 会话级切换、全局 chord 与编辑器 chord 区分、终端焦点范围、Super/Ctrl 编码、状态通知 | 无 | P4 | 每个规则一条键盘测试 |
-| T5-06 | Shell integration：OSC133 提示符标记、bash `--rcfile`（保留 ~/.bashrc/别名/PROMPT_COMMAND）、fish 原生、resize 清理旧提示符、args 自定义时跳过、开关 | 无 | P4 | bash/fish 可用环境集成测试 |
-| T5-07 | 终端链接：Ctrl+click 文件路径与 `:line:col`、换行折行 HTTP(S) URL、OSC8 标签、links.native、Super+click 行为、浏览器/文件打开 | 无 | P4 | URL 跨行识别夹具 |
-| T5-08 | 终端 ANSI 16 色来自主题，主题切换实时生效；padding/边框跟随主题令牌 | 无 | P4/P8 | 主题切换快照 |
-| T5-09 | 底部/右侧面板：dock bottom/right、toggle、taller/shorter、focus panel/terminal/sidebar、showPanelTab、面板标签（Terminal/Problems/References/Output/插件面板）、标签顺序与持久化 | 无 | P4 | 停靠/缩放/焦点循环 |
-| T5-10 | Output 面板：通道切换/清空/自动滚动、LSP 日志、debug:<target>、formatter、插件、search/update/plugin-manager 日志、长行处理 | 部分（仅 palette 查看插件日志） | P4 | 每类日志写入通道 |
-| T5-11 | Apps 侧栏：settings `applications[]` 全字段（name/command-text/command/args/{file}/{dir}/{workspace}/icon/openWith/cwd/location/padding_x/keepOpen）、Add App/Remove App 对话框、搜索、运行中聚焦、退出保留输出、默认 editor tab | 无 | P4 | 占位符替换与生命周期测试 |
-| T5-12 | Open With 与 App 命令：Explorer 右键 Open with 子菜单、File: Open Current File With、`App: <command-text>` 命令可绑键、每个 app/path 独立终端 | 无 | P4 | 命令/右键双入口 |
-| T5-13 | 终端/应用退出清理：关闭全部终端、进程组终止、重开面板行为、SIGHUP 处理 | 无 | P4 | 无僵尸进程/句柄泄漏 |
+| T5-01 | 终端模拟器内核：VT 转义/xterm 兼容、PTY 管理、24-bit/256 色/RGB、alternate screen、光标、窗口 resize/SIGWINCH | 部分（xterm-go+go-pty 内核/颜色/alt screen/光标/resize 完成） | P4 | VT 夹具与真实 shell 集成 |
+| T5-02 | 终端面板：Ctrl+T 半屏切换、Alt+T 全屏、Ctrl+K T 新标签、左侧竖排标签栏、Close All、关闭后焦点恢复、dock bottom/right、restoreVisibility | 部分（半屏/全屏/新标签/竖排标签/Close All/焦点恢复完成；dock right/restoreVisibility 余） | P4 | 多标签与尺寸变化 |
+| T5-03 | 编辑器终端标签：New Terminal in Editor、独立命名、程序退出自动关闭、关闭标签终止程序、重命名、跨分屏/面板移动、标签快捷键交给程序 | 未做（后续批次） | P4 | 与终端面板互通 |
+| T5-04 | 终端交互：scrollback 可配（默认 1000）、滚轮 3 行、Shift+PgUp/PgDn 半页、可拖滚动条、点击聚焦/按键回到 live、选择与复制粘贴（Ctrl+V / Ctrl+Shift+V / ctrlVPastes / 终端选择样式 / 鼠标）、padding_x、shell/args | 部分（滚动/选择复制粘贴/padding_x/shell+args 完成；Super 修饰键与粘贴边角余） | P4 | 粘贴/选择/滚动逐项测试 |
+| T5-05 | 快捷键转发：Ctrl+K SendNextKey、forwardShortcuts 设置、Ctrl+F6 会话级切换、全局 chord 与编辑器 chord 区分、终端焦点范围、Super/Ctrl 编码、状态通知 | 未做（后续批次） | P4 | 每个规则一条键盘测试 |
+| T5-06 | Shell integration：OSC133 提示符标记、bash `--rcfile`（保留 ~/.bashrc/别名/PROMPT_COMMAND）、fish 原生、resize 清理旧提示符、args 自定义时跳过、开关 | 未做（后续批次） | P4 | bash/fish 可用环境集成测试 |
+| T5-07 | 终端链接：Ctrl+click 文件路径与 `:line:col`、换行折行 HTTP(S) URL、OSC8 标签、links.native、Super+click 行为、浏览器/文件打开 | 未做（后续批次） | P4 | URL 跨行识别夹具 |
+| T5-08 | 终端 ANSI 16 色来自主题，主题切换实时生效；padding/边框跟随主题令牌 | 部分（16 色/RGB 实时取自主题完成；边框令牌随 P8） | P4/P8 | 主题切换快照 |
+| T5-09 | 底部/右侧面板：dock bottom/right、toggle、taller/shorter、focus panel/terminal/sidebar、showPanelTab、面板标签（Terminal/Problems/References/Output/插件面板）、标签顺序与持久化 | 部分（toggle/taller/shorter/focus/showPanelTab/高度完成；dock right、References/插件面板、顺序持久化余） | P4 | 停靠/缩放/焦点循环 |
+| T5-10 | Output 面板：通道切换/清空/自动滚动、LSP 日志、debug:<target>、formatter、插件、search/update/plugin-manager 日志、长行处理 | 部分（面板通道切换/清空/滚动已有；多来源通道接入余） | P4 | 每类日志写入通道 |
+| T5-11 | Apps 侧栏：settings `applications[]` 全字段（name/command-text/command/args/{file}/{dir}/{workspace}/icon/openWith/cwd/location/padding_x/keepOpen）、Add App/Remove App 对话框、搜索、运行中聚焦、退出保留输出、默认 editor tab | 未做（后续批次） | P4 | 占位符替换与生命周期测试 |
+| T5-12 | Open With 与 App 命令：Explorer 右键 Open with 子菜单、File: Open Current File With、`App: <command-text>` 命令可绑键、每个 app/path 独立终端 | 未做（后续批次） | P4 | 命令/右键双入口 |
+| T5-13 | 终端/应用退出清理：关闭全部终端、进程组终止、重开面板行为、SIGHUP 处理 | 部分（CloseAll 终止会话/Close 幂等/OnExit 一次；进程组与 SIGHUP 余） | P4 | 无僵尸进程/句柄泄漏 |
 
 ### 12.6 T6 源代码管理、Diff、合并与 PR（→ P5）
 
