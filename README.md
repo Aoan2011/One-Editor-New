@@ -38,19 +38,36 @@ $ make build && ./bin/oen .
   tabs, cursor/view positions and pins are restored on start (`sessions/`,
   128 tabs / 32 sessions / 30-day cleanup; untitled and undo history are not
   saved; explicit CLI files skip restoration; `Session: Clear Saved Tabs`).
-- **Explorer** — full-height sidebar with folder chevrons, devicons, git status
-  badges (`M A D R ?`), a selected-row pill and keyboard/mouse navigation.
+- **Workbench shell** — a left activity bar (Explorer, Search, Source Control,
+  Run and Debug, Extensions; AI secondary-side-bar toggle and Settings at the
+  bottom), a unified sidebar with view header, drag-to-resize sidebar width
+  persisted to `explorerWidth`, and a secondary AI side bar slot (`Ctrl+Alt+B`)
+  that plugins will fill (P9). Sidebar views:
+  - **Explorer** — folder chevrons, devicons, git status badges
+    (`M A D R ?`), selected-row pill, keyboard/mouse navigation.
+  - **Search** — typing opens the live workspace search pre-filled with the
+    typed text; `Enter` opens it empty (`Ctrl+Shift+F`).
+  - **Source Control** — current branch and changed files with badges; `Enter`
+    or click opens the file; `r` refreshes (`Ctrl+Shift+G`).
+  - **Run and Debug** — placeholder with P7 debugger entry points.
+  - **Extensions** — installed plugins with state dots and versions; `Enter`
+    or click enables/disables; `r` reloads; `Ctrl+Shift+X`.
 - **Editor** — hybrid line numbers, cursorline, indent guides, selection,
   multi-cursor (`Ctrl+D`, `Ctrl+K L`, `Alt+Click`, `Alt+Shift` arrows, …),
   line operations, text transforms, comment toggle, bracket matching,
   indent folding (`Ctrl+K [ / 0 / 9`), smart auto-indent / dedent / bracket
   pairing, auto surround (typing a bracket/quote with a selection wraps it),
   optional bracket-pair colorization, soft wrapping per language (`word` /
-  `character`, column cap, visual-row navigation and scrolling), `.editorconfig`
-  and indent detection, horizontal scroll.
+  `character`, column cap, visual-row navigation and scrolling), gutter styles
+  `minimal` / `compact` / `extended` (the extended gutter adds fold chevrons),
+  `syntaxHighlight` toggle, `fullLineSelection` semantics, `.editorconfig` and
+  indent detection, status-bar indentation selector (click *Spaces: N* to
+  convert indentation as one undo step), horizontal scroll.
 - **Links & context menus** — Ctrl+hover underlines HTTP(S) URLs and
   `path:line[:col]` file references; Ctrl+click opens the browser or the file
-  at that line/column. Right-clicking a tab or the editor opens a context menu
+  at that line/column. With `"linksNative": true` web URLs are emitted as
+  OSC 8 terminal hyperlinks (the outer terminal handles hover/click while file
+  references still open in the editor). Right-clicking a tab or the editor opens a context menu
   (split, close variants, pin, move, copy path, cut/copy/paste, find, go to
   definition, command palette). Tabs can be dragged within and across groups.
 - **Find & replace bar** — `Ctrl+F` / `Ctrl+R` with regex (`Alt+R`), case
@@ -66,7 +83,17 @@ $ make build && ./bin/oen .
   computed against `HEAD`.
 - **Command registry & palettes** — every action goes through one command
   registry; fuzzy file finder, buffer switcher, command palette (with live
-  shortcut hints, plugin commands merged), keymap viewer and settings toggles.
+  shortcut hints, plugin commands merged), editable keymap palette and settings
+  toggles.
+- **Keybinding editor** — *Open Keyboard Shortcuts* lists every active binding:
+  `Enter` prompts for a new chord sequence (pre-filled; e.g. `ctrl+k ctrl+s`,
+  `ctrl+alt+p`), replacing the old default chord with an unbind entry so it no
+  longer fires, and warns when the new chord conflicts with another command.
+  `Delete` removes a shortcut, *Reset All Custom Keybindings…* clears every user
+  override after confirmation. All edits are saved to `keybindings.json`.
+- **Clipboard** — copy/cut/paste use the system clipboard (Win32 API, macOS
+  `pbcopy`/`pbpaste`, Linux `wl-clipboard`/`xclip`/`xsel`) with an in-process
+  fallback when no backend is available; pasted CRLF is normalized to LF.
 - **Keymap engine** — `when` contexts, multi-chord sequences, user overrides
   in `~/.config/one-editor-new/keybindings.json`, a VS Code-habit default
   preset and a `ttt` preset (`"keymapPreset": "ttt"`) mirroring ttt's default
@@ -120,11 +147,16 @@ Keyboard Shortcuts* (`Ctrl+K ?`) shows the resolved binding table.
 | `Ctrl+Shift+P` / `F1` | Command palette (VS Code preset) |
 | `Ctrl+P` | Find File (quick open) |
 | `Ctrl+K` then `f` / `/` / `e` / `c` / `?` | Legacy aliases: quick open / grep / explorer / commands / keymaps |
-| `Ctrl+Shift+E` / `Ctrl+Shift+F` / `Ctrl+G` | Explorer / Search across files / Go to line (`:line`) |
+| `Ctrl+Shift+E` / `Ctrl+Shift+F` / `Ctrl+Shift+G` | Sidebar views: Explorer / Search / Source Control |
+| `Ctrl+Shift+D` / `Ctrl+Shift+X` | Sidebar views: Run and Debug / Extensions |
+| `Ctrl+Alt+B` | Toggle the secondary (AI) side bar |
+| `Ctrl+G` | Go to line (`:line`) |
 | `Ctrl+N` / `Ctrl+S` / `Ctrl+K S` | New file / Save / Save as |
 | `Ctrl+W` | Close buffer (press twice to discard unsaved changes) |
 | `Ctrl+B` / `Ctrl+0` | Toggle explorer / focus sidebar |
 | `Ctrl+\` | Split editor right (`Split: Split Down`, `Close Split`, `Equalize Sizes` in the palette) |
+| Click *Spaces: N* / *Tabs: N* in the status bar | Indentation selector (converts the buffer; one undo step) |
+| `Ctrl+K Ctrl+S` / `Ctrl+K ?` | Keybinding editor (Enter edit · Delete remove) |
 | `Ctrl+Shift+K` (VS Code) / `Ctrl+K K` (ttt) | Delete line |
 | `Alt+Up` / `Alt+Down` | Move line or selected lines |
 | `Ctrl+K J` / `Ctrl+K O` / `Ctrl+K M` | Join lines / sort ascending / go to matching bracket |
@@ -181,6 +213,10 @@ are accepted). Every key is optional.
   "autoReload": true, "autoReloadMaxMB": 64,
   "largeFileHighlightMB": 2, "largeFileReadOnlyMB": 10,
   "showLineNumbers": true, "showIndentGuides": true,
+  "gutterStyle": "compact", // minimal | compact | extended
+  "syntaxHighlight": true,
+  "linksNative": false,     // emit OSC 8 web links for the outer terminal
+  "fullLineSelection": false,
   "highlightActiveSplit": true,
   "lsp": {
     "go": "gopls",
@@ -305,9 +341,11 @@ Requires Go 1.26+. A Nerd Font is assumed for icons.
 
 ```
 cmd/oen          CLI entry: flags, workspace root, open files, run loop
-internal/app     App shell: editor groups/splits, sessions, keymap dispatch, command
-                 registry, find bar, palettes/inputs, LSP wiring, git refresh, mouse,
-                 frame rendering (render.go, overlays.go, splits.go, ...)
+internal/app     App shell: activity bar/sidebar views, editor groups/splits, sessions,
+                 keymap dispatch + keybinding editor, command registry, find bar,
+                 palettes/inputs, LSP wiring, git refresh, mouse, frame rendering
+                 (render.go, overlays.go, workbench_shell.go, splits.go, ...)
+internal/clipboard  system clipboard (Win32, pbcopy/pbpaste, wl-clipboard/xclip/xsel)
 internal/keymap  chords, when-clause evaluator, key presets (vscode/ttt), resolver
 internal/term    tcell screen wrapper
 internal/ui      cell canvas, grapheme-aware Put/Text/Fit, rounded boxes
@@ -352,7 +390,14 @@ truth (the numbered parity matrix lives in §12). Phases:
   navigation, bracket colorization, auto surround, Ctrl-hover/click links,
   tab/editor context menus, hidden/auto-hide tab bars, workspace-scoped
   settings, schema-driven settings palette, JSON settings/keybindings commands
-  and corrupt-settings backup
+  and corrupt-settings backup. Third batch: activity bar + sidebar views
+  (Explorer/Search/Source Control/Run/Extensions), AI secondary side bar slot,
+  drag-resizable sidebar, editable keymap palette (edit/remove/reset), indentation
+  selector + reindent, gutter styles, syntax toggle, full-line selection,
+  links.native (OSC 8) and system clipboard. Remaining P2 items: quickinput
+  package extraction, workspace overlay deletion semantics, showTrailingNewline
+  semantics, tab-bar hidden height/auto-hide timing/More menu, menu-bar
+  drop-downs (P8) and bottom-panel content (P4/P6)
 - **P3** workspaces, explorer, navigation and search (T3, T4): multi-root,
   explorer CRUD/trash/filter, quick open, command history, sidebar ripgrep
   search and replace

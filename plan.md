@@ -746,24 +746,60 @@ P1 已实现并校验的贡献点：`commands`、`views`、`statusBarItems`、`t
 - **设置体系**（`internal/config/workspace.go`、`schema.go`）：工作区 `.oen/settings.json` 作用域（全指针 overlay
   仅覆盖显式键，嵌套 `lsp`/`languageOverrides` 按项合并，损坏回退用户设置）、`SaveScoped` 仅写入差异键、
   `RemoveWorkspace`；用户 `settings.json` 损坏时备份到 `settings.json.bak` 并由 `LoadWithStatus` 报告，
-  启动 toast 提示；26 项 schema（编辑↔外观↔文件↔键位分组、枚举/范围），`GetSetting` 显示值。
+  启动 toast 提示；schema 条目（编辑↔外观↔文件↔键位分组、枚举/范围，第三批后共 29 项），`GetSetting` 显示值。
 - **设置面板重写**：完全由 schema 驱动（布尔切换、枚举循环、数值/字符串输入校验并回写 `settings.json`），
   新增 `Preferences: Open Settings (JSON)`、`Preferences: Open Workspace Settings (JSON)`、
   `Preferences: Open Keyboard Shortcuts (JSON)`（缺失时自动创建并打开）、`Preferences: Reload Settings`。
 - **CLI**：启动按 `config.LoadWithStatus` + `LoadScoped(root)` 加载用户与工作区设置，损坏提示通过
   `Options.SettingsNotice` 进入启动 toast。
 
+第三批已完成（2026-12-20，提交 `133e9b7` 及本次 links.native / 文档提交）：
+
+- **工作台壳层（活动栏 + 侧栏视图 + 辅助侧栏）**：左侧 4 列活动栏（Explorer / Search / Source Control /
+  Run and Debug / Extensions，底部 AI 辅助栏开关与 Settings）；点击活动图标切视图/再点当前图标隐藏，
+  顶栏下方活动栏贯穿 body；`Ctrl+Shift+E/F/G/D/X`（vscode 与 ttt 预设均绑定）；侧栏统一标题头；
+  侧栏宽度拖拽（边界列起拖、最小 16/最大 80）并在松手时写回 `explorerWidth` / `settings.json`；
+  非 Explorer 视图：Search（输入即打开预填查询的实时 grep，Enter 打开空查询）、Source Control
+  （当前分支 + 按路径排序的变更文件列表，状态徽标、Enter/点击打开、`r` 刷新）、Run and Debug（P7 占位）、
+  Extensions（插件列表、状态点、版本、Enter/点击启停、错误/待审批状态）；鼠标滚轮与点击行选择。
+  右侧辅助栏（AI 占位）：`Ctrl+Alt+B` 或底栏 AI 图标开关，宽度 22..1/3 屏，不抢占焦点、吞掉点击；
+  内容明确标注 AI 能力由插件提供（P9 平台）。
+- **键位编辑 UI**：`Ctrl+K Ctrl+S` / Open Keyboard Shortcuts 的键位面板变为可编辑——Enter 打开输入框
+  （预填当前键序列，支持多段如 `ctrl+k ctrl+s`；输入框新增 Ctrl+U 清空、Ctrl+A/Ctrl+E 行首行尾），
+  保存到 `keybindings.json`（`internal/keymap/edit.go`：Load/SaveUserFile 原子写、Upsert/Remove/AddUnbind/
+  RemoveUnbind/HasUserOverride）；编辑默认绑定时自动为旧键写入 `-` 解绑项（旧键不再同时生效）；
+  冲突时警告"also assigned to …"；Delete 删除选中快捷键（用户项移除，默认项写解绑项恢复）；
+  "Reset All Custom Keybindings…" 二次确认后清空用户覆盖；无键位绑定/未注册命令仍以调色板行呈现。
+- **缩进选择器**：点击状态栏缩进项（Spaces: N / Tabs: N）或 `Change Indentation…` 打开 7 项选择面板；
+  `internal/editor/reindent.go` 的 `Reindent(useTabs, tabSize)`（按显示列/旧缩进单位折算、空白行清空、
+  单步撤销、光标内容列保持）先于 `SetIndent` 执行；只读文件拦截；状态栏立即更新。
+- **gutter / 语法 / 选区**：`gutterStyle`（`minimal`=digits+1、`compact`=digits+3、`extended`=digits+5，
+  ttt 宽度；extended 增加折叠列 chevron；minimal 无 git bar/sign）；`syntaxHighlight` 开关与
+  `View: Toggle Syntax Highlighting`；`fullLineSelection` 关闭时仅高亮换行处 1 格、开启时延伸到右边缘。
+- **links.native**：`linksNative` 设置（默认 false）开启后，编辑器文本中 HTTP(S) URL 的单元格附加
+  tcell `Style.Url`（OSC 8，由外层终端负责悬停/点击），App 不再自启浏览器；`path:line[:col]` 文件引用
+  在 native 模式下仍由编辑器打开并定位行列。
+- **系统剪贴板**：`internal/clipboard`（Windows 直接调用 Win32 `CF_UNICODETEXT`，无 cgo/外部依赖；
+  macOS pbpaste/pbcopy；Linux 按序回退 wl-paste/wl-copy、xclip、xsel；其它平台 ErrUnavailable）；
+  App `copy/cut/paste` 接入系统剪贴板并保留进程内回退缓冲，粘贴时 CRLF→LF；测试使用内存后端。
+- **配置**：`gutterStyle`、`syntaxHighlight`、`linksNative` 进入 schema、工作区 overlay、SaveScoped 差异、
+  设置面板即时生效；`ShowTrailingNewline` 默认值保持现状（见下）。
+- **测试**：clipboard（含可选真实往返）、keymap 编辑 17 例、editor reindent 13 例、App 活动栏/视图切换/
+  辅助栏/缩进选择/键位编辑/系统剪贴板/gutter/语法/fullLineSelection/OSC8/侧栏拖拽宽度持久化。
+
 P2 尚未完成（后续 P2 补丁，不得移出 P2 验收；§12 中 T1/T2 各行的最终勾选在补丁完成时统一更新）：
 
-- 工作台壳层：activity bar、右侧辅助侧栏（AI 占位）、菜单条下拉菜单与 Options 完整子菜单（P8）、
-  面板内交互（Problems/Output/Terminal 仍为占位，随 P4/P6 接入数据）、侧边栏宽度拖拽/状态持久化（P3）。
-- 设置/键位 UI：表单式键位编辑 UI（当前为只读查看 + JSON 编辑 + `keybindings.json`）、
-  `internal/quickinput` 独立包抽取；工作区 overlay 对 `lsp`/`languageOverrides` 的删除语义；
-  `fullLineSelection` 渲染语义、gutter 样式（minimal/compact/extended）、尾随换行显示、语法高亮开关命令。
+- 工作台壳层：菜单条下拉菜单与 Options 完整子菜单（P8）；底部面板 Problems/Output/Terminal 仍为占位内容
+  （随 P4/P6 接入数据与面板内交互）；右侧辅助栏尚无表单配置与输入（P9）。
+- 设置/键位 UI：`internal/quickinput` 独立包抽取（当前调色板/输入框/审批框仍在 `internal/app`）；
+  工作区 overlay 对 `lsp`/`languageOverrides` 的删除语义；键位编辑暂无"新增命令绑定"独立入口
+  （可通过编辑现有行或手改 `keybindings.json`）。
+- 尾随换行显示：`showTrailingNewline` 仍无视觉/保存语义（ttt 默认 true 的尾随空行模型尚未迁移到
+  `core.Doc` 加载/保存）。
 - 标签栏：hidden 仅单行分隔（未像 ttt 三行 extended 那样腾出两行）、auto-hide 的 50ms/100ms 时序、
   More 菜单（Split Right/Down/Close Split 已可通过命令/右键菜单完成）。
-- 链接：`links.native`（OSC 8）输出、Markdown 预览/diff/终端内的共用链接（后续阶段接入）。
-- 手动缩进模式/大小选择器与状态栏交互；T1-04 系统剪贴板（当前为进程内剪贴板）；大文件阈值基准测试。
+- 链接：Markdown 预览/diff/终端内的共用链接（随 P6/P5/P4 接入）。
+- 大文件阈值基准测试；更多 Status bar 交互（语言模式选择器随 P6）。
 
 ### P3 工作区、资源管理器、导航与搜索（T3、T4）
 
@@ -950,7 +986,7 @@ P2 尚未完成（后续 P2 补丁，不得移出 P2 验收；§12 中 T1/T2 各
 | T1-01 | 非模态基础编辑（输入/删除/换行/Tab/保存） | 已有 | P2 | 回归测试保持全绿 |
 | T1-02 | 光标、选区、鼠标点选/拖选、Shift 扩展选区 | 已有 | P2 | 与 ttt editor.md 行为一致 |
 | T1-03 | 撤销/重做：合并输入、多光标/替换全部单步、Undo/Redo 命令 | 部分 | P2 | 多光标与替换全部各为单步 |
-| T1-04 | 剪贴板：系统剪贴板、Ctrl+C/X/V、全选、fullLineSelection 选项 | 部分 | P2 | 跨行选区含换行高亮单元 |
+| T1-04 | 剪贴板：系统剪贴板、Ctrl+C/X/V、全选、fullLineSelection 选项 | 已有 | P2 | 跨行选区含换行高亮单元（`internal/clipboard` + 内存回退；默认仅高亮换行 1 格，fullLineSelection 延伸右边缘） |
 | T1-05 | 多光标全套：Ctrl+D、Ctrl+K L 全选出现、Ctrl+K U 撤销游标、Alt+Click、Alt+Shift+↑/↓、Alt+Shift+←/→、Alt+Shift+I 按行拆分选区、状态栏 "N cursors"、Escape 折叠为单光标、撤销分组、软换行/折叠行跟随 | 无 | P2 | 每项有自动化测试；折叠行跳过 |
 | T1-06 | 行操作：Alt+↑/↓ 移动行或选区、Ctrl+K K 删除行、Ctrl+Enter 下方插行、插入上方行、复制行、Ctrl+K J 合并行 | 无 | P2 | 选区多行时整体移动/复制 |
 | T1-07 | 文本变换：大写/小写/标题大小写、升序/降序排序、反转、去重、修剪尾随空白、选区拆为多行 | 无 | P2 | 选区为空时作用于当前行/全文件（与 ttt 一致） |
@@ -963,9 +999,9 @@ P2 尚未完成（后续 P2 补丁，不得移出 P2 验收；§12 中 T1/T2 各
 | T1-14 | 跳转行 Ctrl+G（`:line` 输入） | 无 | P2 | 超出范围钳制并提示 |
 | T1-15 | 滚动命令：scrollLineUp/Down（保持光标）、scrollUp/Down（联动光标，scrollLines 或半屏）、可绑定键位 | 无 | P2 | 光标屏幕行保持 |
 | T1-16 | 外部文件变化：watcher、未修改自动重载、大文件 Reload 状态提示、未保存修改重载确认、autoReloadMaxMB | 无 | P2 | 外部写入自动刷新且不覆盖未保存 |
-| T1-17 | 链接交互：Ctrl+悬停/点击、`path:line:col` 打开、HTTP(S) 浏览器打开、links.native（OSC8）、markdown/diff/terminal 共用设置 | 无 | P2 | 编辑区先验收，终端/diff 随阶段接入 |
-| T1-18 | 缩进与自动编辑：autoIndent（`{([`/`:` 增级）、autoDedent、auto closing、auto surround、`.editorconfig`、内容自动检测、缩进模式/大小状态栏切换 | 部分（智能括号/固定 Tab） | P2 | `.editorconfig` 夹具覆盖 |
-| T1-19 | 行号与当前行、gutter style（minimal/compact/extended）、行号开关、缩进参考线/首条高亮、尾随换行显示、语法高亮开关 | 部分 | P2/P8 | 开关即时生效并写回设置 |
+| T1-17 | 链接交互：Ctrl+悬停/点击、`path:line:col` 打开、HTTP(S) 浏览器打开、links.native（OSC8）、markdown/diff/terminal 共用设置 | 部分（编辑器完成，Markdown/diff/终端待接入） | P2/P4-P6 | 编辑区先验收，终端/diff 随阶段接入 |
+| T1-18 | 缩进与自动编辑：autoIndent（`{([`/`:` 增级）、autoDedent、auto closing、auto surround、`.editorconfig`、内容自动检测、缩进模式/大小状态栏切换 | 已有 | P2 | `.editorconfig` 夹具覆盖；状态栏点击切换缩进并单步撤销 |
+| T1-19 | 行号与当前行、gutter style（minimal/compact/extended）、行号开关、缩进参考线/首条高亮、尾随换行显示、语法高亮开关 | 部分（尾随换行显示待做；gutter 样式/行号/参考线/语法开关/首条高亮已有） | P2/P8 | 开关即时生效并写回设置 |
 | T1-20 | 大文件保护：关闭高亮阈值、只读/提示阈值、自动重载上限、编辑/滚动仍可用 | 部分 | P2 | 阈值可配置并有基准测试 |
 | T1-21 | Markdown 预览/源切换：同标签切换、未保存内容实时渲染、滚动/选择/复制/折叠 details、rememberViewState、wrapWidth、源视图光标/滚动/选区/撤销保留、搜索跳转强制源视图 | 无 | P6 | T7-21 同项，P6 验收 |
 | T1-22 | 标签页：pin-on-reclick、pin 切换、Close/Close Others/Close All/Close All Saved、Reopen Closed、Move Left/Right、Next/Prev（Alt+./Alt+,）、拖拽排序、脏点、路径 pill、右键菜单 | 部分（基础 bufferline） | P2 | 关闭未保存确认；pin 规则与 ttt 一致 |
