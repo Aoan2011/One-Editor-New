@@ -404,6 +404,8 @@ func (a *App) drawSidebar(c *ui.Canvas, rect Rect) {
 		a.drawRunPane(c, body)
 	case sidebarExtensions:
 		a.drawExtensionsPane(c, body)
+	case sidebarApps:
+		a.drawAppsPane(c, body)
 	default:
 		a.drawExplorerTree(c, body)
 	}

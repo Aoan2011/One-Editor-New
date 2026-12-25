@@ -19,6 +19,7 @@ const (
 	sidebarChanges    = "changes"
 	sidebarRun        = "run"
 	sidebarExtensions = "extensions"
+	sidebarApps       = "apps"
 )
 
 const activityBarWidth = 4
@@ -34,6 +35,8 @@ func (a *App) sidebarTitle() string {
 		return "Run and Debug"
 	case sidebarExtensions:
 		return "Extensions"
+	case sidebarApps:
+		return "Apps"
 	default:
 		return "Explorer"
 	}
@@ -51,6 +54,8 @@ func (a *App) sidebarViewGlyph() string {
 		return "\uf04b"
 	case sidebarExtensions:
 		return "\uf12e"
+	case sidebarApps:
+		return glyphApps
 	default:
 		return "\ue5ff"
 	}
@@ -88,6 +93,11 @@ func (a *App) sidebarActions() []sidebarAction {
 	case sidebarExtensions:
 		return []sidebarAction{
 			{"\uf021", "Reload Plugins", func() { a.pluginListSeq++; a.reloadPlugins() }},
+		}
+	case sidebarApps:
+		return []sidebarAction{
+			{"\uf067", "Add App", a.openAddAppDialog},
+			{"\uf05c", "Remove App", a.removeSelectedApp},
 		}
 	}
 	return nil
@@ -167,7 +177,7 @@ type activityEntry struct {
 	run   func()
 }
 
-// activityEntries returns the activity bar icons in draw order: the five view
+// activityEntries returns the activity bar icons in draw order: the six view
 // icons, followed by the two bottom actions (AI sidebar toggle and settings).
 func (a *App) activityEntries() []activityEntry {
 	return []activityEntry{
@@ -176,6 +186,7 @@ func (a *App) activityEntries() []activityEntry {
 		{view: sidebarChanges, glyph: glyphBranch, color: "green", label: "Source Control"},
 		{view: sidebarRun, glyph: "\uf04b", color: "red", label: "Run and Debug"},
 		{view: sidebarExtensions, glyph: "\uf12e", color: "mauve", label: "Extensions"},
+		{view: sidebarApps, glyph: glyphApps, color: "green", label: "Apps"},
 		{glyph: "✦", color: "mauve", label: "Toggle Secondary Side Bar", run: a.toggleAuxSidebar},
 		{glyph: "\uf013", color: "yellow", label: "Settings", run: a.openSettingsPalette},
 	}
@@ -261,8 +272,8 @@ func (a *App) drawActivityBar(c *ui.Canvas, r Rect) {
 		c.Set(r.X+r.W-1, y, "│", th.TabSeparator.Background(th.Mantle))
 	}
 	entries := a.activityEntries()
-	top := entries[:5]
-	bottom := entries[5:]
+	top := entries[:6]
+	bottom := entries[6:]
 	iconX := r.X + 1
 	for i, e := range top {
 		y := r.Y + 1 + i*2
@@ -329,6 +340,8 @@ func (a *App) sideCount() int {
 		return len(a.changeEntries())
 	case sidebarExtensions:
 		return a.extensionCount()
+	case sidebarApps:
+		return len(a.filteredApps())
 	}
 	return 0
 }
@@ -468,6 +481,10 @@ func (a *App) activateExtensionRow(idx int) {
 func (a *App) handleSideViewKey(ev *tcell.EventKey) {
 	if a.sidebarView == sidebarSearch {
 		a.handleSearchViewKey(ev)
+		return
+	}
+	if a.sidebarView == sidebarApps {
+		a.handleAppsSideKey(ev)
 		return
 	}
 	gotoEditor := func() { a.focus = focusEditor }

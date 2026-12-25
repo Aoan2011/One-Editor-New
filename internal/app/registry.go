@@ -46,7 +46,7 @@ func (a *App) onEditorBuf(fn func(t *Tab, b *editor.Buffer) bool) func() {
 // order: frequently used commands come first.
 func (a *App) commandTable() []appCommand {
 	eb := a.onEditorBuf
-	return []appCommand{
+	cmds := []appCommand{
 		{ID: "file.quickOpen", Title: "Find File", Hint: "Find File", Glyph: "\uf002", Color: "blue", Run: a.openFilePalette},
 		{ID: "command.palette", Title: "Command Palette", Hint: "Commands", Glyph: "\uf120", Color: "mauve", Run: a.openCommandPalette},
 		{ID: "search.workspaceGrep", Title: "Grep Workspace", Hint: "Grep Workspace", Glyph: "\uf002", Color: "blue", Run: a.openGrepPalette},
@@ -87,6 +87,10 @@ func (a *App) commandTable() []appCommand {
 		{ID: "sidebar.changes", Title: "Show Source Control", Hint: "Source Control", Glyph: glyphBranch, Color: "green", Run: func() { a.showSidebarView(sidebarChanges) }},
 		{ID: "sidebar.run", Title: "Show Run and Debug", Hint: "Run and Debug", Glyph: "\uf04b", Color: "red", Run: func() { a.showSidebarView(sidebarRun) }},
 		{ID: "sidebar.extensions", Title: "Show Extensions", Hint: "Extensions", Glyph: "\uf12e", Color: "mauve", Run: func() { a.showSidebarView(sidebarExtensions) }},
+		{ID: "sidebar.apps", Title: "Show Apps", Hint: "Apps", Glyph: glyphApps, Color: "green", Run: func() { a.showSidebarView(sidebarApps) }},
+		{ID: "apps.add", Title: "Apps: Add App…", Run: a.openAddAppDialog},
+		{ID: "apps.remove", Title: "Apps: Remove App…", Run: a.promptRemoveApp},
+		{ID: "file.openWith", Title: "File: Open Current File With…", Run: a.openCurrentFileWithPicker},
 		{ID: "sidebar.focus", Title: "Focus Sidebar", Run: a.focusSidebar},
 		{ID: "explorer.newFile", Title: "Explorer: New File…", Run: a.explorerNewFile},
 		{ID: "explorer.newFolder", Title: "Explorer: New Folder…", Run: a.explorerNewFolder},
@@ -133,6 +137,7 @@ func (a *App) commandTable() []appCommand {
 		{ID: "terminal.toggleShortcutForwarding", Title: "Terminal: Toggle Shortcut Forwarding", Run: a.toggleTerminalShortcutForwarding},
 		{ID: "terminal.moveToPanel", Title: "Terminal: Move to Terminal Panel", Run: a.moveTerminalToPanel},
 		{ID: "terminal.moveToEditor", Title: "Terminal: Move to Editor", Run: a.moveTerminalToEditor},
+		{ID: "terminal.openInExplorer", Title: "Explorer: Open in Terminal", Run: a.openExplorerInTerminal},
 		{ID: "menubar.toggle", Title: "Toggle Menu Bar", Run: a.toggleMenuBar},
 		{ID: "menu.file", Title: "File Menu", Run: func() { a.openMenu("menu.file") }},
 		{ID: "menu.edit", Title: "Edit Menu", Run: func() { a.openMenu("menu.edit") }},
@@ -238,6 +243,10 @@ func (a *App) commandTable() []appCommand {
 		{ID: "editor.goToDefinition", Title: "Go to Definition", Hint: "Definition", Run: a.gotoDefinition},
 		{ID: "editor.findReferences", Title: "Find All References", Hint: "References", Run: a.requestReferences},
 	}
+	// Dynamic per-application commands ("App: <command-text>", id
+	// apps.run:<name>) follow the built-in table.
+	cmds = append(cmds, a.appCommands()...)
+	return cmds
 }
 
 // findCommand returns the command with id.

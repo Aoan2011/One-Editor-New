@@ -349,6 +349,22 @@ func (a *App) onTerminalExit(tab *termTab, err error) {
 	if a.termSel != nil && a.termSel.tab == tab {
 		a.termClearSelection()
 	}
+	// Panel-location Apps close their terminal tab on exit unless keepOpen is
+	// enabled (panel terminals opened directly stay with the exited hint).
+	if tab.appName != "" && !tab.keepOpen {
+		for i, t := range a.termTabs {
+			if t == tab {
+				a.termTabs = append(a.termTabs[:i], a.termTabs[i+1:]...)
+				if a.termActive >= len(a.termTabs) {
+					a.termActive = max(0, len(a.termTabs)-1)
+				}
+				break
+			}
+		}
+		tab.closed = true
+		a.cancelTermForward()
+		return
+	}
 	a.toast(tab.label()+" exited", toastInfo)
 }
 

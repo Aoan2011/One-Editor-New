@@ -63,6 +63,11 @@ func (a *App) syncGroup() {
 	g := a.groups[a.activeGroup]
 	g.Tabs = a.tabs
 	g.Active = a.active
+	if g.Active >= 0 && g.Active < len(g.Tabs) {
+		if t := g.Tabs[g.Active]; t != nil && t.Term == nil && t.Buf != nil && t.Buf.Doc.Path != "" {
+			a.lastFileTab = t
+		}
+	}
 	a.applyActiveGit()
 }
 

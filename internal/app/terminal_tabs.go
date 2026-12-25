@@ -1,6 +1,11 @@
 package app
 
-import "github.com/one-editor-new/one-editor-new/internal/editor"
+import (
+	"os"
+	"path/filepath"
+
+	"github.com/one-editor-new/one-editor-new/internal/editor"
+)
 
 // cancelTermForward disarms a pending Send Next Key (Ctrl+K) forwarding.
 func (a *App) cancelTermForward() {
@@ -273,5 +278,25 @@ func (a *App) closeAllTerminalSessions() {
 				break
 			}
 		}
+	}
+}
+
+// openExplorerInTerminal opens a Terminal panel tab rooted at the selected
+// Explorer row's folder (the parent folder for files).
+func (a *App) openExplorerInTerminal() {
+	row, ok := a.explorerRow()
+	if !ok {
+		a.toast("Select a file or folder in the Explorer first", toastInfo)
+		return
+	}
+	target := a.explorerRowAbs(row)
+	if fi, err := os.Stat(target); err != nil || !fi.IsDir() {
+		target = filepath.Dir(target)
+	}
+	if !dirExists(target) {
+		target = a.defaultTerminalCwd()
+	}
+	if tt, _ := a.spawnTerminal(termTabSpec{launch: terminalLaunch{cwd: target}}, true); tt != nil {
+		a.toast("Opened terminal in "+filepath.Base(target), toastInfo)
 	}
 }

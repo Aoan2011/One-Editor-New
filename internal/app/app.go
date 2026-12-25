@@ -155,6 +155,12 @@ type App struct {
 	ignoredByRoot     map[string]map[string]bool
 	treeFilter        string
 	treeFilterEditing bool
+	// Apps sidebar filter state and the last active file tab (used to resolve
+	// {file} for "Open Current File With…" while an app tab is in front).
+	appsQuery         string
+	appsFilterEditing bool
+	lastFileTab       *Tab
+
 	// Recent files shown by Find File (persisted in state.json).
 	recentFiles []string
 	// autoReveal follows the active tab in the Explorer; revealFunc opens the
@@ -364,6 +370,8 @@ type geometry struct {
 	sidebar            Rect
 	auxRect            Rect
 	sideRowRects       []Rect
+	appsAddRect        Rect
+	appsSearchRect     Rect
 	statusIndentRect   Rect
 	editorX, editorY   int
 	editorW, editorH   int
@@ -621,6 +629,7 @@ func (a *App) addTab(t *Tab) {
 	a.addTabToGroup(g, t)
 	a.tabs = g.Tabs
 	a.active = g.Active
+	a.noteActiveFileTab()
 	a.focus = focusEditor
 	a.closePalette()
 	a.clearPending()
@@ -799,10 +808,19 @@ func (a *App) nextTab(delta int) {
 	a.cancelTermForward()
 	n := len(a.tabs)
 	a.active = ((a.active+delta)%n + n) % n
+	a.noteActiveFileTab()
 	a.comp = nil
 	a.hover = nil
 	a.applyActiveGit()
 	a.autoRevealActive()
+}
+
+// noteActiveFileTab remembers the active tab when it is a saved file tab so
+// "Open Current File With…" can reuse it while an app/terminal tab is in front.
+func (a *App) noteActiveFileTab() {
+	if t := a.ActiveTab(); t != nil && t.Term == nil && t.Buf != nil && t.Buf.Doc.Path != "" {
+		a.lastFileTab = t
+	}
 }
 
 // closeAllTabs is used by tests; it stops any terminal sessions hosted by

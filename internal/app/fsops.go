@@ -471,7 +471,10 @@ func (a *App) openExplorerContextMenu(row TreeRow, mx, my int) {
 		)
 	}
 	items = append(items, menuItem{Label: "Copy Path", Hint: "y", Run: a.explorerCopyPath})
-	items = append(items, menuItem{Label: "Reveal in File Manager", Run: func() { a.revealPath(a.explorerRowAbs(row)) }})
+	clickedPath := a.explorerRowAbs(row)
+	items = append(items, menuItem{Label: "Open in Terminal", Run: a.openExplorerInTerminal})
+	items = append(items, menuItem{Label: "Open with", Submenu: a.appOpenWithMenuItems(clickedPath)})
+	items = append(items, menuItem{Label: "Reveal in File Manager", Run: func() { a.revealPath(clickedPath) }})
 	if row.Depth == 0 {
 		rootPath := a.rowRoot(row)
 		items = append(items,

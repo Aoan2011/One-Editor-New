@@ -36,8 +36,8 @@ func TestActivityBarSwitchesSidebarViews(t *testing.T) {
 	if a.geom.activityRect.W != activityBarWidth || a.geom.activityRect.X != 0 {
 		t.Fatalf("activity rect = %+v", a.geom.activityRect)
 	}
-	if len(a.geom.activityRects) != 7 {
-		t.Fatalf("activity hit rects = %d, want 7", len(a.geom.activityRects))
+	if len(a.geom.activityRects) != 8 {
+		t.Fatalf("activity hit rects = %d, want 8", len(a.geom.activityRects))
 	}
 	if a.geom.sidebar.X != activityBarWidth {
 		t.Fatalf("sidebar X = %d, want %d (beside activity bar)", a.geom.sidebar.X, activityBarWidth)

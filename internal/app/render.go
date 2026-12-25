@@ -31,6 +31,8 @@ func (a *App) Render(c *ui.Canvas) {
 		a.geom.activityRects = a.geom.activityRects[:0]
 		a.geom.auxRect = Rect{}
 		a.geom.sideRowRects = a.geom.sideRowRects[:0]
+		a.geom.appsAddRect = Rect{}
+		a.geom.appsSearchRect = Rect{}
 		a.geom.statusIndentRect = Rect{}
 		a.geom.sidebar = Rect{}
 		a.geom.panelRect = Rect{}
@@ -95,6 +97,8 @@ func (a *App) Render(c *ui.Canvas) {
 		a.geom.sidebar = Rect{}
 		a.geom.treeRowRects = a.geom.treeRowRects[:0]
 		a.geom.sideRowRects = a.geom.sideRowRects[:0]
+		a.geom.appsAddRect = Rect{}
+		a.geom.appsSearchRect = Rect{}
 	}
 	a.geom.fullBodyH = bodyH
 	editorH := bodyH

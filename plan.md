@@ -1049,7 +1049,7 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   - `app/p4_test.go`：3 个测试（开关半屏/全屏/自定义高度/竖排标签/新建/重命名/方向键与 Ctrl 编码/粘贴与
     ctrlVPastes=off/Shift+PgUp/滚轮/滚动条点击与拖拽/任意键回 live/关闭全部/占位符+Enter 新建；选区复制/无选区 ^C/
     跨行选区/多标签独立选区/进程退出提示+Enter 重启；主题调色板接线）。`p2d_test` 终端占位文案更新。
-- **P4 仍待（后续批次）**：Apps 侧栏/Open With/App 命令（T5-11/12）与 T5 全矩阵最终验收。
+- **P4 状态**：T5-01..T5-13 已实现并完成矩阵签收（T5-08 的边框令牌统一随 P8 主题令牌；见 §12.5）。
 
 #### P4 第二批（一）：终端内核增强与结构化设置
 
@@ -1163,6 +1163,41 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   滚动/Ctrl+F6 会话切换与设置重载、Super 粘贴复制/Super 模式修饰键、编辑器终端文件链接悬停下划线与跳转/折行
   URL/OSC8 优先级与 file:///native 转发、SGR 点击拖拽滚轮修饰键/Ctrl+click 本地选择/非 SGR 回退、ttt 预设
   Ctrl+K P 与 Ctrl+K Ctrl+P。
+
+#### P4 第二批（五）：Apps 侧栏、Open With 与 App 命令
+
+- **Apps 侧栏（T5-11）**：活动栏第 6 个视图 `sidebarApps`（`apps` 持久化，活动栏 6 顶部图标 + 2 底部动作，hit
+  rects 8 个）；视图标题/图标修饰随标题样式；`sidebarActions` 提供 Add App / Remove App；`filteredApps` 按名称
+  子串过滤（`appsQuery`，`/` 或点击搜索栏进入内联编辑，Backspace/Ctrl+U/Enter/Esc）；列表行显示应用图标、名称、
+  命令参数与 location 徽标（panel 为 ⇥），右侧 `⋮`、选中高亮；空态显示 `No apps configured.` 与 `+ Add App`
+  按钮（记录 `geom.appsAddRect`/`appsSearchRect`/`sideRowRects`）；键盘 j/k/Up/Down/PgUp/PgDn、Enter/o/Space
+  启动、Delete/Backspace 移除、a 打开 Add App、Esc 回编辑器；鼠标单击选中、双击启动、点击 `⋮` 或右键行打开
+  Run App / Open Current File With… / Remove App / Add App… 菜单。
+- **Add/Remove App**：`openAddAppDialog` 用模态表单收集 Name/Command/Arguments/Command text/Icon/Directory/
+  Location(editor|panel)/Padding X/Show in Open with/Keep open（openWith 与 keepOpen 默认勾选，location 默认
+  editor；Arguments 用 `terminal.SplitCommandLine` 解析，Padding X 校验非负整数）；校验必填与重名、保存失败保留
+  表单并显示错误；成功写 settings.json 并刷新命令表；`removeAppByName` 先保存后生效，失败回滚定义，运行中的终端
+  不受影响，命令/Open with 菜单即时消失；`promptRemoveApp` 提供命令面板移除入口。
+- **App 启动与生命周期**：`resolveAppLaunch` 替换 `{file}/{dir}/{workspace}`（args 与 cwd；含 `{file}` 的 arg 在无
+  文件时省略，静态参数保序；无文件时 dir=cwd=workspace；文件时 dir=所在目录，目录时 dir=目录自身；工作区取拥有
+  该路径的根）；cwd 校验存在；`termTabSpec` 携带 appName/appKey/icon/paddingX/keepOpen/launch（直接可执行
+  `terminal.Options.Command`，不再经 shell 拆分）；键含 `{file}` 或 Open With 时按 app+path 区分终端，否则按 app；
+  `findRunningAppTerminal` 命中存活会话时 `focusTerminalTab` 聚焦（编辑器组/面板）而不重复启动；退出后再次启动
+  新建运行并保留旧 keepOpen 输出标签；`location=panel` 进入停靠 Terminal 面板，`editor` 默认编辑器终端标签；
+  `keepOpen=false` 的编辑器与面板 app 标签退出自动关闭，`keepOpen=true` 保留输出并 Enter 重启；`reloadSettings`
+  的 `applyAppTerminalSettings` 按新 applications[] 刷新已有 app 终端 padding。
+- **Open With 与 App 命令（T5-12）**：`commandTable()` 追加动态 `apps.run:<name>` 命令（Title `App: <command-text>`
+  否则 `App: <name>`，Glyph 应用图标，可被 keymap 绑定并出现在命令面板）；`File: Open Current File With…`
+  （`file.openWith`，picker 列出全部 apps、以 configured name 搜索，使用当前保存文件路径，活动为 app/terminal 标签
+  时回退 `lastFileTab`，未保存文档启动但不带 `{file}` 参数）；Explorer 右键 `Open with` 子菜单（openWith 应用 +
+  分隔线 + Add App…，支持文件/文件夹/多根根行，点击路径不改动当前文本标签，按 app/path 独立终端）；补充
+  `Explorer: Open in Terminal`（按选中行目录/文件父目录打开 Terminal 面板标签）；View/File 菜单与
+  `sidebar.apps`/`apps.add`/`apps.remove` 命令接入。
+- **测试**：`p4_apps_test.go` 覆盖 Apps 活动栏入口/空态/搜索/键盘与鼠标、Add App 默认值/校验/重名/持久化、
+  App 命令与命令面板、运行中聚焦与新运行保留旧标签、keepOpen 退出、⋮ 菜单移除与 settings 同步且不关闭运行终端、
+  占位符（文件/目录/工作区/无文件省略/非法 cwd）、location=panel、App 终端 padding、Explorer Open with 文件/文件夹
+  与不切换当前文件、Open Current File With 全量列表/app 标签在前回退 last file、筛选与 Delete 移除、Open in Terminal；
+  `p2c_test.go` 活动栏数量 7→8；`internal/lsp/lsp_test.go` gopls 集成补充 `References` 断言。
 
 - 验收：真实 shell（bash/zsh/fish 或可用的 Windows shell）交互测试；VT 转义夹具与 PTY 集成测试；T5 编号勾选。
 
@@ -1395,19 +1430,19 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 
 | 编号 | ttt 功能 | 现状 | 阶段 | 验收要点 |
 | --- | --- | --- | --- | --- |
-| T5-01 | 终端模拟器内核：VT 转义/xterm 兼容、PTY 管理、24-bit/256 色/RGB、alternate screen、光标、窗口 resize/SIGWINCH | 部分（xterm-go+go-pty 内核/颜色/alt screen/光标/resize 完成） | P4 | VT 夹具与真实 shell 集成 |
-| T5-02 | 终端面板：Ctrl+T 半屏切换、Alt+T 全屏、Ctrl+K T 新标签、左侧竖排标签栏、Close All、关闭后焦点恢复、dock bottom/right、restoreVisibility | 部分（半屏/全屏/新标签/竖排标签/Close All/焦点恢复完成；dock right/restoreVisibility 余） | P4 | 多标签与尺寸变化 |
-| T5-03 | 编辑器终端标签：New Terminal in Editor、独立命名、程序退出自动关闭、关闭标签终止程序、重命名、跨分屏/面板移动、标签快捷键交给程序 | 未做（后续批次） | P4 | 与终端面板互通 |
-| T5-04 | 终端交互：scrollback 可配（默认 1000）、滚轮 3 行、Shift+PgUp/PgDn 半页、可拖滚动条、点击聚焦/按键回到 live、选择与复制粘贴（Ctrl+V / Ctrl+Shift+V / ctrlVPastes / 终端选择样式 / 鼠标）、padding_x、shell/args | 部分（滚动/选择复制粘贴/padding_x/shell+args 完成；Super 修饰键与粘贴边角余） | P4 | 粘贴/选择/滚动逐项测试 |
-| T5-05 | 快捷键转发：Ctrl+K SendNextKey、forwardShortcuts 设置、Ctrl+F6 会话级切换、全局 chord 与编辑器 chord 区分、终端焦点范围、Super/Ctrl 编码、状态通知 | 未做（后续批次） | P4 | 每个规则一条键盘测试 |
-| T5-06 | Shell integration：OSC133 提示符标记、bash `--rcfile`（保留 ~/.bashrc/别名/PROMPT_COMMAND）、fish 原生、resize 清理旧提示符、args 自定义时跳过、开关 | 未做（后续批次） | P4 | bash/fish 可用环境集成测试 |
-| T5-07 | 终端链接：Ctrl+click 文件路径与 `:line:col`、换行折行 HTTP(S) URL、OSC8 标签、links.native、Super+click 行为、浏览器/文件打开 | 未做（后续批次） | P4 | URL 跨行识别夹具 |
-| T5-08 | 终端 ANSI 16 色来自主题，主题切换实时生效；padding/边框跟随主题令牌 | 部分（16 色/RGB 实时取自主题完成；边框令牌随 P8） | P4/P8 | 主题切换快照 |
-| T5-09 | 底部/右侧面板：dock bottom/right、toggle、taller/shorter、focus panel/terminal/sidebar、showPanelTab、面板标签（Terminal/Problems/References/Output/插件面板）、标签顺序与持久化 | 部分（toggle/taller/shorter/focus/showPanelTab/高度完成；dock right、References/插件面板、顺序持久化余） | P4 | 停靠/缩放/焦点循环 |
-| T5-10 | Output 面板：通道切换/清空/自动滚动、LSP 日志、debug:<target>、formatter、插件、search/update/plugin-manager 日志、长行处理 | 部分（面板通道切换/清空/滚动已有；多来源通道接入余） | P4 | 每类日志写入通道 |
-| T5-11 | Apps 侧栏：settings `applications[]` 全字段（name/command-text/command/args/{file}/{dir}/{workspace}/icon/openWith/cwd/location/padding_x/keepOpen）、Add App/Remove App 对话框、搜索、运行中聚焦、退出保留输出、默认 editor tab | 未做（后续批次） | P4 | 占位符替换与生命周期测试 |
-| T5-12 | Open With 与 App 命令：Explorer 右键 Open with 子菜单、File: Open Current File With、`App: <command-text>` 命令可绑键、每个 app/path 独立终端 | 未做（后续批次） | P4 | 命令/右键双入口 |
-| T5-13 | 终端/应用退出清理：关闭全部终端、进程组终止、重开面板行为、SIGHUP 处理 | 部分（CloseAll 终止会话/Close 幂等/OnExit 一次；进程组与 SIGHUP 余） | P4 | 无僵尸进程/句柄泄漏 |
+| T5-01 | 终端模拟器内核：VT 转义/xterm 兼容、PTY 管理、24-bit/256 色/RGB、alternate screen、光标、窗口 resize/SIGWINCH | 完成（P4：xterm-go+go-pty、VT/颜色/alt screen/光标/resize/真实 PTY 集成测试；平台边界见 §7.3） | P4 | VT 夹具与真实 shell 集成 |
+| T5-02 | 终端面板：Ctrl+T 半屏切换、Alt+T 全屏、Ctrl+K T 新标签、左侧竖排标签栏、Close All、关闭后焦点恢复、dock bottom/right、restoreVisibility | 完成（P4：半屏/全屏/新标签/竖排标签/Close All/焦点恢复、dock bottom/right、restoreVisibility） | P4 | 多标签与尺寸变化 |
+| T5-03 | 编辑器终端标签：New Terminal in Editor、独立命名、程序退出自动关闭、关闭标签终止程序、重命名、跨分屏/面板移动、标签快捷键交给程序 | 完成（P4：New Terminal in Editor、命名/重命名、退出自动关闭、关闭终止程序、跨分屏/面板移动、快捷键交终端） | P4 | 与终端面板互通 |
+| T5-04 | 终端交互：scrollback 可配（默认 1000）、滚轮 3 行、Shift+PgUp/PgDn 半页、可拖滚动条、点击聚焦/按键回到 live、选择与复制粘贴（Ctrl+V / Ctrl+Shift+V / ctrlVPastes / 终端选择样式 / 鼠标）、padding_x、shell/args | 完成（P4：滚动/选区复制粘贴/ctrlVPastes/Super 粘贴、padding_x、shell/args、滚轮与 Shift+PgUp/PgDn） | P4 | 粘贴/选择/滚动逐项测试 |
+| T5-05 | 快捷键转发：Ctrl+K SendNextKey、forwardShortcuts 设置、Ctrl+F6 会话级切换、全局 chord 与编辑器 chord 区分、终端焦点范围、Super/Ctrl 编码、状态通知 | 完成（P4：Ctrl+K SendNextKey、forwardShortcuts、Ctrl+F6 会话切换、全局/编辑器 chord 区分、modifierKey、状态通知） | P4 | 每个规则一条键盘测试 |
+| T5-06 | Shell integration：OSC133 提示符标记、bash `--rcfile`（保留 ~/.bashrc/别名/PROMPT_COMMAND）、fish 原生、resize 清理旧提示符、args 自定义时跳过、开关 | 完成（P4：OSC133/bash --rcfile/fish 原生/resize 清理旧提示符/自定义 args 跳过/开关） | P4 | bash/fish 可用环境集成测试 |
+| T5-07 | 终端链接：Ctrl+click 文件路径与 `:line:col`、换行折行 HTTP(S) URL、OSC8 标签、links.native、Super+click 行为、浏览器/文件打开 | 完成（P4：Ctrl+click 文件与 :line:col、折行 URL、OSC8 优先级/本地 file://、links.native、Super+click） | P4 | URL 跨行识别夹具 |
+| T5-08 | 终端 ANSI 16 色来自主题，主题切换实时生效；padding/边框跟随主题令牌 | 部分（16 色/RGB 实时取自主题完成；边框令牌统一随 P8 主题令牌） | P4/P8 | 主题切换快照 |
+| T5-09 | 底部/右侧面板：dock bottom/right、toggle、taller/shorter、focus panel/terminal/sidebar、showPanelTab、面板标签（Terminal/Problems/References/Output/插件面板）、标签顺序与持久化 | 完成（P4：dock bottom/right、toggle/taller/shorter、focus、面板标签 Terminal/Problems/References/Output/插件、顺序持久化、References 跳转） | P4 | 停靠/缩放/焦点循环 |
+| T5-10 | Output 面板：通道切换/清空/自动滚动、LSP 日志、debug:<target>、formatter、插件、search/update/plugin-manager 日志、长行处理 | 完成（P4：共享 OutputStore 多通道、LSP/search/formatter/debug:<target>/update/插件、折行、跟随滚动、清空/切换） | P4 | 每类日志写入通道 |
+| T5-11 | Apps 侧栏：settings `applications[]` 全字段（name/command-text/command/args/{file}/{dir}/{workspace}/icon/openWith/cwd/location/padding_x/keepOpen）、Add App/Remove App 对话框、搜索、运行中聚焦、退出保留输出、默认 editor tab | 完成（P4：applications[] 全字段、占位符、location、keepOpen、Apps 侧栏、搜索、Add/Remove App 表单、运行中聚焦） | P4 | 占位符替换与生命周期测试 |
+| T5-12 | Open With 与 App 命令：Explorer 右键 Open with 子菜单、File: Open Current File With、`App: <command-text>` 命令可绑键、每个 app/path 独立终端 | 完成（P4：Explorer Open with 子菜单、Open Current File With、App: 命令可绑键、每 app/path 独立终端） | P4 | 命令/右键双入口 |
+| T5-13 | 终端/应用退出清理：关闭全部终端、进程组终止、重开面板行为、SIGHUP 处理 | 完成（P4：Close All 面板终端、关闭/退出停进程、进程组 SIGHUP→SIGKILL、Windows taskkill /T、退出兜底清理） | P4 | 无僵尸进程/句柄泄漏 |
 
 ### 12.6 T6 源代码管理、Diff、合并与 PR（→ P5）
 

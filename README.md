@@ -120,37 +120,100 @@ $ make build && ./bin/oen .
   references still open in the editor). Right-clicking a tab or the editor opens a context menu
   (split, close variants, pin, move, copy path, cut/copy/paste, find, go to
   definition, command palette). Tabs can be dragged within and across groups.
-- **Bottom panel** — `Ctrl+K B` toggles a docked panel with **Problems**
-  (diagnostics aggregated across open tabs with severity icons, location and
-  message; `Enter` or double-click jumps to the file position), **Output**
-  (plugin output channels; `[`/`]` or arrows switch channels, `c` clears the
-  selected channel) and **Terminal** (integrated terminal, see below). Click
-  tabs, scroll rows, or focus the panel with `F6`; `Tab`/`Shift+Tab` or
-  `p`/`o`/`t` switch tabs when the terminal has no session, `j`/`k` and
-  `Enter` navigate problems, `Esc` returns to the editor. *Panel: Increase /
-  Decrease Height* adjusts the panel height.
-- **Integrated terminal (P4 first batch)** — real PTY-backed shells (pure-Go
-  VT/xterm emulator via `xterm-go`, `go-pty` for Unix PTY / Windows ConPTY):
-  `Ctrl+T` toggles the terminal panel at half height, `Alt+T` toggles
-  fullscreen, `Ctrl+K T` starts a new terminal tab (vertical tab bar on the
-  left edge of the panel, click to switch, *Terminal: Rename*), *Terminal:
-  Kill Active Terminal* / *Close All*, and an exited shell shows a restart
-  hint (`Enter` restarts). Rendering maps the 16 ANSI colours from the active
-  theme (live on theme switch) plus 256-colour and 24-bit RGB, bold / dim /
-  italic / underline / strikethrough / blink / inverse, wide characters,
-  alternate screen, block cursor when focused and `padding_x` horizontal
-  padding; the normal buffer keeps a scrollbar column with a draggable thumb.
-  Scrollback is configurable (`terminal.scrollback`, default 1000); mouse
-  wheel scrolls 3 lines, `Shift+PgUp`/`Shift+PgDn` half a page, and any key
-  snap-back returns to live output. Drag to select text, `Ctrl+C` /
-  `Ctrl+Shift+C` copies the selection (otherwise `Ctrl+C` sends `^C`),
-  `Ctrl+V` / `Ctrl+Shift+V` pastes (`terminal.ctrlVPastes` can turn Ctrl+V
-  into a literal `^V`), and `terminal.selectionStyle` chooses background or
-  inverted selection. `terminal.shell` and `terminal.args` customise the
-  shell; keys are encoded as xterm sequences including application cursor
-  mode. Later P4 batches: editor terminal tabs, shortcut forwarding, shell
-  integration, terminal links, right-docked panel, apps sidebar and Open
-  With.
+- **Bottom/right panel** — `Ctrl+K B` toggles the docked panel with
+  **Problems** (diagnostics aggregated across open tabs with severity icons,
+  location and message; `Enter` or double-click jumps to the file position),
+  **Output** (shared multi-channel log: LSP server logs, plugin channels,
+  search/replace summaries, formatter, `debug:<target>` and update notices;
+  wrapped long lines, auto-follow of new output, `[`/`]` or arrows switch
+  channels, `c` clears the selected channel, `f` toggles follow), **References**
+  (results of *Find All References* / `Ctrl+Shift+R` with source previews and
+  keyboard/mouse jumps) and **Terminal** (integrated terminal, see below), plus
+  panel views contributed by plugins (`contributes.views` location `panel`).
+  *Panel: Dock Right / Dock Bottom* (`panel.dockRight`/`dockBottom`/
+  `toggleDock`) moves the panel beside the editor; `panel.taller`/`shorter`
+  resize height (or width when docked right). Tab order is persisted in
+  `state.json` (*Panel: Move Tab Left/Right* or right-click a panel tab with
+  Dock radio items), the panel state saves its active tab/dock/size, and
+  `panel.position` / `panel.restoreVisibility` control the initial dock and
+  whether the panel reopens at startup (a restored Terminal tab starts a shell
+  without stealing editor focus). Click tabs, scroll rows, or focus the panel
+  with `F6`; `Tab`/`Shift+Tab` or `p`/`o`/`t`/`r` switch tabs when the terminal
+  has no session, `j`/`k` and `Enter` navigate rows, `Esc` returns to the
+  editor.
+- **Integrated terminal** — real PTY-backed shells (pure-Go VT/xterm emulator
+  via `xterm-go`, `go-pty` for Unix PTY / Windows ConPTY): `Ctrl+T` toggles
+  the terminal panel at half height, `Alt+T` toggles fullscreen, `Ctrl+K T`
+  starts a new terminal tab (vertical tab bar on the left edge of the panel,
+  click to switch, *Terminal: Rename*), *Terminal: Kill Active Terminal* /
+  *Close All*, and an exited shell shows a restart hint (`Enter` restarts).
+  Programs also run in **editor terminal tabs** (*Terminal: New Terminal in
+  Editor*): rename, move across splits or to the panel and back, close/kill
+  on tab close, auto-close when the program exits, and keep output with
+  `Enter` to restart (`keepOpen` for apps). Rendering maps the 16 ANSI colours
+  from the active theme (live on theme switch) plus 256-colour and 24-bit
+  RGB, bold / dim / italic / underline / strikethrough / blink / inverse,
+  wide characters, alternate screen, block cursor when focused and
+  `padding_x` horizontal padding; the normal buffer keeps a scrollbar column
+  with a draggable thumb. Scrollback is configurable (`terminal.scrollback`,
+  default 1000); mouse wheel scrolls 3 lines, `Shift+PgUp`/`Shift+PgDn` half
+  a page, and any key snap-back returns to live output. Drag to select text,
+  `Ctrl+C` / `Ctrl+Shift+C` copies the selection (otherwise `Ctrl+C` sends
+  `^C`), `Ctrl+V` / `Ctrl+Shift+V` pastes (`terminal.ctrlVPastes` can turn
+  Ctrl+V into a literal `^V`), `terminal.selectionStyle` chooses background
+  or inverted selection, and with `keyboard.modifierKey` enabling Super/Cmd,
+  `Super+V` pastes and `Super+C` copies selected text (no interrupt without a
+  selection). `terminal.shell` and `terminal.args` customise the shell;
+  `terminal.shellIntegration` starts bash with an `--rcfile` that keeps
+  `~/.bashrc`, aliases and `PROMPT_COMMAND` and adds OSC 133 prompt marks
+  (fish does this natively; custom `args` skip the rcfile), and resizing
+  clears the old prompt before the shell redraws it.
+  **Mouse & links**: SGR mouse reporting is forwarded to programs that enable
+  mouse tracking (`1000`/`1002`/`1003` + `1006`), including wheel and drags;
+  legacy tracking stays local. Ctrl+click (also Super+click when enabled)
+  opens file paths with `:line:col` resolved against the terminal's working
+  directory, HTTP(S) URLs wrapped across rows, and explicit OSC 8 links
+  (target takes precedence over the label; local `file://` links open in the
+  editor). Ctrl-hover underlines links. With `"links": { "native": true }`
+  (or legacy `linksNative: true`) web targets and detected plain URLs are
+  forwarded as OSC 8 cell metadata for the outer terminal and are not opened
+  locally; plain file paths still open inside the editor.
+  **Shortcut forwarding**: while a terminal is focused, global shortcuts and
+  chords take priority and editor-scoped ones are passed to the shell
+  (`Ctrl+D`, `Ctrl+L` prefixes, …). `Ctrl+K` (rebindable *Terminal: Send Next
+  Key to Terminal*, `terminal.sendNextKey`) arms the next key: Ctrl/Alt/Super
+  combos are encoded straight to the program (`Ctrl+K Ctrl+P` sends `^P`),
+  while plain/Shift keys complete global chords (`Ctrl+K C` opens the command
+  palette) or send the continuation key. Enable
+  `terminal.forwardShortcuts` to pass reserved shortcuts and the first
+  `Ctrl+K` directly to the terminal (local clipboard and scrolling still
+  work); `Ctrl+F6` toggles forwarding for the current session without changing
+  the saved default, and `keyboard.modifierKey` (`control`, `control+super`,
+  `super`) chooses which physical modifier drives Ctrl-bound shortcuts and
+  Super clipboard actions.
+  **Process cleanup**: closing a tab/terminal sends SIGHUP to the session's
+  process group and SIGKILL after a short grace period on Unix (Windows uses
+  `taskkill /T /F`), and quitting closes every panel and editor terminal.
+- **Apps sidebar** — configured through `applications[]` in `settings.json`
+  (name, command-text, command, args, icon, openWith, cwd, location
+  `editor`|`panel`, padding_x, keepOpen) with `{file}`, `{dir}` and
+  `{workspace}` placeholders. The Apps view lists apps with icons and a
+  search field (`/` or click), runs the selected app with `Enter`/double
+  click, focuses an already-running instance instead of starting another,
+  and keeps retained output tabs after exit. The row `⋮` menu or right-click
+  offers Run App / Remove App / Add App…; the empty view and palette exposed
+  *Apps: Add App…* modal dialog (Name, Command, Arguments, Command text, Icon,
+  Directory, Location, Padding X, Show in Open with, Keep open — the last two
+  enabled by default) validates input and saves to `settings.json`; removing
+  an app leaves running terminals open. Every app contributes a palette
+  command `App: <command-text>` (`apps.run:<name>`) that can be bound in
+  keybindings. Explorer's right-click **Open with** submenu lists `openWith`
+  apps for files, folders and workspace roots plus *Add App…*, launching
+  against the clicked path without switching the current file tab; *File:
+  Open Current File With…* lists all configured apps and resolves the current
+  saved file (or the last file tab while an app tab is in front; file-
+  dependent arguments are omitted when no saved file exists). `Explorer: Open
+  in Terminal` opens a panel terminal in the selected folder.
 - **Menu bar** — optional top strip (`Alt+Shift+M` or *Toggle Menu Bar*) with
   working drop-down menus for File, Edit, Selection, View, Go, Run, Terminal
   and Help; click a title or use `menu.*` commands (ttt preset: `Alt+F/E/S/V/O/H`).
@@ -229,7 +292,12 @@ $ make build && ./bin/oen .
   editing, and *Reload Settings* re-reads them without restarting. Terminal
   settings live under `"terminal": { "shell", "args", "padding_x",
   "scrollback", "ctrlVPastes", "forwardShortcuts", "selectionStyle",
-  "shellIntegration" }` (workspace overlays merge field by field).
+  "shellIntegration" }`; structured blocks mirror ttt JSON:
+  `"keyboard": { "modifierKey": "control"|"control+super"|"super" }`,
+  `"panel": { "position": "bottom"|"right", "restoreVisibility": false }`,
+  `"links": { "native": false }` (legacy `linksNative` is still honoured)
+  and `"applications": [ … ]` (workspace overlays merge all blocks field by
+  field; see the Apps sidebar section).
 - **Themes** — palette-override JSON files; drop a file in
   `~/.config/one-editor-new/themes/<name>.json` and set `"theme": "<name>"`.
 - **Mouse** — click tabs to switch/close, drag tabs within and across groups,
@@ -540,22 +608,25 @@ truth (the numbered parity matrix lives in §12). Phases:
   replace-all with progress and `Esc` cancellation, `useTrash` permanent
   delete toggle with typed confirmation, symlink-preserving directory
   duplication, and the T3/T4 matrix sign-off in plan.md. Remaining P3 items
-  are later-phase carryovers or polish: Open in Terminal (P4), Explorer icon
-  toggle and staged dim, quick-open preview tabs, sidebar panel order
-  customization, replace preview/undo across files, welcome favorites (P8),
-  real Outline symbols (P6), reuseWindow (P10), breakpoints/Watch (P7)
-- **P4** terminal, panels and apps (T5) — in progress. First batch: pure-Go
-  VT/xterm emulator integration (`internal/terminal`: palette/colour
-  resolution, key encoding, PTY session with process reaping and ConPTY
-  shutdown, loopback test backend), terminal settings + workspace overlay,
-  theme-derived ANSI palette, the Terminal panel (half/fullscreen toggles,
-  vertical tabs, rename, new/kill/close-all, resize, draggable scrollbar,
-  wheel/Shift+PgUp/PgDn scrollback, mouse selection with copy/paste and
-  selection style, `padding_x`, block cursor, exited/restart state). Remaining
-  in P4: editor terminal tabs, shortcut forwarding (`forwardShortcuts`,
-  SendNextKey, Ctrl+F6), OSC 133 shell integration, terminal links/OSC 8,
-  right-docked panel and tab-order persistence, Output multi-source channels,
-  Apps sidebar and Open With, process-group termination.
+  are later-phase carryovers or polish: Explorer icon toggle and staged dim,
+  quick-open preview tabs, sidebar panel order customization, replace
+  preview/undo across files, welcome favorites (P8), real Outline symbols
+  (P6), reuseWindow (P10), breakpoints/Watch (P7)
+- **P4** terminal, panels and apps (T5) — completed. Pure-Go VT/xterm
+  emulator + PTY sessions with theme ANSI palette, OSC 133 shell integration
+  (bash `--rcfile`), 256/24-bit colour, alternate screen, scrollback,
+  selection/clipboard, padding, SGR mouse reporting, terminal links (file
+  refs, wrapped URLs, OSC 8 and `links.native`), editor terminal tabs, and
+  ttt-compatible shortcut forwarding (`Ctrl+K` Send Next Key, `forwardShortcuts`,
+  `Ctrl+F6`, `keyboard.modifierKey`). Panel framework with dock bottom/right,
+  persisted tab order/size/visibility (`panel.position`/`restoreVisibility`),
+  Problems, References (LSP `textDocument/references`), multi-channel Output
+  (shared plugin/host store with wrapping and auto-follow) and plugin panel
+  views. Apps sidebar with `applications[]` model, Add/Remove App modal form,
+  search, placeholders, panel/editor location, keepOpen, Open with submenu,
+  File: Open Current File With…, bindable `App:` palette commands, Open in
+  Terminal, running-instance focus and process-group cleanup. T5-01..T5-13
+  signed off in plan.md (T5-08 border tokens follow the P8 theme tokens).
 - **P5** source control, diff, merge and PR (T6): staging/commit/history/blame,
   editable unified/split/current-changes diffs, merge conflict editor, GitHub PR
   review, Jujutsu, SCM providers

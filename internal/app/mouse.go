@@ -273,6 +273,39 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 		if my == a.geom.sidebar.Y {
 			return
 		}
+		if a.sidebarView == sidebarApps {
+			if a.geom.appsAddRect.W > 0 && a.geom.appsAddRect.Contains(mx, my) {
+				a.openAddAppDialog()
+				return
+			}
+			if a.geom.appsSearchRect.W > 0 && a.geom.appsSearchRect.Contains(mx, my) {
+				a.appsFilterEditing = true
+				return
+			}
+			for i, r := range a.geom.sideRowRects {
+				if !r.Contains(mx, my) {
+					continue
+				}
+				idx := a.sideScroll + i
+				apps := a.filteredApps()
+				if idx >= len(apps) {
+					return
+				}
+				dbl := idx == a.sideSel && a.now().Sub(a.lastClick) < 450*time.Millisecond &&
+					mx == a.lastClickX && my == a.lastClickY
+				a.sideSel = idx
+				a.lastClick, a.lastClickX, a.lastClickY = a.now(), mx, my
+				if r.W >= 6 && mx >= r.X+r.W-2 {
+					a.openAppsRowMenu(idx, mx, my)
+					return
+				}
+				if dbl {
+					a.runAppByIndex(idx)
+				}
+				return
+			}
+			return
+		}
 		if a.sidebarView == sidebarExplorer {
 			for i, r := range a.geom.treeRowRects {
 				if !r.Contains(mx, my) {
@@ -382,6 +415,23 @@ func (a *App) handleRightClick(mx, my int) {
 			return
 		}
 	}
+	// Apps sidebar row context menu.
+	if a.sidebarVisible && a.geom.sidebar.Contains(mx, my) && a.sidebarView == sidebarApps {
+		a.focus = focusExplorer
+		for i, r := range a.geom.sideRowRects {
+			if !r.Contains(mx, my) {
+				continue
+			}
+			idx := a.sideScroll + i
+			if idx >= len(a.filteredApps()) {
+				return
+			}
+			a.sideSel = idx
+			a.openAppsRowMenu(idx, mx, my)
+			return
+		}
+		return
+	}
 	// Explorer tree context menu.
 	if a.sidebarVisible && a.geom.sidebar.Contains(mx, my) && a.sidebarView == sidebarExplorer {
 		a.focus = focusExplorer
@@ -443,6 +493,7 @@ func (a *App) mouseTabClickIn(g *Group, i int, r Rect, mx int) {
 	if g == a.groups[a.activeGroup] {
 		a.active = i
 		a.tabs = g.Tabs
+		a.noteActiveFileTab()
 	}
 	a.focus = focusEditor
 	a.hover = nil
