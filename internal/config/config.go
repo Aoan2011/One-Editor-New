@@ -64,6 +64,107 @@ type Settings struct {
 	LanguageOverrides map[string]WrapOverride `json:"languageOverrides,omitempty"`
 	// Terminal configures the integrated terminal (ttt terminal.* settings).
 	Terminal TerminalSettings `json:"terminal"`
+	// Keyboard mirrors ttt keyboard.* (modifierKey: control, control+super or
+	// super).
+	Keyboard KeyboardSettings `json:"keyboard"`
+	// Panel mirrors ttt panel.* (position: bottom or right, restoreVisibility).
+	Panel PanelSettings `json:"panel"`
+	// Links mirrors ttt links.* as a nested block; the legacy flat linksNative
+	// key is still honoured when Links.Native is absent.
+	Links LinksSettings `json:"links"`
+	// Applications mirrors ttt applications[]: external programs launched in
+	// the panel or an editor tab, with {file}/{dir}/{workspace} placeholders.
+	Applications []AppConfig `json:"applications,omitempty"`
+}
+
+// KeyboardSettings mirrors the keyboard block of ttt settings.
+type KeyboardSettings struct {
+	ModifierKey string `json:"modifierKey"`
+}
+
+// PanelSettings mirrors the panel block of ttt settings.
+type PanelSettings struct {
+	Position          string `json:"position"`
+	RestoreVisibility bool   `json:"restoreVisibility"`
+}
+
+// LinksSettings mirrors the nested links block of ttt settings.
+type LinksSettings struct {
+	Native *bool `json:"native,omitempty"`
+}
+
+// AppConfig is one applications[] entry (ttt applications[]).
+type AppConfig struct {
+	Name        string   `json:"name"`
+	Command     string   `json:"command"`
+	Args        []string `json:"args,omitempty"`
+	CommandText string   `json:"command-text,omitempty"`
+	Icon        string   `json:"icon,omitempty"`
+	OpenWith    bool     `json:"openWith,omitempty"`
+	Cwd         string   `json:"cwd,omitempty"`
+	Location    string   `json:"location,omitempty"` // "editor" (default) or "panel"
+	PaddingX    *int     `json:"padding_x,omitempty"`
+	KeepOpen    *bool    `json:"keepOpen,omitempty"`
+}
+
+// LocationOrDefault returns the normalized launch location ("editor" unless
+// set to "panel").
+func (c AppConfig) LocationOrDefault() string {
+	if c.Location == "panel" {
+		return "panel"
+	}
+	return "editor"
+}
+
+// KeepOpenOn reports whether the tab and output stay after the program exits.
+func (c AppConfig) KeepOpenOn() bool { return c.KeepOpen != nil && *c.KeepOpen }
+
+// PaletteLabel returns the Apps palette title ("App: <command-text>", or the
+// app name when command-text is blank).
+func (c AppConfig) PaletteLabel() string {
+	text := strings.TrimSpace(c.CommandText)
+	if text == "" {
+		text = c.Name
+	}
+	return "App: " + text
+}
+
+// PaddingFor resolves the app's horizontal padding, falling back to the
+// global terminal padding when unset. Negative values clamp to zero.
+func (c AppConfig) PaddingFor(global int) int {
+	if c.PaddingX != nil {
+		if *c.PaddingX < 0 {
+			return 0
+		}
+		return *c.PaddingX
+	}
+	if global < 0 {
+		return 0
+	}
+	return global
+}
+
+// FindApp returns the application config named name.
+func (s Settings) FindApp(name string) (AppConfig, bool) {
+	for _, app := range s.Applications {
+		if app.Name == name {
+			return app, true
+		}
+	}
+	return AppConfig{}, false
+}
+
+// ModifierSuper reports whether Super/Cmd should be treated as a shortcut
+// modifier alongside Ctrl (keyboard.modifierKey control+super) or instead of
+// it (super).
+func (s Settings) ModifierSuper() bool {
+	return s.Keyboard.ModifierKey == "control+super" || s.Keyboard.ModifierKey == "super"
+}
+
+// ModifierNeedsCtrl reports whether Ctrl drives registered shortcuts (true
+// for control and control+super, false for super).
+func (s Settings) ModifierNeedsCtrl() bool {
+	return s.Keyboard.ModifierKey != "super"
 }
 
 // TerminalSettings mirrors the ttt terminal.* settings.
@@ -121,6 +222,8 @@ func Default() Settings {
 		GutterStyle:          "compact",
 		TabBarStyle:          "extended",
 		Terminal:             DefaultTerminalSettings(),
+		Keyboard:             KeyboardSettings{ModifierKey: "control"},
+		Panel:                PanelSettings{Position: "bottom"},
 		LSP: map[string]string{
 			"go":         "gopls",
 			"typescript": "typescript-language-server --stdio",
@@ -234,13 +337,72 @@ func (s *Settings) normalize() {
 	if s.Terminal.SelectionStyle != "invert" {
 		s.Terminal.SelectionStyle = "background"
 	}
+	switch s.Keyboard.ModifierKey {
+	case "control", "control+super", "super":
+	default:
+		s.Keyboard.ModifierKey = "control"
+	}
+	if s.Panel.Position != "right" {
+		s.Panel.Position = "bottom"
+	}
+	if s.Links.Native != nil {
+		v := *s.Links.Native
+		s.Links.Native = &v
+	}
+	s.Applications = normalizeApps(s.Applications)
+}
+
+// normalizeApps trims application fields and drops malformed entries (empty
+// name or command) while keeping unique names first-wins.
+func normalizeApps(apps []AppConfig) []AppConfig {
+	if len(apps) == 0 {
+		return apps
+	}
+	out := make([]AppConfig, 0, len(apps))
+	seen := map[string]bool{}
+	for _, app := range apps {
+		app.Name = strings.TrimSpace(app.Name)
+		app.Command = strings.TrimSpace(app.Command)
+		app.CommandText = strings.TrimSpace(app.CommandText)
+		app.Cwd = strings.TrimSpace(app.Cwd)
+		if app.Location != "panel" {
+			app.Location = "editor"
+		}
+		if app.Name == "" || app.Command == "" || seen[app.Name] {
+			continue
+		}
+		seen[app.Name] = true
+		if app.Args != nil {
+			app.Args = append([]string(nil), app.Args...)
+		}
+		if app.PaddingX != nil {
+			v := *app.PaddingX
+			if v < 0 {
+				v = 0
+			}
+			app.PaddingX = &v
+		}
+		if app.KeepOpen != nil {
+			v := *app.KeepOpen
+			app.KeepOpen = &v
+		}
+		out = append(out, app)
+	}
+	return out
 }
 
 // SyntaxHighlightOn reports whether syntax highlighting is enabled.
 func (s Settings) SyntaxHighlightOn() bool { return s.SyntaxHighlight == nil || *s.SyntaxHighlight }
 
 // LinksNativeOn reports whether web URLs are exposed as OSC 8 terminal links.
-func (s Settings) LinksNativeOn() bool { return s.LinksNative != nil && *s.LinksNative }
+// The nested links.native value wins when present; otherwise the legacy flat
+// linksNative key applies.
+func (s Settings) LinksNativeOn() bool {
+	if s.Links.Native != nil {
+		return *s.Links.Native
+	}
+	return s.LinksNative != nil && *s.LinksNative
+}
 
 // AutoIndentOn reports whether Enter should keep indentation.
 func (s Settings) AutoIndentOn() bool { return s.AutoIndent == nil || *s.AutoIndent }

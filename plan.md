@@ -1050,9 +1050,34 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
     ctrlVPastes=off/Shift+PgUp/滚轮/滚动条点击与拖拽/任意键回 live/关闭全部/占位符+Enter 新建；选区复制/无选区 ^C/
     跨行选区/多标签独立选区/进程退出提示+Enter 重启；主题调色板接线）。`p2d_test` 终端占位文案更新。
 - **P4 仍待（后续批次）**：编辑器终端标签（T5-03）、快捷键转发/SendNextKey/`forwardShortcuts`/Ctrl+F6（T5-05）、
-  shell integration OSC133 与 bash rcfile（T5-06）、终端链接/折行 URL/OSC8/links.native（T5-07）、面板 dock right/
+  shell integration 接线与设置（T5-06，内核已备）、终端链接/折行 URL/OSC8/links.native（T5-07）、面板 dock right/
   面板标签顺序持久化/References 与插件面板（T5-09）、Output 面板接入 LSP/debug/formatter/search 等多来源通道与
-  自动滚动（T5-10）、Apps 侧栏与 Open With/App 命令（T5-11/12）、进程组终止与 SIGHUP/退出清理细化（T5-13）。
+  自动滚动（T5-10）、Apps 侧栏与 Open With/App 命令（T5-11/12）、进程组清理在 App 关闭流程的验收（T5-13，内核已备）。
+
+#### P4 第二批（一）：终端内核增强与结构化设置
+
+- **Shell integration（T5-06 内核）**：`internal/terminal/shellint.go` 生成 bash `--rcfile` 脚本（先加载
+  `~/.bashrc`，包装 `PROMPT_COMMAND`/`PS1`/`PS0` 输出 OSC 133 A/B/C/D 且保留原提示符与 PROMPT_COMMAND
+  重建结果），缓存到 user cache；`IntegrateShell` 仅对 bash 且未显式传 args 时加 `--rcfile <script> -i`，
+  fish 原生、其他 shell 与自定义 args 不变。`Options.ShellIntegration` 接入 `terminal.New`；`Session` 注册
+  OSC 133 handler 记录提示符起始绝对行与 A/B/C/D 状态，resize 前在提示符等待输入时按光标位移清除旧提示符
+  （运行命令期间不清输出），`PromptActive()` 供测试/调试；App `startTerminalSession` 传入
+  `terminal.shellIntegration`。
+- **鼠标上报**：`terminal/mouse.go`/`mouse_map.go` 暴露 `View/Session.MouseTracking()` 与
+  `Session.SendMouse(col,row,button,action,mods)`，经 xterm-go `TriggerMouseEvent` 按 DEC 追踪模式
+  （NONE/X10/VT200/DRAG/ANY）过滤并以 SGR（1006）/legacy 编码回写 PTY（滚轮 64/65，修饰键、拖拽 32）。
+- **进程组终止（T5-13 内核）**：`terminate_unix.go` 向会话进程组发 SIGHUP（go-pty Setsid 使 PID 即 PGID，
+  交互 shell 向作业传播 HUP），150ms 内未退出则 SIGKILL 整组；`terminate_windows.go` 用
+  `taskkill /PID <pid> /T /F` 终止整个进程树并回退 `Process.Kill`；`ptyBackend.Kill` 改走
+  `terminateProcess`，waiter goroutine 关闭 `exited` 通道。
+- **结构化设置（ttt JSON 形态）**：`config.Settings` 新增 `keyboard{modifierKey}`（control/control+super/super）、
+  `panel{position,restoreVisibility}`（bottom/right）、嵌套 `links{native}`（优先于兼容保留的扁平
+  `linksNative`）、`applications[]`（name/command/args/command-text/icon/openWith/cwd/location/
+  padding_x/keepOpen，normalize 去空白、校验枚举、忽略非法/重名项）；`AppConfig.LocationOrDefault/
+  KeepOpenOn/PaletteLabel/PaddingFor`、`Settings.FindApp/ModifierSuper/ModifierNeedsCtrl`。workspace overlay/
+  SaveScoped 支持这四个块（applications 按值 diff，默认恢复时删除 overlay）；`schema_test` 将其列为结构化块。
+  `internal/terminal/integration_test.go` 覆盖 bash rcfile/OSC133 resize 清理/鼠标 SGR+legacy/OSC8 链接单元格；
+  `internal/config/p4_settings_test.go` 覆盖 JSON 形态、normalize、优先级与 workspace 往返。
 
 - 验收：真实 shell（bash/zsh/fish 或可用的 Windows shell）交互测试；VT 转义夹具与 PTY 集成测试；T5 编号勾选。
 

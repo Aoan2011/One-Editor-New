@@ -12,6 +12,10 @@ func TestSchemaCoversEverySettingsJSONField(t *testing.T) {
 		"lsp":               true, // structured map, edited through its own UI
 		"languageOverrides": true, // structured per-language map
 		"terminal":          true, // structured terminal settings block
+		"keyboard":          true, // structured keyboard settings block
+		"panel":             true, // structured panel settings block
+		"links":             true, // structured links settings block
+		"applications":      true, // structured applications list
 	}
 	typ := reflect.TypeOf(Settings{})
 	want := make(map[string]bool)

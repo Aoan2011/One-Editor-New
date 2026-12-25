@@ -65,6 +65,23 @@ type workspaceOverlay struct {
 	HighlightSplit          *bool                         `json:"highlightActiveSplit,omitempty"`
 	LanguageOverrides       map[string]*wrapOverridePatch `json:"languageOverrides,omitempty"`
 	Terminal                *terminalOverlay              `json:"terminal,omitempty"`
+	Keyboard                *keyboardOverlay              `json:"keyboard,omitempty"`
+	Panel                   *panelOverlay                 `json:"panel,omitempty"`
+	Links                   *linksOverlay                 `json:"links,omitempty"`
+	Applications            *[]AppConfig                  `json:"applications,omitempty"`
+}
+
+type keyboardOverlay struct {
+	ModifierKey *string `json:"modifierKey,omitempty"`
+}
+
+type panelOverlay struct {
+	Position          *string `json:"position,omitempty"`
+	RestoreVisibility *bool   `json:"restoreVisibility,omitempty"`
+}
+
+type linksOverlay struct {
+	Native *bool `json:"native,omitempty"`
 }
 
 // terminalOverlay is the partial shape of the workspace "terminal" block.
@@ -255,7 +272,75 @@ func applyOverlay(base Settings, ov *workspaceOverlay) Settings {
 		}
 		s.Terminal = t
 	}
+	if ov.Keyboard != nil && ov.Keyboard.ModifierKey != nil {
+		s.Keyboard.ModifierKey = *ov.Keyboard.ModifierKey
+	}
+	if ov.Panel != nil {
+		if ov.Panel.Position != nil {
+			s.Panel.Position = *ov.Panel.Position
+		}
+		if ov.Panel.RestoreVisibility != nil {
+			s.Panel.RestoreVisibility = *ov.Panel.RestoreVisibility
+		}
+	}
+	if ov.Links != nil && ov.Links.Native != nil {
+		s.Links.Native = cloneBoolPtr(ov.Links.Native)
+	}
+	if ov.Applications != nil {
+		s.Applications = cloneApps(*ov.Applications)
+	}
 	return s
+}
+
+// cloneApps deep-copies an applications slice (nil-safe).
+func cloneApps(apps []AppConfig) []AppConfig {
+	if apps == nil {
+		return nil
+	}
+	out := make([]AppConfig, len(apps))
+	for i, app := range apps {
+		out[i] = app
+		if app.Args != nil {
+			out[i].Args = append([]string(nil), app.Args...)
+		}
+		if app.PaddingX != nil {
+			v := *app.PaddingX
+			out[i].PaddingX = &v
+		}
+		if app.KeepOpen != nil {
+			v := *app.KeepOpen
+			out[i].KeepOpen = &v
+		}
+	}
+	return out
+}
+
+// appsEqual compares two application lists field by field.
+func appsEqual(a, b []AppConfig) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		x, y := a[i], b[i]
+		if x.Name != y.Name || x.Command != y.Command || x.CommandText != y.CommandText ||
+			x.Icon != y.Icon || x.OpenWith != y.OpenWith || x.Cwd != y.Cwd ||
+			x.Location != y.Location || (x.PaddingX == nil) != (y.PaddingX == nil) ||
+			(x.KeepOpen == nil) != (y.KeepOpen == nil) {
+			return false
+		}
+		if (x.PaddingX != nil && *x.PaddingX != *y.PaddingX) || (x.KeepOpen != nil && *x.KeepOpen != *y.KeepOpen) {
+			return false
+		}
+		if len(x.Args) != len(y.Args) {
+			return false
+		}
+		for j := range x.Args {
+			if x.Args[j] != y.Args[j] {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func cloneBoolPtr(p *bool) *bool {
@@ -361,6 +446,86 @@ type workspaceSave struct {
 	HighlightSplit          *bool                    `json:"highlightActiveSplit,omitempty"`
 	LanguageOverrides       map[string]*WrapOverride `json:"languageOverrides,omitempty"`
 	Terminal                *terminalSave            `json:"terminal,omitempty"`
+	Keyboard                *keyboardSave            `json:"keyboard,omitempty"`
+	Panel                   *panelSave               `json:"panel,omitempty"`
+	Links                   *linksSave               `json:"links,omitempty"`
+	Applications            *[]AppConfig             `json:"applications,omitempty"`
+}
+
+type keyboardSave struct {
+	ModifierKey *string `json:"modifierKey,omitempty"`
+}
+
+type panelSave struct {
+	Position          *string `json:"position,omitempty"`
+	RestoreVisibility *bool   `json:"restoreVisibility,omitempty"`
+}
+
+type linksSave struct {
+	Native *bool `json:"native,omitempty"`
+}
+
+func keyboardDiff(v, base KeyboardSettings) *keyboardSave {
+	if v.ModifierKey == base.ModifierKey {
+		return nil
+	}
+	s := v.ModifierKey
+	return &keyboardSave{ModifierKey: &s}
+}
+
+func panelDiff(v, base PanelSettings) *panelSave {
+	out := &panelSave{}
+	changed := false
+	if v.Position != base.Position {
+		s := v.Position
+		out.Position = &s
+		changed = true
+	}
+	if v.RestoreVisibility != base.RestoreVisibility {
+		b := v.RestoreVisibility
+		out.RestoreVisibility = &b
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	return out
+}
+
+func linksDiff(v, base LinksSettings) *linksSave {
+	var out linksSave
+	changed := false
+	if v.Native != nil {
+		if base.Native == nil || *base.Native != *v.Native {
+			b := *v.Native
+			out.Native = &b
+			changed = true
+		}
+	} else if base.Native != nil {
+		// Explicitly clearing the nested key inherits the legacy flat value;
+		// browsers/workspace overlays cannot delete a key, so write the
+		// inherited value when the flat setting is disabled.
+		if *base.Native {
+			b := false
+			out.Native = &b
+			changed = true
+		}
+	}
+	if !changed {
+		return nil
+	}
+	return &out
+}
+
+func appsDiff(v, base []AppConfig) *[]AppConfig {
+	if appsEqual(v, base) {
+		return nil
+	}
+	copied := cloneApps(v)
+	if copied == nil {
+		copied = []AppConfig{}
+	}
+	return &copied
 }
 
 // terminalSave is the diff shape written for the workspace terminal block.
@@ -504,6 +669,10 @@ func diffWorkspace(s, base Settings) workspaceSave {
 		HighlightSplit:          ptrBoolDiff(s.HighlightSplit, base.HighlightSplit),
 		LanguageOverrides:       languageOverridesDiff(s.LanguageOverrides, base.LanguageOverrides),
 		Terminal:                terminalDiff(s.Terminal, base.Terminal),
+		Keyboard:                keyboardDiff(s.Keyboard, base.Keyboard),
+		Panel:                   panelDiff(s.Panel, base.Panel),
+		Links:                   linksDiff(s.Links, base.Links),
+		Applications:            appsDiff(s.Applications, base.Applications),
 	}
 }
 

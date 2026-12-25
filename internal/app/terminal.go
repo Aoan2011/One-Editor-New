@@ -66,13 +66,14 @@ func (a *App) startTerminalSession(cols, rows int, onExit func(error)) (*termina
 		cwd, _ = os.Getwd()
 	}
 	return terminal.New(terminal.Options{
-		Shell:      a.cfg.Terminal.Shell,
-		Args:       append([]string(nil), a.cfg.Terminal.Args...),
-		Cwd:        cwd,
-		Cols:       cols,
-		Rows:       rows,
-		Scrollback: a.cfg.Terminal.Scrollback,
-		OnExit:     wrapped,
+		Shell:            a.cfg.Terminal.Shell,
+		Args:             a.cfg.Terminal.Args,
+		Cwd:              cwd,
+		Cols:             cols,
+		Rows:             rows,
+		Scrollback:       a.cfg.Terminal.Scrollback,
+		ShellIntegration: a.cfg.Terminal.ShellIntegrationOn(),
+		OnExit:           wrapped,
 	})
 }
 

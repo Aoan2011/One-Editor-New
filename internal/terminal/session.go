@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -33,6 +34,10 @@ type Options struct {
 	Env        []string // environment (nil = os.Environ plus terminal defaults)
 	Cols, Rows int
 	Scrollback int
+	// ShellIntegration starts bash with an --rcfile that installs OSC 133
+	// prompt marks (fish does this natively; other shells are unchanged).
+	// Ignored when Args is non-empty.
+	ShellIntegration bool
 	// OnExit is called once when the backend read loop ends (nil-safe).
 	OnExit func(error)
 	// OnBell is called when the emulator processes BEL.
@@ -65,6 +70,12 @@ type Session struct {
 
 	closed atomic.Bool
 	done   chan struct{}
+
+	// OSC 133 shell integration prompt marks. Guarded by mu; the OSC handler
+	// runs inside emu.Write while mu is held.
+	osc133State  byte
+	promptAbs    int // absolute line index of the last prompt start (A mark)
+	promptActive bool
 }
 
 // New starts a shell under a new pseudo-terminal and returns the session.
@@ -75,6 +86,9 @@ func New(opts Options) (*Session, error) {
 	shell, args := ResolveShell(opts.Shell, opts.Args)
 	if shell == "" {
 		return nil, errors.New("terminal: no shell available")
+	}
+	if opts.ShellIntegration {
+		shell, args = IntegrateShell(shell, args)
 	}
 	cols, rows := clampSize(opts.Cols, opts.Rows)
 	p, err := pty.New()
@@ -122,15 +136,22 @@ func newSession(b Backend, cols, rows int, opts Options) *Session {
 	}
 	emu := xterm.New(xterm.WithCols(cols), xterm.WithRows(rows), xterm.WithScrollback(scrollback))
 	s := &Session{
-		emu:     emu,
-		backend: b,
-		cols:    cols,
-		rows:    rows,
-		onExit:  opts.OnExit,
-		onBell:  opts.OnBell,
-		onTitle: opts.OnTitle,
-		done:    make(chan struct{}),
+		emu:       emu,
+		backend:   b,
+		cols:      cols,
+		rows:      rows,
+		promptAbs: -1,
+		onExit:    opts.OnExit,
+		onBell:    opts.OnBell,
+		onTitle:   opts.OnTitle,
+		done:      make(chan struct{}),
 	}
+	// OSC 133 shell integration marks: A prompt start, B prompt end, C
+	// command start, D;exit command finished.
+	emu.RegisterOscHandler(133, xterm.NewOscStringHandler(func(data string) bool {
+		s.handleOSC133Locked(data)
+		return true
+	}))
 	emu.OnData(func(data string) {
 		// Terminal reply (e.g. cursor position report, device attributes).
 		s.writeBackend([]byte(data))
@@ -222,8 +243,77 @@ func (s *Session) EncodeKey(ev *tcell.EventKey) []byte {
 	return EncodeKey(ev, appCursor)
 }
 
+// handleOSC133Locked records an OSC 133 prompt mark. It is called by the
+// emulator's OSC handler inside emu.Write, so the session mutex is held.
+// The payload is "A", "B", "C" or "D;<exit>" (possibly with extra params).
+func (s *Session) handleOSC133Locked(data string) {
+	kind := data
+	if i := strings.IndexByte(kind, ';'); i >= 0 {
+		kind = kind[:i]
+	}
+	if kind == "" {
+		return
+	}
+	switch kind[0] {
+	case 'A':
+		buf := s.emu.Buffer()
+		s.promptAbs = buf.YBase + s.emu.CursorY()
+		s.promptActive = true
+		s.osc133State = 'A'
+	case 'B':
+		if s.osc133State == 'A' || s.osc133State == 'B' {
+			s.osc133State = 'B'
+		}
+	case 'C':
+		s.osc133State = 'C'
+		s.promptActive = false
+		s.promptAbs = -1
+	case 'D':
+		s.osc133State = 'D'
+		s.promptActive = false
+		s.promptAbs = -1
+	}
+}
+
+// clearPromptForResize erases the current prompt (from its OSC 133 A mark to
+// the cursor) before a resize so the shell's redraw does not leave the old
+// prompt behind. Caller holds s.mu.
+func (s *Session) clearPromptForResize() {
+	if !s.promptActive || s.promptAbs < 0 {
+		return
+	}
+	defer func() {
+		s.promptActive = false
+		s.promptAbs = -1
+		s.osc133State = 0
+	}()
+	buf := s.emu.Buffer()
+	curAbs := buf.YBase + s.emu.CursorY()
+	if s.promptAbs < buf.YBase || s.promptAbs > curAbs {
+		return
+	}
+	delta := curAbs - s.promptAbs
+	if delta > s.rows-1 {
+		return
+	}
+	seq := "\r\x1b[0J"
+	if delta > 0 {
+		seq = "\x1b[" + strconv.Itoa(delta) + "A\r\x1b[0J"
+	}
+	_, _ = s.emu.Write([]byte(seq))
+}
+
+// PromptActive reports whether shell integration reported a prompt waiting
+// for input (between OSC 133 A and C) and it has not been cleared yet.
+func (s *Session) PromptActive() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.promptActive
+}
+
 // Resize resizes both the emulator and the backend. Sizes below the emulator
-// minimum (2 columns, 1 row) are clamped.
+// minimum (2 columns, 1 row) are clamped. With shell integration active, the
+// old prompt is cleared before resizing so the shell redraws it cleanly.
 func (s *Session) Resize(cols, rows int) error {
 	if cols < 2 {
 		cols = 2
@@ -236,6 +326,7 @@ func (s *Session) Resize(cols, rows int) error {
 		s.mu.Unlock()
 		return nil
 	}
+	s.clearPromptForResize()
 	s.cols, s.rows = cols, rows
 	s.emu.Resize(cols, rows)
 	s.mu.Unlock()
@@ -407,6 +498,7 @@ type ptyBackend struct {
 	readerDone chan struct{}
 	readerOnce sync.Once
 	closeOnce  sync.Once
+	exited     chan struct{}
 	mu         sync.Mutex
 	exitErr    error
 }
@@ -416,12 +508,13 @@ type ptyBackend struct {
 // the process exits, so after a short drain grace period the waiter closes
 // the pseudo console to unblock Read.
 func newPtyBackend(p pty.Pty, cmd *pty.Cmd) *ptyBackend {
-	b := &ptyBackend{p: p, cmd: cmd, readerDone: make(chan struct{})}
+	b := &ptyBackend{p: p, cmd: cmd, readerDone: make(chan struct{}), exited: make(chan struct{})}
 	go func() {
 		err := cmd.Wait()
 		b.mu.Lock()
 		b.exitErr = err
 		b.mu.Unlock()
+		close(b.exited)
 		select {
 		case <-b.readerDone:
 		case <-time.After(150 * time.Millisecond):
@@ -450,12 +543,12 @@ func (b *ptyBackend) closePTY() error {
 func (b *ptyBackend) Close() error { return b.closePTY() }
 
 func (b *ptyBackend) Kill() error {
-	if b.cmd != nil && b.cmd.Process != nil {
-		if err := b.cmd.Process.Kill(); err != nil && !errors.Is(err, os.ErrProcessDone) {
-			return err
-		}
+	if b.cmd == nil || b.cmd.Process == nil {
+		return nil
 	}
-	return nil
+	// HUP the process group/tree first so shells can clean up jobs, then
+	// force-kill after a short grace period (Unix) or taskkill /T /F (Windows).
+	return terminateProcess(b.cmd.Process, b.exited)
 }
 
 // --- environment / shell resolution ---
