@@ -1,7 +1,7 @@
 # one-editor-new 产品与开发计划（plan.md）
 
-> 更新日期：2026-12-20 ｜ 阶段：v0.2 插件优先（P0 原型 + P1 插件内核 + P2 工作台与核心编辑已完成；P3 进行中）｜ 功能目标：**与 ttt 一比一对齐**（§12）
-> 仓库：`F:/one-editor-new` ｜ 技术栈：Go 1.26 + tcell v3 ｜ 二进制：`bin/oen`
+> 更新日期：2026-12-25 ｜ 阶段：v0.2 插件优先（P0 原型 + P1 插件内核 + P2 工作台与核心编辑 + P3 工作区/资源管理器/搜索已完成；P4 终端、面板与外部应用进行中）｜ 功能目标：**与 ttt 一比一对齐**（§12）
+> 仓库：`F:/one-editor-new` ｜ 远程：`origin` → `https://github.com/Aoan2011/One-Editor-New`（默认分支 `main`）｜ 技术栈：Go 1.26 + tcell v3 ｜ 二进制：`bin/oen`
 > 交互与视觉基调：**VS Code 式交互 + LazyVim 式视觉 + ttt 功能全集一比一对齐**
 
 ## 0. 本次调整摘要
@@ -1166,7 +1166,7 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 - 提交身份：仓库配置 `Aoan2011 <226623169@qq.com>`；不覆盖身份、不加 AI 署名。
 - Conventional Commits（英文祈使句），一个提交只做一件事：代码 + 测试 + 文档同步；docs 类提交同样说明动机与范围。
 - 提交前检查 `git status`，显式 `git add <路径>`；不改写已有提交（不 `--amend`、不 `--force`）、不 `--no-verify`。
-- 每个提交必须 `gofmt` 干净、相关测试通过、可独立编译；本仓库为独立本地仓库，无上游 remote。
+- 每个提交必须 `gofmt` 干净、相关测试通过、可独立编译；远程仓库为 `origin` → `https://github.com/Aoan2011/One-Editor-New`（默认分支 `main`，SHA-256 对象格式）：只做 fast-forward 推送，不 `--force`、不改写远程历史；远程前进时先合并/整合再推送；本地与远程同步使用带提交元数据保真的桥接脚本（见 `.workbuddy/` 草稿区，不入库）。
 - `plan.md` 为产品与架构的唯一事实来源：范围、模块边界、贡献点、里程碑变化必须同步更新；插件 API/清单变更同时更新契约测试与文档。
 - 只读参考目录 `ttt/` 永不提交，不复制其源码/资产进入本仓库。
 - 实验性未接线草稿不提交，暂存于 `.workbuddy/`（gitignore）或独立分支。
