@@ -1,21 +1,8 @@
-<<<<<<< HEAD
 # Reference checkout kept for reading only
 /ttt/
 
 # Build artifacts
 /bin/
-*.exe
-*.test
-*.out
-
-# Local
-/.workbuddy/
-*.log
-=======
-# If you prefer the allow list template instead of the deny list, see community template:
-# https://github.com/github/gitignore/blob/main/community/Golang/Go.AllowList.gitignore
-#
-# Binaries for programs and plugins
 *.exe
 *.exe~
 *.dll
@@ -33,17 +20,20 @@ coverage.xml
 *.coverprofile
 profile.cov
 
-# Dependency directories (remove the comment below to include it)
+# Dependency directories
 # vendor/
 
 # Go workspace file
 go.work
 go.work.sum
 
-# env file
+# Environment files
 .env
+
+# Local
+/.workbuddy/
+*.log
 
 # Editor/IDE
 # .idea/
 # .vscode/
->>>>>>> refs/remotes/origin/main
