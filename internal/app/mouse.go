@@ -12,6 +12,10 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 	if a.pendingApproval() != nil {
 		return
 	}
+	if a.form != nil {
+		a.handleFormMouse(mx, my, btn)
+		return
+	}
 	if a.menu != nil {
 		a.mouseMenu(mx, my, btn)
 		return

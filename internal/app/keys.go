@@ -27,7 +27,7 @@ func (a *App) HandleEvent(ev tcell.Event) {
 // keyContext builds the when-clause context for the current UI state.
 func (a *App) keyContext() keymap.Context {
 	t := a.ActiveTab()
-	modal := a.palette != nil || a.input != nil || a.findBar != nil
+	modal := a.palette != nil || a.input != nil || a.form != nil || a.findBar != nil
 	ctx := keymap.Context{
 		keymap.WhenInQuickInput:    modal,
 		keymap.WhenEditorTextFocus: a.focus == focusEditor && t != nil && !modal && a.pendingApproval() == nil,
@@ -98,6 +98,10 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 	// The permission dialog is modal: nothing else reacts until it is answered.
 	if a.pendingApproval() != nil {
 		a.handleApprovalKey(ev)
+		return
+	}
+	if a.form != nil {
+		a.handleFormKey(ev)
 		return
 	}
 	if a.menu != nil {

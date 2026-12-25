@@ -91,6 +91,10 @@ type Tab struct {
 	bracketVersion int
 	bracketHits    [][]editor.BracketHit
 
+	// Terminal tabs opened inside the editor area (P4): Term is non-nil and
+	// Buf is an empty scratch buffer so buffer-oriented helpers stay safe.
+	Term *termTab
+
 	lspVersion   int
 	editSeq      int
 	suppressAuto bool
@@ -183,6 +187,7 @@ type App struct {
 	palette   *Palette
 	whichKey  *WhichKey
 	input     *InputBox
+	form      *formDialog
 	toastText string
 	toastKind int
 	toastTill time.Time
@@ -518,7 +523,7 @@ func (a *App) draw() {
 // positionCursor shows the terminal cursor on the editor caret, or hides it
 // while an overlay owns the keyboard.
 func (a *App) positionCursor() {
-	if a.palette != nil || a.input != nil || a.findBar != nil || a.menu != nil || a.pendingApproval() != nil || len(a.tabs) == 0 || a.active >= len(a.tabs) || a.focus != focusEditor {
+	if a.palette != nil || a.input != nil || a.form != nil || a.findBar != nil || a.menu != nil || a.pendingApproval() != nil || len(a.tabs) == 0 || a.active >= len(a.tabs) || a.focus != focusEditor {
 		a.scr.ShowCursor(-1, -1)
 		return
 	}

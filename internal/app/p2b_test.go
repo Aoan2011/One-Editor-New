@@ -282,7 +282,13 @@ func TestContextMenusTabAndEditor(t *testing.T) {
 			pinIdx = i
 		}
 	}
+	downs := 0
 	for i := 0; i < pinIdx; i++ {
+		if a.menu.Items[i].selectable() {
+			downs++
+		}
+	}
+	for i := 0; i < downs; i++ {
 		a.handleKey(key(tcell.KeyDown, 0))
 	}
 	a.handleKey(key(tcell.KeyEnter, 0))

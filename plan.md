@@ -1079,6 +1079,22 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   `internal/terminal/integration_test.go` 覆盖 bash rcfile/OSC133 resize 清理/鼠标 SGR+legacy/OSC8 链接单元格；
   `internal/config/p4_settings_test.go` 覆盖 JSON 形态、normalize、优先级与 workspace 往返。
 
+#### P4 第二批（二）：上下文菜单增强与表单对话框原语
+
+- **上下文菜单**：`contextMenu` 升级为树形（`Sub`/`Parent`/`ParentIdx`），`menuItem` 新增 `Separator`、
+  `Disabled`、`Checked`、`Radio`、`Submenu`；`menuMetrics`/`menuFirstSelectable`/`moveMenuSel` 跳过分隔线与
+  禁用项并循环选择；`openSubmenu` 按父项右侧展开（空间不足向左翻转）并钳制在屏内；`handleMenuKey` 支持
+  Up/Down、Right 打开子菜单、Left 关闭子菜单、Enter 激活（子菜单项打开子菜单，叶子项关闭整棵菜单后执行）、
+  Escape 逐层关闭；`mouseMenu`/`menuAtPoint` 命中当前最深菜单并支持点击父项展开子菜单；`drawMenuTree`
+  递归绘制复选 ✓/单选 ●/子菜单 ▸/分隔线，Tab 右键菜单加入 Rename Terminal…（终端标签）。
+- **表单对话框**：`formdialog.go` 新增模态 `formDialog`（`formText`/`formBool`/`formEnum` 字段、
+  Description、Submit/Cancel 按钮、Error 行），`openForm` 统一排他打开并锁定其他浮层；键盘支持
+  Tab/Shift+Tab/Up/Down 切换字段与按钮、文本编辑（左右/Home/End/Delete/Backspace/Ctrl+U）、枚举 ←/→ 循环、
+  布尔 Space/Enter/←/→ 切换、Enter 在末字段或 Submit 按钮提交、Escape 取消；`OnSubmit` 返回 error 时保留对话框
+  并显示校验错误；鼠标支持点击字段聚焦/切换、枚举左右半区前进后退、按钮提交/取消；`drawForm` 居中布局并记录
+  字段与按钮矩形；`App.form` 接入 key/mouse/render/positionCursor。`p4_menu_test.go` 覆盖子菜单/分隔线/
+  复选标记/键盘与鼠标/禁用跳过、表单编辑/校验/提交/鼠标切换/取消；`p2b_test.go` 的菜单 Down 计数适配分隔线。
+
 - 验收：真实 shell（bash/zsh/fish 或可用的 Windows shell）交互测试；VT 转义夹具与 PTY 集成测试；T5 编号勾选。
 
 ### P5 源代码管理、Diff、合并与 PR（T6）
