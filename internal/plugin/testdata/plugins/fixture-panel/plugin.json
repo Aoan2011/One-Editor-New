@@ -1,0 +1,16 @@
+{
+  "id": "fixture-panel",
+  "name": "Fixture Panel",
+  "version": "0.1.0",
+  "apiVersion": 1,
+  "engines": { "oen": ">=0.2.0" },
+  "description": "Plugin contributing a panel view for the P4 panel tests.",
+  "author": "one-editor-new tests",
+  "categories": ["ui"],
+  "main": "main.lua",
+  "contributes": {
+    "views": [{ "id": "fixture-panel.view", "title": "Build Panel", "location": "panel" }],
+    "commands": [{ "id": "fixture-panel.ping", "title": "Ping", "category": "Fixture Panel" }]
+  },
+  "permissions": {}
+}

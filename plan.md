@@ -1095,6 +1095,35 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   字段与按钮矩形；`App.form` 接入 key/mouse/render/positionCursor。`p4_menu_test.go` 覆盖子菜单/分隔线/
   复选标记/键盘与鼠标/禁用跳过、表单编辑/校验/提交/鼠标切换/取消；`p2b_test.go` 的菜单 Down 计数适配分隔线。
 
+#### P4 第二批（三）：面板停靠/标签顺序、References 与多通道 Output
+
+- **面板标签模型（T5-09）**：`panelTabDefs()` 生成内置 Problems/Output/Terminal/References 加插件
+  `contributes.views[location="panel"]` 面板（注册表视图按 id 排序）；`state.json` 新增 `panelOrder`/
+  `panelTab`/`panelVisible`/`panelPosition`/`panelHeight`/`panelWidth`；`panelOrder` 始终恢复并保留未知插件 id，
+  `panel.position` 仅作无 state 时默认，`panel.restoreVisibility` 为真才恢复可见与标签（恢复 Terminal 且无面板终端时
+  启动 shell、焦点留编辑器）；`panel.toggle`/select/move/dock/resize 即时 `saveState`。
+- **停靠（T5-09）**：`panelDock` bottom/right；`render.go` 右侧停靠时面板放在编辑区右侧（宽度 `panelWidthFor`：
+  自定义 `panelWidth` 或半数、24..avail-20 钳制），编辑器宽度收缩、高度保持 body；全屏占用整个编辑区；窄面板标签改紧凑
+  标题并去掉右侧提示；`panel.taller/shorter` 在右侧停靠时按 2×delta 调整宽度并钳制；命令 `panel.dockRight/
+  dockBottom/toggleDock/moveTabLeft/moveTabRight/references/clearOutput`，Terminal/View 菜单与面板标签右键菜单
+  （Move Tab Left/Right、Dock Panel Right/Bottom 单选标记、Show Panel、终端/输出快捷项）接入。
+- **References（T5-09）**：`internal/lsp.Client.References`（`textDocument/references` +
+  `includeDeclaration`，initialize capability `references`，返回 `lsp.Location`）；`editor.findReferences`
+  （Ctrl+Shift+R / Ctrl+L R）异步查询、过期序号丢弃、注入点 `findReferencesFn`、`applyReferences` 展示
+  `References (N)` 面板与源码预览；`panelReferences` 键盘 j/k/Up/Down/PgUp/PgDn/Enter、单双击跳转并聚焦编辑器，
+  `r` 快捷键切换；无结果占位。
+- **插件面板（T5-09）**：`panelPlugin` 标签显示贡献标题、所属插件与 view id 提示；选中标签触发
+  `onView:<view-id>` 事件激活懒插件；测试夹具 `fixture-panel`（location=panel）。
+- **Output 多通道（T5-10）**：`plugin.ManagerOptions.Output` 共享 App `OutputStore`（`App.outputs`），统一面板读取；
+  `output.go` 的 `logOutput`/`logSearchOutput`/`logFormatterOutput`/`logDebugOutput`（`debug:<target>`）/
+  `logUpdateOutput`，换行拆分多行，LSP 启动/缺失/日志、search 替换结果/失败已实际接入；`clearActiveOutputChannel`；
+  Output 面板行按文本宽度 `ui.WrapLine` 折行（续行 `↪` 标记）并记录 `geom.panelOutputRows`；跟随模式
+  `panelFollow` 默认开（新行自动滚到底），滚轮/键盘上移关闭跟随（新行不再抢视口），`f` 切换、`c` 清空当前通道、
+  `[ ]`/←→ 切通道；空态保留 `No output yet`。
+- **测试**：`p4_panel_test.go` 覆盖右侧停靠几何/终端行数/滚动条位置/切换回底部、标签右移左移与 state.json 持久化、
+  `restoreVisibility` 开关、共享 OutputStore 五类通道渲染、长行折行、跟随/滚动/`f`/`c`/空态、References 查找注入/
+  预览/键盘与鼠标跳转/空态/lsp 缺失日志、插件面板标签与面板标签右键菜单停靠；`p2d_test.go` 面板标签数 3→4。
+
 - 验收：真实 shell（bash/zsh/fish 或可用的 Windows shell）交互测试；VT 转义夹具与 PTY 集成测试；T5 编号勾选。
 
 ### P5 源代码管理、Diff、合并与 PR（T6）

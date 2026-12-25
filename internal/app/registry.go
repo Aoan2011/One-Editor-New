@@ -116,6 +116,12 @@ func (a *App) commandTable() []appCommand {
 		{ID: "panel.toggle", Title: "Toggle Bottom Panel", Run: a.togglePanel},
 		{ID: "panel.taller", Title: "Panel: Increase Height", Run: func() { a.adjustPanelHeight(2) }},
 		{ID: "panel.shorter", Title: "Panel: Decrease Height", Run: func() { a.adjustPanelHeight(-2) }},
+		{ID: "panel.dockRight", Title: "Panel: Dock Right", Run: a.dockPanelRight},
+		{ID: "panel.dockBottom", Title: "Panel: Dock Bottom", Run: a.dockPanelBottom},
+		{ID: "panel.toggleDock", Title: "Panel: Toggle Dock Right / Bottom", Run: a.togglePanelDock},
+		{ID: "panel.moveTabLeft", Title: "Panel: Move Tab Left", Run: func() { a.movePanelTab(-1) }},
+		{ID: "panel.moveTabRight", Title: "Panel: Move Tab Right", Run: func() { a.movePanelTab(1) }},
+		{ID: "panel.focus", Title: "Panel: Focus Bottom Panel", Run: a.focusPanel},
 		{ID: "terminal.toggle", Title: "Terminal: Toggle Panel", Hint: "Terminal", Glyph: "\uf120", Color: "green", Run: a.toggleTerminal},
 		{ID: "terminal.fullscreen", Title: "Terminal: Toggle Fullscreen", Run: a.toggleTerminalFullscreen},
 		{ID: "terminal.new", Title: "Terminal: New Terminal", Hint: "New Terminal", Glyph: "\uf120", Color: "green", Run: func() { a.newTerminalTab(true) }},
@@ -135,6 +141,11 @@ func (a *App) commandTable() []appCommand {
 		{ID: "panel.problems", Title: "Panel: Show Problems", Run: func() { a.showPanelTab(panelProblems) }},
 		{ID: "panel.output", Title: "Panel: Show Output", Run: func() { a.showPanelTab(panelOutput) }},
 		{ID: "panel.terminal", Title: "Panel: Show Terminal", Run: func() { a.showPanelTab(panelTerminal) }},
+		{ID: "panel.references", Title: "Panel: Show References", Run: func() { a.showPanelTab(panelReferences) }},
+		{ID: "panel.clearOutput", Title: "Output: Clear Channel", Run: func() {
+			a.showPanelTab(panelOutput)
+			a.clearActiveOutputChannel()
+		}},
 		{ID: "panel.focus", Title: "Panel: Focus Bottom Panel", Run: a.focusPanel},
 		{ID: "settings.openUI", Title: "Open Settings", Run: a.openSettingsPalette},
 		{ID: "settings.openJSON", Title: "Preferences: Open Settings (JSON)", Run: a.openSettingsJSON},
@@ -220,6 +231,7 @@ func (a *App) commandTable() []appCommand {
 		{ID: "editor.autocomplete", Title: "Trigger Suggest", Run: a.triggerCompletion},
 		{ID: "editor.hover", Title: "Show Hover", Hint: "Hover Docs", Run: a.requestHover},
 		{ID: "editor.goToDefinition", Title: "Go to Definition", Hint: "Definition", Run: a.gotoDefinition},
+		{ID: "editor.findReferences", Title: "Find All References", Hint: "References", Run: a.requestReferences},
 	}
 }
 

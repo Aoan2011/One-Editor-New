@@ -101,6 +101,7 @@ func (a *App) finishReplace(job *replaceJob, changed map[string]bool, matches, f
 	a.replaceJob = nil
 	a.replaceProgress = ""
 	if err != nil {
+		a.logSearchOutput("error", "replace: "+err.Error())
 		a.toast("Replace failed: "+err.Error(), toastError)
 		return
 	}
@@ -115,24 +116,30 @@ func (a *App) finishReplace(job *replaceJob, changed map[string]bool, matches, f
 	}
 	if matches == 0 {
 		if canceled {
+			a.logSearchOutput("info", "replace cancelled — no files changed")
 			a.toast("Replace cancelled — no files changed", toastInfo)
 		} else {
+			a.logSearchOutput("info", "replace: no matches replaced")
 			a.toast("No matches replaced", toastInfo)
 		}
 		return
 	}
 	msg := "Replaced " + itoa(matches) + " occurrence(s) in " + itoa(files) + " file(s)"
 	if canceled {
+		a.logSearchOutput("warn", "replace cancelled — "+msg)
 		a.toast("Replace cancelled — "+msg, toastWarn)
 		return
 	}
 	if dirtySkipped > 0 {
 		msg += " — " + itoa(dirtySkipped) + " unsaved buffer(s) left untouched"
+		a.logSearchOutput("warn", msg)
 		a.toast(msg, toastWarn)
 	} else if skipped > 0 {
 		msg += " — " + itoa(skipped) + " file(s) skipped"
+		a.logSearchOutput("info", msg)
 		a.toast(msg, toastInfo)
 	} else {
+		a.logSearchOutput("info", msg)
 		a.toast(msg, toastInfo)
 	}
 }
@@ -186,6 +193,7 @@ func (a *App) replaceCurrentSearchMatch() {
 	opts.Max = 0
 	ok, err := search.ReplaceAt(root, row.Match.Path, st.Query, st.Replace, row.Match.Line, row.Match.Col, opts)
 	if err != nil {
+		a.logSearchOutput("error", "replace "+row.Match.Path+": "+err.Error())
 		a.toast("Replace failed: "+err.Error(), toastError)
 		return
 	}

@@ -38,12 +38,15 @@ func (a *App) openGotoLine() {
 	})
 }
 
-// togglePanel shows or hides the bottom panel.
+// togglePanel shows or hides the bottom/right panel and persists visibility.
 func (a *App) togglePanel() {
 	a.panelVisible = !a.panelVisible
 	if a.panelVisible {
-		a.panelTab = 0
+		if idx := a.panelIndexForKind(panelProblems); idx >= 0 {
+			a.panelTab = idx
+		}
 	}
+	a.saveState()
 }
 
 // focusPanel shows the bottom panel and gives it keyboard focus.

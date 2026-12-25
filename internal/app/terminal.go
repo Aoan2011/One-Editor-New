@@ -279,9 +279,25 @@ func (a *App) panelHeightFor(bodyH int) int {
 	return min(8, max(4, bodyH/3))
 }
 
-// adjustPanelHeight grows (positive) or shrinks the panel by delta rows.
+// adjustPanelHeight grows (positive) or shrinks the panel by delta rows when
+// docked to the bottom, or by 2*delta columns when docked to the right.
 func (a *App) adjustPanelHeight(delta int) {
 	if !a.panelVisible {
+		return
+	}
+	if a.panelDock == "right" {
+		avail := a.geom.panelRect.W + a.geom.editorW
+		if avail <= 0 {
+			avail = a.w
+		}
+		cur := a.geom.panelRect.W
+		if cur <= 0 {
+			cur = a.panelWidthFor(max(48, avail))
+		}
+		maxW := max(24, avail-20)
+		a.panelFullscreen = false
+		a.panelWidth = clampInt(cur+delta*2, 24, maxW)
+		a.saveState()
 		return
 	}
 	bodyH := a.geom.fullBodyH
@@ -298,6 +314,7 @@ func (a *App) adjustPanelHeight(delta int) {
 		cur = maxH
 	}
 	a.panelHeight = clampInt(cur+delta, 4, maxH)
+	a.saveState()
 }
 
 // termPalette builds the terminal palette from the active theme.

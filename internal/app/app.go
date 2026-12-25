@@ -212,8 +212,9 @@ type App struct {
 	replaceProgress string
 	replaceFn       func(ctx context.Context, root, query, replacement string, opts search.Options) (search.ReplaceResult, error)
 
-	// Plugin host (P1 plugin kernel).
+	// Plugin host (P1 plugin kernel) and the shared Output panel store.
 	plugins *plugin.Manager
+	outputs *plugin.OutputStore
 
 	// Editor groups (splits). tabs/active mirror groups[activeGroup].
 	groups      []*Group
@@ -264,15 +265,25 @@ type App struct {
 	// External file watching.
 	lastWatch time.Time
 
-	// Bottom panel and menu bar visibility.
+	// Bottom / right panel and menu bar visibility.
 	panelVisible    bool
-	panelTab        int
+	panelTab        int // index into panelTabDefs()
 	panelSel        int
 	panelScroll     int
 	panelChannel    int
 	panelFullscreen bool
-	panelHeight     int // custom panel height in rows (0 = automatic)
+	panelHeight     int    // custom panel height in rows for bottom dock (0 = automatic)
+	panelWidth      int    // custom panel width in columns for right dock (0 = automatic)
+	panelDock       string // "bottom" (default) or "right"
+	panelOrder      []string
+	panelFollow     bool // Output panel follows the newest lines
+	restorePanelTab string
 	menuVisible     bool
+
+	// References panel entries (Find All References / injected tests).
+	references       []referenceEntry
+	referenceSeq     int
+	findReferencesFn func(t *Tab) ([]referenceEntry, error)
 
 	// Integrated terminal sessions shown in the Terminal panel tab.
 	termTabs       []*termTab
@@ -355,6 +366,7 @@ type geometry struct {
 	panelRect          Rect
 	panelTabRects      []Rect
 	panelRowRects      []Rect
+	panelOutputRows    int
 	searchChipRects    []Rect
 	searchInputRects   []Rect
 	searchInputIDs     []int
@@ -423,9 +435,15 @@ func NewWithOptions(scr *term.Screen, cfg config.Settings, root string, opts Opt
 		useTrash:       true,
 		revealFunc:     defaultReveal,
 		auxWidth:       34,
+		outputs:        plugin.NewOutputStore(5000),
+		panelDock:      cfg.Panel.Position,
+		panelFollow:    true,
 		clipRead:       clipboard.ReadText,
 		clipWrite:      clipboard.WriteText,
 		trashMove:      trash.Move,
+	}
+	if a.panelDock != "right" {
+		a.panelDock = "bottom"
 	}
 	a.loadState()
 	a.keyres = a.loadKeymap()
@@ -433,6 +451,7 @@ func NewWithOptions(scr *term.Screen, cfg config.Settings, root string, opts Opt
 		a.toastAsync(opts.SettingsNotice)
 	}
 	a.initPlugins(opts)
+	a.applyRestoredPanel()
 	a.reloadTree()
 	a.refreshGit()
 	return a

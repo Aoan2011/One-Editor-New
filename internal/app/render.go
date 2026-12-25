@@ -36,6 +36,7 @@ func (a *App) Render(c *ui.Canvas) {
 		a.geom.panelRect = Rect{}
 		a.geom.panelTabRects = a.geom.panelTabRects[:0]
 		a.geom.panelRowRects = a.geom.panelRowRects[:0]
+		a.geom.panelOutputRows = 0
 		a.geom.menuBarRects = a.geom.menuBarRects[:0]
 		a.geom.fullBodyH = 0
 		a.geom.termTabRects = a.geom.termTabRects[:0]
@@ -97,15 +98,36 @@ func (a *App) Render(c *ui.Canvas) {
 	}
 	a.geom.fullBodyH = bodyH
 	editorH := bodyH
+	panelDrawn := false
 	if a.panelVisible && bodyH >= 8 {
-		ph := a.panelHeightFor(bodyH)
-		if a.panelFullscreen {
-			ph = bodyH
+		if a.panelDock == "right" && editorW >= 44 {
+			// Right-docked panel: occupies columns on the right of the editor
+			// area (between editor and secondary sidebar). Fullscreen takes
+			// the whole editor area.
+			pw := a.panelWidthFor(editorW)
+			if a.panelFullscreen {
+				pw = editorW
+			}
+			panelRect := Rect{X: editorX + editorW - pw, Y: bodyY, W: pw, H: bodyH}
+			editorW -= pw
+			editorH = bodyH
+			a.drawBottomPanel(c, panelRect)
+			panelDrawn = true
+		} else {
+			ph := a.panelHeightFor(bodyH)
+			if a.panelFullscreen {
+				ph = bodyH
+			}
+			editorH = bodyH - ph
+			a.drawBottomPanel(c, Rect{X: editorX, Y: bodyY + editorH, W: editorW, H: ph})
+			panelDrawn = true
 		}
-		editorH = bodyH - ph
-		a.drawBottomPanel(c, Rect{X: editorX, Y: bodyY + editorH, W: editorW, H: ph})
-	} else {
+	}
+	if !panelDrawn {
 		a.geom.panelRect = Rect{}
+		a.geom.panelTabRects = a.geom.panelTabRects[:0]
+		a.geom.panelRowRects = a.geom.panelRowRects[:0]
+		a.geom.panelOutputRows = 0
 		a.geom.termTabRects = a.geom.termTabRects[:0]
 		a.geom.termScrollRect = Rect{}
 		a.geom.termCols, a.geom.termRows = 0, 0

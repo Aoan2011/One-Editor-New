@@ -80,6 +80,7 @@ func (a *App) lspOpen(t *Tab) {
 	parts := strings.Fields(command)
 	bin := parts[0]
 	if _, err := exec.LookPath(bin); err != nil {
+		a.logOutput(outputChannelLSP, "warn", "["+lang+"] "+bin+" not found: "+err.Error())
 		a.lspMgr.failed[lang] = true
 		return
 	}
@@ -91,6 +92,9 @@ func (a *App) lspOpen(t *Tab) {
 			OnDiagnostics: func(path string, diags []lsp.Diagnostic) {
 				a.Post(func() { a.applyDiagnostics(path, diags) })
 			},
+			OnLog: func(line string) {
+				a.Post(func() { a.logOutput(outputChannelLSP, "info", "["+lang+"] "+line) })
+			},
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		cl, err := lsp.Start(ctx, bin, args, root, hooks)
@@ -99,9 +103,13 @@ func (a *App) lspOpen(t *Tab) {
 			delete(a.lspMgr.starting, lang)
 			if err != nil || cl == nil {
 				a.lspMgr.failed[lang] = true
+				if err != nil {
+					a.logOutput(outputChannelLSP, "error", "["+lang+"] failed to start "+bin+": "+err.Error())
+				}
 				return
 			}
 			a.lspMgr.clients[lang] = cl
+			a.logOutput(outputChannelLSP, "info", "["+lang+"] "+bin+" ready")
 			for _, tab := range a.tabs {
 				if tab.Lang == lang {
 					a.lspSendOpen(cl, tab)

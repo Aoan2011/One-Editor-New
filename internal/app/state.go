@@ -32,6 +32,14 @@ type uiState struct {
 	Expanded          map[string][]string `json:"expanded,omitempty"`
 	Favorites         []string            `json:"favoriteFolders,omitempty"`
 	SearchDebounceMs  int                 `json:"searchDebounceMs,omitempty"`
+	// Panel layout state (T5-09): persisted tab order, active tab, dock side,
+	// visibility (restored only with panel.restoreVisibility) and sizes.
+	PanelOrder    []string `json:"panelOrder,omitempty"`
+	PanelVisible  *bool    `json:"panelVisible,omitempty"`
+	PanelPosition string   `json:"panelPosition,omitempty"`
+	PanelTab      string   `json:"panelTab,omitempty"`
+	PanelHeight   int      `json:"panelHeight,omitempty"`
+	PanelWidth    int      `json:"panelWidth,omitempty"`
 }
 
 const (
@@ -116,6 +124,34 @@ func (a *App) loadState() {
 	if st.SearchDebounceMs > 0 {
 		a.searchDebounceMs = st.SearchDebounceMs
 	}
+	// Panel layout: dock side, tab order and sizes are restored regardless of
+	// restoreVisibility; visibility (and starting a shell for a restored
+	// Terminal tab) only when panel.restoreVisibility is enabled.
+	if st.PanelPosition == "right" || st.PanelPosition == "bottom" {
+		a.panelDock = st.PanelPosition
+	}
+	seenPanel := map[string]bool{}
+	for _, id := range st.PanelOrder {
+		if id == "" || seenPanel[id] {
+			continue
+		}
+		seenPanel[id] = true
+		a.panelOrder = append(a.panelOrder, id)
+	}
+	if st.PanelHeight > 0 {
+		a.panelHeight = st.PanelHeight
+	}
+	if st.PanelWidth > 0 {
+		a.panelWidth = st.PanelWidth
+	}
+	if a.cfg.Panel.RestoreVisibility && st.PanelVisible != nil && *st.PanelVisible {
+		a.panelVisible = true
+		tab := st.PanelTab
+		if tab == "" {
+			tab = panelIDProblems
+		}
+		a.restorePanelTab = tab
+	}
 	a.applySavedExpanded()
 }
 
@@ -160,9 +196,16 @@ func (a *App) saveState() {
 		SidebarTitleStyle: a.sidebarTitleStyle,
 		Favorites:         append([]string(nil), a.favoriteFolders...),
 		SearchDebounceMs:  a.searchDebounceMs,
+		PanelOrder:        a.panelOrderForSave(),
+		PanelPosition:     a.panelDock,
+		PanelTab:          a.panelTabID(),
+		PanelHeight:       a.panelHeight,
+		PanelWidth:        a.panelWidth,
 	}
 	visible := a.sidebarVisible
 	st.SidebarVisible = &visible
+	panelVisible := a.panelVisible
+	st.PanelVisible = &panelVisible
 	hidden, compact, reveal, hideIgnored, useTrash := a.showHidden, a.compactFolders, a.autoReveal, a.hideGitIgnored, a.useTrash
 	st.Explorer = &explorerPrefs{ShowHidden: &hidden, CompactFolders: &compact, AutoReveal: &reveal, HideGitIgnored: &hideIgnored, UseTrash: &useTrash}
 	// Merge the current workspace's expanded folders into the saved map.

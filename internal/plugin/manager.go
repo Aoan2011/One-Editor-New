@@ -42,6 +42,10 @@ type ManagerOptions struct {
 	// ExecuteCommand lets Lua's oen.commands.execute reach host commands. When
 	// nil, only commands in the plugin registry are executed.
 	ExecuteCommand func(id string) (bool, error)
+	// Output optionally shares an OutputStore with the host so plugin output
+	// and host channels (lsp, search, formatter, ...) appear together in the
+	// Output panel. Nil creates a private store.
+	Output *OutputStore
 }
 
 // PermissionRequest is one requested permission shown in approval dialogs.
@@ -121,10 +125,14 @@ func NewManager(opts ManagerOptions) *Manager {
 	if opts.HostVersion == "" {
 		opts.HostVersion = HostVersion
 	}
+	outputs := opts.Output
+	if outputs == nil {
+		outputs = NewOutputStore(5000)
+	}
 	return &Manager{
 		opts:      opts,
 		registry:  NewRegistry(),
-		outputs:   NewOutputStore(5000),
+		outputs:   outputs,
 		state:     NewState(),
 		statePath: filepath.Join(opts.ConfigDir, ManagerStateFile),
 		entries:   map[string]*Entry{},

@@ -96,6 +96,7 @@ func Start(ctx context.Context, command string, args []string, root string, hook
 				},
 				"hover":              map[string]any{"contentFormat": []string{"plaintext", "markdown"}},
 				"definition":         map[string]any{},
+				"references":         map[string]any{},
 				"publishDiagnostics": map[string]any{},
 			},
 			"workspace": map[string]any{"configuration": true, "workspaceFolders": true},
@@ -428,6 +429,40 @@ func hoverContents(raw json.RawMessage) string {
 		return strings.Join(parts, "\n\n")
 	}
 	return ""
+}
+
+// Location is one source location returned by references queries.
+type Location struct {
+	Path string
+	Line int // 0-based line
+	Col  int // 0-based UTF-16 column as reported by the server
+}
+
+// References asks the server for every reference to the symbol at the caret.
+func (c *Client) References(ctx context.Context, path string, line, runeCol int, lineText string) ([]Location, error) {
+	var raw []struct {
+		URI   string `json:"uri"`
+		Range struct {
+			Start struct {
+				Line      int `json:"line"`
+				Character int `json:"character"`
+			} `json:"start"`
+		} `json:"range"`
+	}
+	params := c.positionParams(path, line, runeCol, lineText)
+	params["context"] = map[string]any{"includeDeclaration": true}
+	if err := c.conn.Call(ctx, "textDocument/references", params, &raw); err != nil {
+		return nil, err
+	}
+	out := make([]Location, 0, len(raw))
+	for _, loc := range raw {
+		p := URIToPath(loc.URI)
+		if p == "" {
+			continue
+		}
+		out = append(out, Location{Path: p, Line: loc.Range.Start.Line, Col: loc.Range.Start.Character})
+	}
+	return out, nil
 }
 
 // Definition resolves the definition location of the symbol at the caret.

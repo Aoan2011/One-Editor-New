@@ -348,6 +348,13 @@ func (a *App) handleRightClick(mx, my int) {
 	if len(a.tabs) == 0 {
 		return
 	}
+	// Panel tab context menu.
+	if a.panelVisible && a.geom.panelRect.Contains(mx, my) {
+		if i := a.panelTabAtPoint(mx, my); i >= 0 {
+			a.openPanelTabContextMenu(i, mx, my)
+			return
+		}
+	}
 	// Explorer tree context menu.
 	if a.sidebarVisible && a.geom.sidebar.Contains(mx, my) && a.sidebarView == sidebarExplorer {
 		a.focus = focusExplorer

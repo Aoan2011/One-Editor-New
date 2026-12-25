@@ -14,6 +14,9 @@ import (
 // from the user config dir, the workspace (when trusted) and an optional
 // builtin filesystem; pending permission approvals are surfaced as a modal.
 func (a *App) initPlugins(opts Options) {
+	if a.outputs == nil {
+		a.outputs = plugin.NewOutputStore(5000)
+	}
 	m := plugin.NewManager(plugin.ManagerOptions{
 		ConfigDir:      theme.Dir(),
 		Workspace:      a.root,
@@ -23,6 +26,7 @@ func (a *App) initPlugins(opts Options) {
 		SafeMode:       opts.SafeMode,
 		Notify:         a.pluginNotify,
 		ExecuteCommand: a.executeCommandByID,
+		Output:         a.outputs,
 	})
 	a.plugins = m
 	m.Refresh()
@@ -170,10 +174,11 @@ func (a *App) reloadPlugins() {
 // openOutputPalette shows the plugin output channels newest-first in the
 // shared palette until the dedicated Output panel arrives in P3.
 func (a *App) openOutputPalette() {
-	if a.plugins == nil {
+	store := a.outputStore()
+	if store == nil {
 		return
 	}
-	lines := a.plugins.Output().Lines()
+	lines := store.Lines()
 	if len(lines) == 0 {
 		a.toast("No plugin output yet", toastInfo)
 		return

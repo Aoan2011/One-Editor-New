@@ -174,6 +174,8 @@ func (a *App) menuItemsFor(id string) []menuItem {
 			{Label: "Toggle Primary Side Bar", Hint: "Ctrl+B", Run: cmd("sidebar.toggle")},
 			{Label: "Toggle Secondary Side Bar", Hint: "Ctrl+Alt+B", Run: cmd("view.toggleAux")},
 			{Label: "Toggle Bottom Panel", Hint: "Ctrl+K B", Run: cmd("panel.toggle")},
+			{Label: "Dock Panel Right", Radio: true, Checked: a.panelDock == "right", Run: cmd("panel.dockRight")},
+			{Label: "Dock Panel Bottom", Radio: true, Checked: a.panelDock != "right", Run: cmd("panel.dockBottom")},
 			{Label: "Toggle Menu Bar", Hint: "Alt+Shift+M", Run: cmd("menubar.toggle")},
 			{Label: "Toggle Word Wrap", Run: func() { a.cycleSetting("wordWrap") }},
 			{Label: "Toggle Syntax Highlighting", Run: cmd("view.toggleSyntaxHighlight")},
@@ -186,6 +188,7 @@ func (a *App) menuItemsFor(id string) []menuItem {
 		return []menuItem{
 			{Label: "Go to Line…", Hint: "Ctrl+G", Run: cmd("editor.goToLine")},
 			{Label: "Go to Definition", Hint: "F12", Run: cmd("editor.goToDefinition")},
+			{Label: "Find All References", Hint: "Ctrl+Shift+R", Run: cmd("editor.findReferences")},
 			{Label: "Go to Matching Bracket", Hint: "Ctrl+K M", Run: cmd("editor.goToMatchingBracket")},
 			{Label: "Go to Start of File", Hint: "Ctrl+Home", Run: cmd("editor.goToFileStart")},
 			{Label: "Go to End of File", Hint: "Ctrl+End", Run: cmd("editor.goToFileEnd")},
@@ -207,11 +210,22 @@ func (a *App) menuItemsFor(id string) []menuItem {
 		}
 	case "menu.terminal":
 		return []menuItem{
-			{Label: "Show Terminal Panel", Hint: "Ctrl+K B", Run: func() { a.showPanelTab(panelTerminal) }},
-			{Label: "Toggle Bottom Panel", Hint: "Ctrl+K B", Run: cmd("panel.toggle")},
-			{Label: "Show Output Panel", Run: func() { a.showPanelTab(panelOutput) }},
+			{Label: "Show Terminal Panel", Hint: "Ctrl+T", Run: func() { a.showPanelTab(panelTerminal) }},
+			{Label: "Toggle Terminal Fullscreen", Hint: "Alt+T", Run: cmd("terminal.fullscreen")},
+			{Label: "New Terminal", Hint: "Ctrl+K T", Run: cmd("terminal.new")},
+			{Label: "Rename Terminal…", Run: cmd("terminal.rename")},
+			{Label: "Kill Active Terminal", Run: cmd("terminal.close")},
+			{Label: "Close All Terminals", Run: cmd("terminal.closeAll")},
+			{Separator: true},
 			{Label: "Show Problems Panel", Run: func() { a.showPanelTab(panelProblems) }},
-			{Label: "New Terminal", Run: func() { a.toast("Terminal sessions arrive with the terminal milestone (P4)", toastInfo) }},
+			{Label: "Show Output Panel", Run: func() { a.showPanelTab(panelOutput) }},
+			{Label: "Show References Panel", Run: func() { a.showPanelTab(panelReferences) }},
+			{Label: "Toggle Bottom Panel", Hint: "Ctrl+K B", Run: cmd("panel.toggle")},
+			{Label: "Dock Panel Right", Radio: true, Checked: a.panelDock == "right", Run: cmd("panel.dockRight")},
+			{Label: "Dock Panel Bottom", Radio: true, Checked: a.panelDock != "right", Run: cmd("panel.dockBottom")},
+			{Label: "Move Panel Tab Left", Run: cmd("panel.moveTabLeft")},
+			{Label: "Move Panel Tab Right", Run: cmd("panel.moveTabRight")},
+			{Separator: true},
 			{Label: "Run Active File", Run: func() { a.toast("Tasks and test runners arrive with the toolchain milestone (P6)", toastInfo) }},
 		}
 	case "menu.help":

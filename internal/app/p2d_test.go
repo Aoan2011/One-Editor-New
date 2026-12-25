@@ -84,8 +84,8 @@ func TestPanelProblemsOutputInteraction(t *testing.T) {
 
 	// Clicking the Output tab switches tabs and focuses the panel.
 	renderRows(a, 120, 34)
-	if len(a.geom.panelTabRects) != 3 {
-		t.Fatalf("panel tab rects = %d", len(a.geom.panelTabRects))
+	if len(a.geom.panelTabRects) != 4 {
+		t.Fatalf("panel tab rects = %d, want 4 (Problems, Output, Terminal, References)", len(a.geom.panelTabRects))
 	}
 	tr := a.geom.panelTabRects[1]
 	clickAt(a, tr.X+1, tr.Y)
