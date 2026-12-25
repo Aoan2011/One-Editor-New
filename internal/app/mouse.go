@@ -30,6 +30,13 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 	if a.input != nil {
 		return
 	}
+	if btn&tcell.Button1 != 0 {
+		a.cancelTermForward()
+	}
+	// Terminal mouse reporting (SGR), link hover/click and pointer capture.
+	if a.handleTerminalMouse(mx, my, btn, mev.Modifiers()) {
+		return
+	}
 	if btn&tcell.Button1 != 0 && len(a.pendingKeys) > 0 {
 		a.clearPending()
 	}
@@ -155,6 +162,11 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 			} else {
 				a.sideSel = clampInt(a.sideSel+delta/3, 0, max(0, a.sideCount()-1))
 			}
+			return
+		}
+		if t != nil && t.Term != nil {
+			a.focus = focusEditor
+			a.terminalScrollBy(delta)
 			return
 		}
 		if t != nil {
@@ -316,6 +328,21 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 			}
 			t = a.ActiveTab()
 		}
+	}
+	// Editor-hosted terminal tab: local selection / scrollbar handling.
+	if t != nil && t.Term != nil {
+		body := Rect{X: a.geom.editorX, Y: a.geom.editorY, W: a.geom.editorW, H: a.geom.editorH}
+		if body.Contains(mx, my) {
+			a.focus = focusEditor
+			if t.Term.scrollRect.W > 0 && t.Term.scrollRect.Contains(mx, my) {
+				a.termScrollDrag = true
+				a.scrollTerminalToBar(my)
+				return
+			}
+			a.startTermSelectionFor(t.Term, mx, my)
+			return
+		}
+		return
 	}
 	// Editor text area.
 	body := Rect{X: a.geom.editorX, Y: a.geom.bodyY, W: a.geom.editorW, H: a.geom.bodyH}

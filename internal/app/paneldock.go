@@ -1,11 +1,6 @@
 package app
 
-import (
-	"github.com/gdamore/tcell/v3"
-
-	"github.com/one-editor-new/one-editor-new/internal/terminal"
-	"github.com/one-editor-new/one-editor-new/internal/ui"
-)
+import ()
 
 // panelWidthFor returns the panel width in columns for a right-docked panel
 // inside an editor area of availW columns.
@@ -176,38 +171,6 @@ func (a *App) applyRestoredPanel() {
 	a.focus = focusEditor
 }
 
-// forwardTerminalMouseClick forwards a press to the program when it enabled
-// mouse tracking. It reports true when the event was consumed by the program
-// (so local selection does not start). The full pointer handling lives in
-// terminal_links.go; this cheap wrapper handles the press cell.
-func (a *App) forwardTerminalMouseClick(mx, my int, btn tcell.ButtonMask, mods tcell.ModMask) bool {
-	tab := a.activeTerm()
-	if tab == nil || tab.sess == nil || tab.exited {
-		return false
-	}
-	active, _, _ := tab.sess.MouseTracking()
-	if !active {
-		return false
-	}
-	if mx < a.geom.termTextX || my < a.geom.termTextY || a.geom.termCols < 1 || a.geom.termRows < 1 {
-		return false
-	}
-	col := clampInt(mx-a.geom.termTextX, 0, a.geom.termCols-1) + 1
-	row := clampInt(my-a.geom.termTextY, 0, a.geom.termRows-1) + 1
-	var button terminal.MouseButton
-	switch {
-	case btn&tcell.Button1 != 0:
-		button = terminal.MouseLeft
-	case btn&tcell.Button2 != 0:
-		button = terminal.MouseMiddle
-	case btn&tcell.Button3 != 0:
-		button = terminal.MouseRight
-	default:
-		return false
-	}
-	return tab.sess.SendMouse(col, row, button, terminal.MousePress, mods)
-}
-
 // panelTabAtPoint returns the panel tab index under (mx,my), or -1.
 func (a *App) panelTabAtPoint(mx, my int) int {
 	if !a.panelVisible {
@@ -220,5 +183,3 @@ func (a *App) panelTabAtPoint(mx, my int) int {
 	}
 	return -1
 }
-
-var _ = ui.Width

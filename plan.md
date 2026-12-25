@@ -1049,10 +1049,7 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   - `app/p4_test.go`：3 个测试（开关半屏/全屏/自定义高度/竖排标签/新建/重命名/方向键与 Ctrl 编码/粘贴与
     ctrlVPastes=off/Shift+PgUp/滚轮/滚动条点击与拖拽/任意键回 live/关闭全部/占位符+Enter 新建；选区复制/无选区 ^C/
     跨行选区/多标签独立选区/进程退出提示+Enter 重启；主题调色板接线）。`p2d_test` 终端占位文案更新。
-- **P4 仍待（后续批次）**：编辑器终端标签（T5-03）、快捷键转发/SendNextKey/`forwardShortcuts`/Ctrl+F6（T5-05）、
-  shell integration 接线与设置（T5-06，内核已备）、终端链接/折行 URL/OSC8/links.native（T5-07）、面板 dock right/
-  面板标签顺序持久化/References 与插件面板（T5-09）、Output 面板接入 LSP/debug/formatter/search 等多来源通道与
-  自动滚动（T5-10）、Apps 侧栏与 Open With/App 命令（T5-11/12）、进程组清理在 App 关闭流程的验收（T5-13，内核已备）。
+- **P4 仍待（后续批次）**：Apps 侧栏/Open With/App 命令（T5-11/12）与 T5 全矩阵最终验收。
 
 #### P4 第二批（一）：终端内核增强与结构化设置
 
@@ -1123,6 +1120,49 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 - **测试**：`p4_panel_test.go` 覆盖右侧停靠几何/终端行数/滚动条位置/切换回底部、标签右移左移与 state.json 持久化、
   `restoreVisibility` 开关、共享 OutputStore 五类通道渲染、长行折行、跟随/滚动/`f`/`c`/空态、References 查找注入/
   预览/键盘与鼠标跳转/空态/lsp 缺失日志、插件面板标签与面板标签右键菜单停靠；`p2d_test.go` 面板标签数 3→4。
+
+#### P4 第二批（四）：编辑器终端标签、快捷键转发、终端链接与鼠标上报
+
+- **编辑器终端标签（T5-03）**：`Tab.Term *termTab` + 空 scratch `Buf`（`Lang="terminal"`）；`termTab` 扩展
+  `editorTab/cwd/editorName/icon/paddingX/keepOpen/appName/appKey/launch/closed` 与每标签视口几何
+  (`textX/textY/textCols/textRows/scrollRect`)；`spawnTerminal(termTabSpec)` 统一面板/编辑器启动，
+  `newEditorTerminalTab`、`panel.toggle`/`terminal.newInEditor` 命令与 Terminal 菜单；编辑器终端用
+  `drawTerminalContent` 共享渲染（主题 ANSI、光标、选区、滚动条、exited 提示），标签条显示终端/应用图标与名称，
+  状态栏 `TERMINAL` 模式徽标；终端聚焦时 `positionCursor` 隐藏外层光标。关闭标签（Ctrl+W/Close Others/Close All
+  Saved/Close All Tabs/removeTab）停止进程；进程退出自动关闭编辑器标签（"程序退出自动关闭"），`keepOpen` 时保留
+  输出并显示重启提示，Enter 重启同 launch；`terminal.moveToPanel`/`moveToEditor` 在面板与编辑器之间搬运同一会话
+  （保留名称、选区清空、关闭 split 时组回收）；编辑器标签右键菜单加 Rename Terminal…/Move Terminal to Panel/Kill
+  Terminal；退出编辑器 `Run` 时 `closeAllTerminalSessions` 兜底清理全部会话（T5-13）。
+- **快捷键转发（T5-05）**：`keymap` 新增 `terminal.sendNextKey`（`ctrl+k`，`when terminalFocus`）、
+  `terminal.toggleShortcutForwarding`（`ctrl+f6`）与 `WhenTerminalFocus`；`keyContext` 增加 terminalFocus 且
+  editorTextFocus 排除终端标签；`keyContextForTerminal` 屏蔽编辑器/侧栏作用域。`handleKey` 终端聚焦时走
+  `handleTerminalFocusedKey`：Ctrl+F6 两种模式均可用；Ctrl+K 武装后 Ctrl/Alt/Super 组合直接按终端编码发送
+  （绕过保留快捷键、终端本地剪贴板与滚动），普通/Shift 键先用该前缀解析全局和弦（命中则运行），否则仅发送续键
+  （如 Ctrl+K K 发送 `k`、Ctrl+K L 发送 `l`）；`forwardShortcuts` 开启时除 Ctrl+F6 外全部按键交给
+  `handleTerminalKey`（保留本地粘贴与 Shift+PgUp/PgDn）；默认下全局单和弦优先、编辑器作用域命令/前缀透传
+  （Ctrl+D/Z/Left 等）。点击/切换标签/分组/面板/打开浮层/清 pending 取消武装；`forwardOverride` 实现 Ctrl+F6
+  会话级切换（不改保存默认、无关设置变更保留、保存默认变更时 reloadSettings 清除）。
+- **keyboard.modifierKey**：`chordForEvent` 按 `control`/`control+super`/`super` 把物理 Ctrl/Super 映射到
+  Ctrl 绑定（定义不变），findbar/主键路由改用该策略。
+- **终端剪贴板 Super 边角（T5-04）**：`ModifierSuper` 时 Super+V/Super+Shift+V 粘贴（即使 `ctrlVPastes=false`）、
+  Super+C 有选区复制/无选区不发送中断；Ctrl+C 无选区仍发 `^C`；粘贴清选区并回 live；`EncodeKey` 支持
+  Ctrl+Alt 等组合与 F1–F12 既有编码。
+- **鼠标上报（T5-04/05）**：`terminal.SendMouse` 支持 SGR/SGR_PIXELS 与 legacy 编码、滚轮上下左右、拖拽/移动
+  （VT200/DRAG/ANY 由 xterm-go 过滤）、修饰键（Shift/Alt/Ctrl）与释放；App `handleTerminalMouse` 仅对 SGR 编码
+  进行转发/指针捕获（按下后拖拽/释放跟踪、离开网格钳制），非 SGR 保持本地选择/滚动；Ctrl/Super+click 优先链接，
+  无链接时保持本地选择；滚轮在 SGR 下上报否则本地滚动；ANY 模式移动上报。
+- **终端链接（T5-07）**：`termlink.go` 采样可见视口（含 wrapped 行与 OSC8 扩展属性）检测三类链接：OSC 8 显式
+  目标（优先级最高，校验 scheme/host、拒绝 javascript/相对/控制字符）、跨行折行 HTTP(S) URL（括号/尾随标点
+  平衡裁剪）、相对/绝对文件路径 + `:line(:col)`（按终端 cwd 解析并 `os.Stat` 校验文件）；Ctrl+click（或
+  modifierKey 允许时 Super+click）打开文件到行列/浏览器（`openURLFunc` 可注入），Ctrl 悬停添加下划线
+  (`termLinkHover` 按缓冲绝对行列记录)。`links.native` 开启时把 OSC8 目标与检测到的普通 HTTP(S) URL 作为 cell
+  Style.Url 输出（OSC 8 转发给外层终端），不本地打开网页、不把 OSC8 标签当文件路径；本地 `file://` OSC8 目标在
+  回退模式下本地打开；纯文件路径在两种模式下都能在编辑器打开。链接命中优先于 SGR 鼠标转发。
+- **测试**：`p4_terminal_test.go` 覆盖编辑器终端渲染/输入/重命名/跨分屏移动/面板往返/关闭杀进程/退出自动关闭/
+  keepOpen 重启、全局与编辑器作用域快捷键分流/Ctrl+K 续键与强制键/点击取消/`forwardShortcuts` 直通与本地粘贴
+  滚动/Ctrl+F6 会话切换与设置重载、Super 粘贴复制/Super 模式修饰键、编辑器终端文件链接悬停下划线与跳转/折行
+  URL/OSC8 优先级与 file:///native 转发、SGR 点击拖拽滚轮修饰键/Ctrl+click 本地选择/非 SGR 回退、ttt 预设
+  Ctrl+K P 与 Ctrl+K Ctrl+P。
 
 - 验收：真实 shell（bash/zsh/fish 或可用的 Windows shell）交互测试；VT 转义夹具与 PTY 集成测试；T5 编号勾选。
 

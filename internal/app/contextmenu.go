@@ -282,7 +282,11 @@ func (a *App) openTabContextMenu(tab *Tab, gi int, mx, my int) {
 		}})
 	}
 	if tab.Term != nil {
-		items = append(items, menuItem{Label: "Rename Terminal…", Run: a.renameTerminalPrompt})
+		items = append(items,
+			menuItem{Label: "Rename Terminal…", Run: a.renameTerminalPrompt},
+			menuItem{Label: "Move Terminal to Panel", Run: a.moveTerminalToPanel},
+			menuItem{Label: "Kill Terminal", Hint: "Ctrl+W", Run: a.closeTerminalCommand},
+		)
 	}
 	a.openContextMenu(tabName(tab), items, mx, my)
 }

@@ -356,7 +356,13 @@ func (a *App) openKeybindingsJSON() {
 // reloadSettings re-reads user and workspace settings from disk and applies
 // them to the running editor.
 func (a *App) reloadSettings() {
+	prevForward := a.cfg.Terminal.ForwardShortcutsOn()
 	a.cfg = config.LoadScoped(a.root)
+	if a.cfg.Terminal.ForwardShortcutsOn() != prevForward {
+		// A changed saved default replaces the per-session Ctrl+F6 override.
+		a.forwardOverride = nil
+	}
+	a.applyAppTerminalSettings()
 	a.th = theme.Load(a.cfg.Theme)
 	a.keyres = a.loadKeymap()
 	a.applyAutoFlags()

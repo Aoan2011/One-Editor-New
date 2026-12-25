@@ -30,8 +30,10 @@ func (a *App) keyContext() keymap.Context {
 	modal := a.palette != nil || a.input != nil || a.form != nil || a.findBar != nil
 	ctx := keymap.Context{
 		keymap.WhenInQuickInput:    modal,
-		keymap.WhenEditorTextFocus: a.focus == focusEditor && t != nil && !modal && a.pendingApproval() == nil,
+		keymap.WhenEditorTextFocus: a.focus == focusEditor && t != nil && t.Term == nil && !modal && a.pendingApproval() == nil,
 		keymap.WhenSidebarFocus:    a.focus == focusExplorer && !modal,
+		keymap.WhenPanelFocus:      a.focus == focusPanel && !modal,
+		keymap.WhenTerminalFocus:   a.terminalFocused() && !modal,
 		"hasSelection":             t != nil && t.Buf.HasSelection(),
 	}
 	if t != nil {
@@ -40,10 +42,27 @@ func (a *App) keyContext() keymap.Context {
 	return ctx
 }
 
-// clearPending drops any half-entered chord and its hint overlay.
+// keyContextForTerminal builds a context for terminal-focused shortcut
+// resolution: editor- and sidebar-scoped bindings are excluded so chords that
+// would edit a hidden buffer reach the shell instead.
+func (a *App) keyContextForTerminal() keymap.Context {
+	ctx := a.keyContext()
+	ctx[keymap.WhenEditorTextFocus] = false
+	ctx[keymap.WhenSidebarFocus] = false
+	ctx[keymap.WhenInQuickInput] = false
+	ctx[keymap.WhenTerminalFocus] = true
+	ctx[keymap.WhenMultipleCursors] = false
+	ctx["hasSelection"] = false
+	ctx[keymap.WhenPanelFocus] = a.focus == focusPanel && a.panelTabKind() == panelTerminal
+	return ctx
+}
+
+// clearPending drops any half-entered chord, its hint overlay and any armed
+// terminal shortcut forwarding.
 func (a *App) clearPending() {
 	a.pendingKeys = nil
 	a.whichKey = nil
+	a.cancelTermForward()
 }
 
 // hintEntries converts resolver hints into which-key entries.
@@ -123,7 +142,18 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 	if a.comp != nil && a.handleCompletionKey(ev) {
 		return
 	}
-	if chord, ok := chordFromEvent(ev); ok && a.handleChord(chord) {
+	// Terminal focus routes keys through the forwarding rules: global
+	// shortcuts/chords take priority (editor-scoped chords are excluded) unless
+	// terminal.forwardShortcuts forwards them directly; Ctrl+K arms Send Next
+	// Key, and terminal-local clipboard/scroll handling runs last.
+	if a.terminalFocused() {
+		a.handleTerminalFocusedKey(ev)
+		return
+	}
+	if a.termForwardArmed {
+		a.termForwardArmed = false
+	}
+	if chord, ok := a.chordForEvent(ev); ok && a.handleChord(chord) {
 		return
 	}
 	if len(a.pendingKeys) > 0 {

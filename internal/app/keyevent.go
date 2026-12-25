@@ -122,3 +122,37 @@ func modifierChord(ch keymap.Chord) bool {
 	}
 	return !ch.IsRune() || ch.Key == "escape"
 }
+
+// chordForEvent converts ev to a keymap chord applying keyboard.modifierKey:
+// "control" maps physical Ctrl, "control+super" accepts Ctrl or Super/Cmd for
+// Ctrl-bound shortcuts, and "super" maps Super/Cmd instead of Ctrl. Binding
+// definitions stay unchanged.
+func (a *App) chordForEvent(ev *tcell.EventKey) (keymap.Chord, bool) {
+	ch, ok := chordFromEvent(ev)
+	if !ok {
+		return ch, false
+	}
+	mode := a.cfg.Keyboard.ModifierKey
+	if mode == "" || mode == "control" {
+		return ch, true
+	}
+	physCtrl := ch.Mods&keymap.ModCtrl != 0 || (ev.Key() >= tcell.KeyCtrlA && ev.Key() <= tcell.KeyCtrlZ) ||
+		(ev.Key() == tcell.KeyRune && ev.Modifiers()&tcell.ModCtrl != 0)
+	physSuper := ch.Mods&keymap.ModMeta != 0 || ev.Modifiers()&tcell.ModMeta != 0
+	canonCtrl := false
+	switch mode {
+	case "control+super":
+		canonCtrl = physCtrl || physSuper
+	case "super":
+		canonCtrl = physSuper
+	}
+	if canonCtrl {
+		ch.Mods |= keymap.ModCtrl
+	} else {
+		ch.Mods &^= keymap.ModCtrl
+	}
+	if physSuper && canonCtrl {
+		ch.Mods &^= keymap.ModMeta
+	}
+	return ch, true
+}

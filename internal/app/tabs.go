@@ -76,6 +76,7 @@ func (a *App) removeTabAt(idx int) {
 		return
 	}
 	t := a.tabs[idx]
+	a.detachTabTerminal(t)
 	a.lspClose(t)
 	a.tabs = append(a.tabs[:idx], a.tabs[idx+1:]...)
 	if a.active >= len(a.tabs) {
@@ -126,6 +127,7 @@ func (a *App) closeOtherTabs() {
 			kept = append(kept, tab)
 			continue
 		}
+		a.detachTabTerminal(tab)
 		a.lspClose(tab)
 		a.rememberClosed(tab)
 	}
@@ -159,6 +161,7 @@ func (a *App) closeAllTabsCmd() {
 			kept = append(kept, tab)
 			continue
 		}
+		a.detachTabTerminal(tab)
 		a.lspClose(tab)
 		a.rememberClosed(tab)
 	}
@@ -194,6 +197,7 @@ func (a *App) closeAllSavedTabs() {
 			kept = append(kept, tab)
 			continue
 		}
+		a.detachTabTerminal(tab)
 		a.lspClose(tab)
 		a.rememberClosed(tab)
 		closed++

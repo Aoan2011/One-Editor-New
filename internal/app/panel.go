@@ -366,6 +366,7 @@ func (a *App) selectPanelTab(tab int) {
 		a.panelSel = 0
 		a.panelScroll = 0
 	}
+	a.cancelTermForward()
 	def := defs[tab]
 	switch def.Kind {
 	case panelOutput:
@@ -640,11 +641,8 @@ func (a *App) handlePanelMouse(mx, my int, btn tcell.ButtonMask, mods tcell.ModM
 			a.scrollTerminalToBar(my)
 			return
 		}
-		// Text area: focus and start a selection (or report the mouse to the
-		// program when it enabled mouse tracking).
-		if a.forwardTerminalMouseClick(mx, my, btn, mods) {
-			return
-		}
+		// Text area: focus and start a local selection. SGR mouse reporting
+		// was already handled by handleTerminalMouse before panel dispatch.
 		a.startTermSelection(mx, my)
 		return
 	}

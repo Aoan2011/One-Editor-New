@@ -35,6 +35,10 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect, focused bool) {
 	if t == nil || r.W <= 0 || r.H <= 0 {
 		return
 	}
+	if t.Term != nil {
+		a.drawTerminalContent(c, t.Term, r, focused && a.focus == focusEditor, a.termPaddingFor(t.Term), focused && a.focus == focusEditor)
+		return
+	}
 	b := t.Buf
 	total := b.LineCount()
 	numW := 0

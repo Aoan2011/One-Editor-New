@@ -15,6 +15,7 @@ const (
 	WhenInMenu          = "inMenu"
 	WhenSidebarFocus    = "sidebarFocus"
 	WhenPanelFocus      = "panelFocus"
+	WhenTerminalFocus   = "terminalFocus"
 	WhenMultipleCursors = "multipleCursors"
 )
 
@@ -55,6 +56,8 @@ func vscodeBindings() []Binding {
 	bind(&t, "ctrl+t", "terminal.toggle", "")
 	bind(&t, "alt+t", "terminal.fullscreen", "")
 	bind(&t, "ctrl+k t", "terminal.new", "")
+	bind(&t, "ctrl+k", "terminal.sendNextKey", WhenTerminalFocus)
+	bind(&t, "ctrl+f6", "terminal.toggleShortcutForwarding", "")
 	bind(&t, "ctrl+,", "settings.openUI", "")
 	bind(&t, "f6", "focus.nextGroup", "")
 	bind(&t, "shift+f6", "focus.prevGroup", "")
@@ -277,6 +280,8 @@ func tttBindings() []Binding {
 	bind(&t, "ctrl+t", "terminal.toggle", "")
 	bind(&t, "alt+t", "terminal.fullscreen", "")
 	bind(&t, "ctrl+k t", "terminal.new", "")
+	bind(&t, "ctrl+k", "terminal.sendNextKey", WhenTerminalFocus)
+	bind(&t, "ctrl+f6", "terminal.toggleShortcutForwarding", "")
 	// Menus.
 	bind(&t, "alt+f", "menu.file", "")
 	bind(&t, "alt+e", "menu.edit", "")

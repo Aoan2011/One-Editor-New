@@ -70,6 +70,7 @@ type InputBox struct {
 }
 
 func (a *App) openInput(title, initial string, onSubmit func(string)) {
+	a.cancelTermForward()
 	a.input = &InputBox{Input: quickinput.NewInput(title, initial), OnSubmit: onSubmit}
 	a.whichKey = nil
 }
@@ -186,6 +187,7 @@ func (a *App) openPalette(title, kind string, items []PaletteItem) {
 // setPalette replaces the active palette and drops any other overlay.
 func (a *App) setPalette(p *Palette) {
 	a.cancelSearch()
+	a.cancelTermForward()
 	a.palette = p
 	a.whichKey = nil
 	a.comp = nil

@@ -9,9 +9,7 @@ import (
 )
 
 // drawTerminalPanel paints the Terminal panel body: a vertical tab bar on the
-// left edge, the active terminal's viewport with theme-mapped ANSI colours,
-// cursor block, selection highlight and a scrollbar column in the normal
-// buffer.
+// left edge and the active terminal's viewport below.
 func (a *App) drawTerminalPanel(c *ui.Canvas, r Rect) {
 	th := a.th
 	a.geom.termTabRects = a.geom.termTabRects[:0]
@@ -72,7 +70,32 @@ func (a *App) drawTerminalPanel(c *ui.Canvas, r Rect) {
 		c.Put(view.X+2, view.Y, max(0, view.W-4), "No terminal selected", th.SidebarMuted.Background(th.Mantle))
 		return
 	}
+	a.drawTerminalContent(c, tab, view, a.focus == focusPanel, a.termPaddingFor(tab), true)
+}
 
+// drawTerminalContent paints one terminal session into view: theme-mapped
+// ANSI colours, cursor block, selection highlight, scrollbar in the normal
+// buffer and the exited hint. Per-tab geometry (text rect and scrollbar) is
+// always recorded on tab; the shared geometry used by legacy panel hit testing
+// is recorded when record is true.
+func (a *App) drawTerminalContent(c *ui.Canvas, tab *termTab, view Rect, focused bool, pad int, record bool) {
+	th := a.th
+	if tab != nil {
+		tab.textX, tab.textY, tab.textCols, tab.textRows = 0, 0, 0, 0
+		tab.scrollRect = Rect{}
+	}
+	if record {
+		a.geom.termTextX, a.geom.termTextY = 0, 0
+		a.geom.termCols, a.geom.termRows = 0, 0
+		a.geom.termScrollRect = Rect{}
+	}
+	if view.W <= 0 || view.H <= 0 {
+		return
+	}
+	if tab == nil || tab.sess == nil {
+		c.Put(view.X+2, view.Y, max(0, view.W-4), "No terminal session.", th.SidebarMuted.Background(th.Mantle))
+		return
+	}
 	// Determine alternate-screen / scrollback state first so padding and the
 	// scrollbar column can be sized correctly.
 	alt := false
@@ -89,7 +112,6 @@ func (a *App) drawTerminalPanel(c *ui.Canvas, r Rect) {
 	if avail < 2 {
 		avail = view.W
 	}
-	pad := a.cfg.Terminal.PaddingX
 	if pad < 0 {
 		pad = 0
 	}
@@ -112,15 +134,31 @@ func (a *App) drawTerminalPanel(c *ui.Canvas, r Rect) {
 		c.Fill(view.X, view.Y, fillW, view.H, baseStyle)
 	}
 	textX := view.X + pad
-	a.geom.termTextX, a.geom.termTextY = textX, view.Y
-	a.geom.termCols, a.geom.termRows = cols, rows
-	focused := a.focus == focusPanel
+	tab.textX, tab.textY, tab.textCols, tab.textRows = textX, view.Y, cols, rows
+	if record {
+		a.geom.termTextX, a.geom.termTextY = textX, view.Y
+		a.geom.termCols, a.geom.termRows = cols, rows
+	}
 	sel := a.termSel
 	if sel != nil && sel.tab != tab {
 		sel = nil
 	}
 	invertSel := a.cfg.Terminal.SelectionStyle == "invert"
 	thumbLines := 0
+	nativeLinks := a.cfg.LinksNativeOn()
+	hover := a.termLinkHover
+	// links.native: forward detected plain HTTP(S) URLs as OSC 8 too (explicit
+	// OSC 8 cells carry their own target below).
+	nativeURLs := map[[2]int]string{}
+	if nativeLinks {
+		for _, l := range a.terminalLinks(tab) {
+			if l.kind == termLinkURL {
+				for cell := range l.cells {
+					nativeURLs[cell] = l.uri
+				}
+			}
+		}
+	}
 	tab.sess.View(func(v terminal.View) {
 		scratch := xterm.NewCellData()
 		cx, cy, cursorVisible := v.Cursor()
@@ -139,6 +177,24 @@ func (a *App) drawTerminalPanel(c *ui.Canvas, r Rect) {
 					ch = " "
 				}
 				st := terminal.StyleFor(scratch.AttributeData, pal)
+				// OSC 8 hyperlink metadata: native mode forwards the target to
+				// the outer terminal via a URL style; fallback mode underlines
+				// the hovered link instead.
+				if nativeLinks {
+					if uri := nativeURLs[[2]int{absLine, col}]; uri != "" {
+						st = st.Url(uri)
+					}
+					if scratch.Extended != nil {
+						if id := scratch.Extended.URLID(); id != 0 {
+							if ld := v.LinkData(id); ld != nil && ld.URI != "" && validOsc8URI(ld.URI) {
+								st = st.Url(ld.URI)
+							}
+						}
+					}
+				}
+				if hover != nil && hover.tab == tab && hover.underline && hover.cells[[2]int{absLine, col}] {
+					st = st.Underline(true)
+				}
 				selected := termCellSelected(absLine, col, w, sel)
 				if selected {
 					if invertSel {
@@ -167,10 +223,13 @@ func (a *App) drawTerminalPanel(c *ui.Canvas, r Rect) {
 			thumbLines = v.YBase()
 		}
 	})
-	// Block cursor when the real terminal cursor is visible over the panel.
+	// Scrollbar when the normal buffer is active.
 	if !alt && view.W > 0 {
 		trackX := view.X + view.W - 1
-		a.geom.termScrollRect = Rect{X: trackX, Y: view.Y, W: 1, H: rows}
+		tab.scrollRect = Rect{X: trackX, Y: view.Y, W: 1, H: rows}
+		if record {
+			a.geom.termScrollRect = tab.scrollRect
+		}
 		trackSt := th.SidebarMuted.Background(pal.Bg)
 		for y := 0; y < rows; y++ {
 			c.Set(trackX, view.Y+y, "│", trackSt)

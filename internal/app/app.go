@@ -293,6 +293,19 @@ type App struct {
 	termScrollDrag bool
 	termSel        *termSelection
 	newTermSession func(cols, rows int, onExit func(error)) (*terminal.Session, error)
+	// App process launches use newAppSession when injected by tests.
+	newAppSession func(command string, args []string, cwd string, cols, rows int, onExit func(error)) (*terminal.Session, error)
+	// Terminal mouse reporting drag state (SGR pointer capture).
+	termMouseDown bool
+	termMouseTab  *termTab
+	termMouseBtn  terminal.MouseButton
+	// Terminal shortcut forwarding: Ctrl+K send-next-key armed state and the
+	// per-session override set by Ctrl+F6 (resets when the saved default
+	// changes or the app restarts).
+	termForwardArmed bool
+	forwardOverride  *bool
+	// Hovered terminal link cells (Ctrl/Super hover underline).
+	termLinkHover *terminalLinkHover
 
 	// Recently closed file tabs (for Reopen Closed Tab).
 	closedStack []closedTab
@@ -482,6 +495,7 @@ func (a *App) Run() error {
 	}
 	defer a.CloseLSP()
 	defer a.ClosePlugins()
+	defer a.closeAllTerminalSessions()
 	defer a.saveSession()
 	for !a.quit {
 		a.draw()
@@ -547,7 +561,7 @@ func (a *App) positionCursor() {
 		return
 	}
 	t := a.tabs[a.active]
-	if t == nil {
+	if t == nil || t.Term != nil {
 		a.scr.ShowCursor(-1, -1)
 		return
 	}
@@ -695,6 +709,11 @@ func (a *App) closeActiveTab() {
 	if t == nil {
 		return
 	}
+	if t.Term != nil {
+		a.cancelTermForward()
+		a.removeTabObject(t, true, true)
+		return
+	}
 	if t.Buf.Doc.Dirty && a.pendingClose != t {
 		a.pendingClose = t
 		a.pendingAt = a.now()
@@ -777,6 +796,7 @@ func (a *App) nextTab(delta int) {
 	if len(a.tabs) < 2 {
 		return
 	}
+	a.cancelTermForward()
 	n := len(a.tabs)
 	a.active = ((a.active+delta)%n + n) % n
 	a.comp = nil
@@ -785,13 +805,23 @@ func (a *App) nextTab(delta int) {
 	a.autoRevealActive()
 }
 
-// closeAllTabs is used by tests.
-func (a *App) closeAllTabs() { a.tabs = nil; a.active = 0 }
+// closeAllTabs is used by tests; it stops any terminal sessions hosted by
+// the tabs first.
+func (a *App) closeAllTabs() {
+	for _, t := range a.tabs {
+		a.detachTabTerminal(t)
+	}
+	a.tabs = nil
+	a.active = 0
+}
 
 // tabName is the label shown in the bufferline and status line.
 func tabName(t *Tab) string {
 	if t == nil {
 		return ""
+	}
+	if t.Term != nil {
+		return t.Term.label()
 	}
 	if t.Buf.Doc.Path == "" {
 		base := "untitled"

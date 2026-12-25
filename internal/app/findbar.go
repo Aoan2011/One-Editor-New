@@ -248,7 +248,7 @@ func (a *App) handleFindKey(ev *tcell.EventKey) {
 	mods := ev.Modifiers()
 	// Ctrl+F / Ctrl+R / Ctrl+H switch focus or expand the replace row while
 	// preserving the query, options and replacement text.
-	if ch, ok := chordFromEvent(ev); ok && ch.Mods == keymap.ModCtrl {
+	if ch, ok := a.chordForEvent(ev); ok && ch.Mods == keymap.ModCtrl {
 		switch ch.Key {
 		case "f":
 			bar.Focus = 0

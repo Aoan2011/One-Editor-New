@@ -409,6 +409,9 @@ func (a *App) drawBufferlineIn(c *ui.Canvas, g *Group, focused bool, x, y, w, h 
 		if tab.Buf.Doc.Path == "" {
 			glyph, color = fileicons.File.Glyph, fileicons.File.Color
 		}
+		if tab.Term != nil {
+			glyph, color = terminalTabGlyph(tab.Term)
+		}
 		contentW := ui.Width(glyph) + 1 + ui.Width(base)
 		if tab.Pinned {
 			contentW += 2
@@ -517,17 +520,28 @@ func (a *App) drawBufferlineIn(c *ui.Canvas, g *Group, focused bool, x, y, w, h 
 func (a *App) modeBadge() (string, tcell.Style) {
 	th := a.th
 	switch {
-	case a.palette != nil || a.input != nil:
+	case a.palette != nil || a.input != nil || a.form != nil:
 		return " COMMAND ", th.ModeCommand
 	case a.focus == focusExplorer:
 		return a.sidebarModeLabel(), th.ModeExplorer
 	case a.focus == focusPanel:
 		return " PANEL ", th.ModeCommand
+	case a.focus == focusEditor && a.ActiveTab() != nil && a.ActiveTab().Term != nil:
+		return " TERMINAL ", th.ModeCommand
 	case a.ActiveTab() != nil && a.ActiveTab().Buf.HasSelection():
 		return " VISUAL ", th.ModeVisual
 	default:
 		return " INSERT ", th.ModeInsert
 	}
+}
+
+// terminalTabGlyph returns the tab-strip glyph and colour for a terminal tab
+// (per-app icon when configured, otherwise the terminal icon).
+func terminalTabGlyph(tt *termTab) (string, string) {
+	if tt != nil && tt.icon != "" {
+		return tt.icon, "green"
+	}
+	return "\uf120", "green"
 }
 
 // drawStatusline paints the pill status line on the last row.
@@ -550,7 +564,12 @@ func (a *App) drawStatusline(c *ui.Canvas) {
 	}
 
 	t := a.ActiveTab()
-	if t != nil && x < c.W-20 {
+	if t != nil && t.Term != nil && x < c.W-20 {
+		glyph, color := terminalTabGlyph(t.Term)
+		c.Set(x, y, glyph, a.iconStyle(color).Background(th.Mantle))
+		x += ui.Width(glyph) + 1
+		x = c.Put(x, y, max(0, c.W-x-36), t.Term.label(), th.StatusFile)
+	} else if t != nil && x < c.W-20 {
 		glyph, color := a.fileIcon(t.Buf.Doc.Path)
 		if t.Buf.Doc.Path == "" {
 			glyph, color = fileicons.File.Glyph, fileicons.File.Color

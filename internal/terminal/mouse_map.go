@@ -39,8 +39,17 @@ func mouseEventFor(col, row int, btn MouseButton, action MouseAction, mods tcell
 		ev.Button = xterm.MouseButtonWheel
 		// Wheel down is reported as button 65.
 		ev.Action = xterm.MouseActionDown
+	case MouseWheelLeft:
+		ev.Button = xterm.MouseButtonWheel
+		// Wheel left is reported as button 66.
+		ev.Action = xterm.MouseActionLeft
+	case MouseWheelRight:
+		ev.Button = xterm.MouseButtonWheel
+		// Wheel right is reported as button 67.
+		ev.Action = xterm.MouseActionRight
 	}
-	if btn != MouseWheelUp && btn != MouseWheelDown {
+	wheel := btn == MouseWheelUp || btn == MouseWheelDown || btn == MouseWheelLeft || btn == MouseWheelRight
+	if !wheel {
 		switch action {
 		case MouseRelease:
 			ev.Action = xterm.MouseActionUp

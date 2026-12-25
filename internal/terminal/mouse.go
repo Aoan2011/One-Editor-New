@@ -12,6 +12,8 @@ const (
 	MouseNone
 	MouseWheelUp
 	MouseWheelDown
+	MouseWheelLeft
+	MouseWheelRight
 )
 
 // MouseAction identifies the phase of a mouse event.

@@ -28,8 +28,11 @@ type Backend interface {
 
 // Options configures a terminal session.
 type Options struct {
-	Shell      string   // shell command line (empty = platform default)
-	Args       []string // extra arguments appended to the shell command
+	Shell string   // shell command line (empty = platform default)
+	Args  []string // extra arguments appended to the shell command
+	// Command launches an executable directly (used by Apps): it is not split
+	// as a command line and Args are passed verbatim, with no shell added.
+	Command    string
 	Cwd        string   // working directory (empty = process cwd)
 	Env        []string // environment (nil = os.Environ plus terminal defaults)
 	Cols, Rows int
@@ -83,12 +86,19 @@ func New(opts Options) (*Session, error) {
 	if opts.Scrollback == 0 {
 		opts.Scrollback = 1000
 	}
-	shell, args := ResolveShell(opts.Shell, opts.Args)
-	if shell == "" {
-		return nil, errors.New("terminal: no shell available")
-	}
-	if opts.ShellIntegration {
-		shell, args = IntegrateShell(shell, args)
+	var shell string
+	var args []string
+	if opts.Command != "" {
+		shell = opts.Command
+		args = append([]string(nil), opts.Args...)
+	} else {
+		shell, args = ResolveShell(opts.Shell, opts.Args)
+		if shell == "" {
+			return nil, errors.New("terminal: no shell available")
+		}
+		if opts.ShellIntegration {
+			shell, args = IntegrateShell(shell, args)
+		}
 	}
 	cols, rows := clampSize(opts.Cols, opts.Rows)
 	p, err := pty.New()

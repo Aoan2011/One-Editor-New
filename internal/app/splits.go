@@ -71,6 +71,7 @@ func (a *App) switchGroup(i int) {
 	if i < 0 || i >= len(a.groups) || i == a.activeGroup {
 		return
 	}
+	a.cancelTermForward()
 	a.syncGroup()
 	a.activeGroup = i
 	g := a.groups[i]
