@@ -682,7 +682,7 @@ P1 已实现并校验的贡献点：`commands`、`views`、`statusBarItems`、`t
 - 验收：键盘/鼠标分别完成 ttt editor.md 与 reference/keybindings.md 中全部编辑与分屏操作；
   快照覆盖各区域；`--safe-mode` 下基础编辑可用；T1/T2 全部编号勾选。
 
-#### P2 进度（2026-12-19，进行中）
+#### P2 进度（2026-12-20，已完成）
 
 已完成并有自动化测试（提交 `6bbdebe`、`7d7e110`、`7ce7a00`、`7b1b870`、`32b0646` 及本次文档提交）：
 
@@ -1217,39 +1217,39 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 | --- | --- | --- | --- | --- |
 | T1-01 | 非模态基础编辑（输入/删除/换行/Tab/保存） | 已有 | P2 | 回归测试保持全绿 |
 | T1-02 | 光标、选区、鼠标点选/拖选、Shift 扩展选区 | 已有 | P2 | 与 ttt editor.md 行为一致 |
-| T1-03 | 撤销/重做：合并输入、多光标/替换全部单步、Undo/Redo 命令 | 部分 | P2 | 多光标与替换全部各为单步 |
+| T1-03 | 撤销/重做：合并输入、多光标/替换全部单步、Undo/Redo 命令 | 完成（P2） | P2 | 多光标与替换全部各为单步 |
 | T1-04 | 剪贴板：系统剪贴板、Ctrl+C/X/V、全选、fullLineSelection 选项 | 已有 | P2 | 跨行选区含换行高亮单元（`internal/clipboard` + 内存回退；默认仅高亮换行 1 格，fullLineSelection 延伸右边缘） |
-| T1-05 | 多光标全套：Ctrl+D、Ctrl+K L 全选出现、Ctrl+K U 撤销游标、Alt+Click、Alt+Shift+↑/↓、Alt+Shift+←/→、Alt+Shift+I 按行拆分选区、状态栏 "N cursors"、Escape 折叠为单光标、撤销分组、软换行/折叠行跟随 | 无 | P2 | 每项有自动化测试；折叠行跳过 |
-| T1-06 | 行操作：Alt+↑/↓ 移动行或选区、Ctrl+K K 删除行、Ctrl+Enter 下方插行、插入上方行、复制行、Ctrl+K J 合并行 | 无 | P2 | 选区多行时整体移动/复制 |
-| T1-07 | 文本变换：大写/小写/标题大小写、升序/降序排序、反转、去重、修剪尾随空白、选区拆为多行 | 无 | P2 | 选区为空时作用于当前行/全文件（与 ttt 一致） |
-| T1-08 | 注释切换 Ctrl+/（当前行或选区，按语言配置注释符号） | 无 | P2 | 多语言注释符号来自语言配置 |
-| T1-09 | 单词导航/删除：Ctrl+←/→、Ctrl+Shift+←/→、Alt+Backspace、Alt+Delete、Ctrl+Delete、Ctrl+Home/End、Shift+Home/End、Home 先非空再列 0 | 部分 | P2 | Unicode 词边界与行尾行为 |
-| T1-10 | 括号匹配高亮、Ctrl+K M 跳转匹配括号、括号对配色开关与命名色 | 无 | P2 | 配色使用主题命名色 |
-| T1-11 | 代码折叠：缩进折叠 Ctrl+K [ 切换、Ctrl+K 0 全折叠、Ctrl+K 9 全展开、折叠行渲染 | 无 | P2 | 折叠后跳行/滚动/搜索定位正确 |
-| T1-12 | 软换行：wordWrap、wordWrapColumn、wordWrapBreak（word/character）、languageOverrides（Markdown 默认换行）、显示宽度计算、大文件阈值 | 无 | P2 | 每个字段独立解析：语言覆盖 > 全局 > 默认 |
-| T1-13 | 缓冲区查找替换条：Ctrl+F / Ctrl+R、替换行展开折叠且保留内容、Alt+C 大小写、Alt+R/Alt+X 正则、F3/Shift+F3、异步分批流式扫描与 Stop、`1/50+` 与 999999+ 上限、编辑/关闭取消、替换当前/全部替换单步撤销、单行选区预填 | 部分（仅原语） | P2 | 大文件扫描可中断；替换全部单步撤销 |
-| T1-14 | 跳转行 Ctrl+G（`:line` 输入） | 无 | P2 | 超出范围钳制并提示 |
-| T1-15 | 滚动命令：scrollLineUp/Down（保持光标）、scrollUp/Down（联动光标，scrollLines 或半屏）、可绑定键位 | 无 | P2 | 光标屏幕行保持 |
-| T1-16 | 外部文件变化：watcher、未修改自动重载、大文件 Reload 状态提示、未保存修改重载确认、autoReloadMaxMB | 无 | P2 | 外部写入自动刷新且不覆盖未保存 |
+| T1-05 | 多光标全套：Ctrl+D、Ctrl+K L 全选出现、Ctrl+K U 撤销游标、Alt+Click、Alt+Shift+↑/↓、Alt+Shift+←/→、Alt+Shift+I 按行拆分选区、状态栏 "N cursors"、Escape 折叠为单光标、撤销分组、软换行/折叠行跟随 | 完成（P2） | P2 | 每项有自动化测试；折叠行跳过 |
+| T1-06 | 行操作：Alt+↑/↓ 移动行或选区、Ctrl+K K 删除行、Ctrl+Enter 下方插行、插入上方行、复制行、Ctrl+K J 合并行 | 完成（P2） | P2 | 选区多行时整体移动/复制 |
+| T1-07 | 文本变换：大写/小写/标题大小写、升序/降序排序、反转、去重、修剪尾随空白、选区拆为多行 | 完成（P2） | P2 | 选区为空时作用于当前行/全文件（与 ttt 一致） |
+| T1-08 | 注释切换 Ctrl+/（当前行或选区，按语言配置注释符号） | 完成（P2） | P2 | 多语言注释符号来自语言配置 |
+| T1-09 | 单词导航/删除：Ctrl+←/→、Ctrl+Shift+←/→、Alt+Backspace、Alt+Delete、Ctrl+Delete、Ctrl+Home/End、Shift+Home/End、Home 先非空再列 0 | 完成（P2） | P2 | Unicode 词边界与行尾行为 |
+| T1-10 | 括号匹配高亮、Ctrl+K M 跳转匹配括号、括号对配色开关与命名色 | 完成（P2） | P2 | 配色使用主题命名色 |
+| T1-11 | 代码折叠：缩进折叠 Ctrl+K [ 切换、Ctrl+K 0 全折叠、Ctrl+K 9 全展开、折叠行渲染 | 完成（P2） | P2 | 折叠后跳行/滚动/搜索定位正确 |
+| T1-12 | 软换行：wordWrap、wordWrapColumn、wordWrapBreak（word/character）、languageOverrides（Markdown 默认换行）、显示宽度计算、大文件阈值 | 完成（P2） | P2 | 每个字段独立解析：语言覆盖 > 全局 > 默认 |
+| T1-13 | 缓冲区查找替换条：Ctrl+F / Ctrl+R、替换行展开折叠且保留内容、Alt+C 大小写、Alt+R/Alt+X 正则、F3/Shift+F3、异步分批流式扫描与 Stop、`1/50+` 与 999999+ 上限、编辑/关闭取消、替换当前/全部替换单步撤销、单行选区预填 | 完成（P2） | P2 | 大文件扫描可中断；替换全部单步撤销 |
+| T1-14 | 跳转行 Ctrl+G（`:line` 输入） | 完成（P2） | P2 | 超出范围钳制并提示 |
+| T1-15 | 滚动命令：scrollLineUp/Down（保持光标）、scrollUp/Down（联动光标，scrollLines 或半屏）、可绑定键位 | 完成（P2） | P2 | 光标屏幕行保持 |
+| T1-16 | 外部文件变化：watcher、未修改自动重载、大文件 Reload 状态提示、未保存修改重载确认、autoReloadMaxMB | 完成（P2） | P2 | 外部写入自动刷新且不覆盖未保存 |
 | T1-17 | 链接交互：Ctrl+悬停/点击、`path:line:col` 打开、HTTP(S) 浏览器打开、links.native（OSC8）、markdown/diff/terminal 共用设置 | 部分（编辑器完成，Markdown/diff/终端待接入） | P2/P4-P6 | 编辑区先验收，终端/diff 随阶段接入 |
 | T1-18 | 缩进与自动编辑：autoIndent（`{([`/`:` 增级）、autoDedent、auto closing、auto surround、`.editorconfig`、内容自动检测、缩进模式/大小状态栏切换 | 已有 | P2 | `.editorconfig` 夹具覆盖；状态栏点击切换缩进并单步撤销 |
 | T1-19 | 行号与当前行、gutter style（minimal/compact/extended）、行号开关、缩进参考线/首条高亮、尾随换行显示、语法高亮开关 | 部分（尾随换行/gutter/行号/参考线/语法开关已有；首条参考线高亮随 P8） | P2/P8 | 开关即时生效并写回设置 |
-| T1-20 | 大文件保护：关闭高亮阈值、只读/提示阈值、自动重载上限、编辑/滚动仍可用 | 部分 | P2 | 阈值可配置并有基准测试 |
+| T1-20 | 大文件保护：关闭高亮阈值、只读/提示阈值、自动重载上限、编辑/滚动仍可用 | 部分（保护已实现；阈值基准随 P10） | P2 | 阈值可配置并有基准测试 |
 | T1-21 | Markdown 预览/源切换：同标签切换、未保存内容实时渲染、滚动/选择/复制/折叠 details、rememberViewState、wrapWidth、源视图光标/滚动/选区/撤销保留、搜索跳转强制源视图 | 无 | P6 | T7-21 同项，P6 验收 |
-| T1-22 | 标签页：pin-on-reclick、pin 切换、Close/Close Others/Close All/Close All Saved、Reopen Closed、Move Left/Right、Next/Prev（Alt+./Alt+,）、拖拽排序、脏点、路径 pill、右键菜单 | 部分（基础 bufferline） | P2 | 关闭未保存确认；pin 规则与 ttt 一致 |
+| T1-22 | 标签页：pin-on-reclick、pin 切换、Close/Close Others/Close All/Close All Saved、Reopen Closed、Move Left/Right、Next/Prev（Alt+./Alt+,）、拖拽排序、脏点、路径 pill、右键菜单 | 完成（P2） | P2 | 关闭未保存确认；pin 规则与 ttt 一致 |
 | T1-23 | 标签栏样式：extended 三行 / hidden / auto-hide（悬停边缘展开）、More 菜单只留 Split Right/Down/Close Split | 已有（P2 提前交付；P8 主题快照回归） | P8 | 三种样式快照测试 |
 
 ### 12.2 T2 分屏与会话（→ P2）
 
 | 编号 | ttt 功能 | 现状 | 阶段 | 验收要点 |
 | --- | --- | --- | --- | --- |
-| T2-01 | 分屏编辑器：Split Right / Split Down、最多 16 个编辑组（含网格）、新组独立未命名占位文档编号、Close Split 合并 | 无 | P2 | 16 组布局快照；未编辑占位被打开文件替换 |
-| T2-02 | 共享文档多视图：同文件共享文本/撤销/保存状态，独立光标/选区/滚动；Open to the Side、Open Explorer File to Side、Move to Other Group | 无 | P2 | 两侧编辑同步、光标独立 |
-| T2-03 | 标签拖拽跨组/组内位置/拖到编辑区追加/移动保持 pin、未保存、撤销历史、视图位置；Esc 取消；移走最后标签删除空组 | 无 | P2 | 鼠标拖动与命令两种路径 |
-| T2-04 | 分隔线拖拽调大小、Split: Equalize Sizes、活动组边框高亮（可关） | 无 | P2 | 分隔线/第一列点击命中正确 |
-| T2-05 | 组焦点：Ctrl+K ←/→/↑/↓、F6/Shift+F6 循环编辑组/侧栏/面板、点击组 | 无 | P2 | 焦点循环顺序与 ttt 一致 |
-| T2-06 | 工作区会话恢复：restoreTabs 设置、sessions/ 目录、每会话最多 128 tabs/32 sessions/30 天清理、恢复布局/分隔/焦点组/标签/view 位置、不恢复 untitled/terminal/plugin tabs/undo、显式文件参数优先、Session: Clear Saved Tabs、关闭全部清空记录 | 无 | P2 | 重启恢复与清理夹具测试 |
-| T2-07 | 关闭/重开标签：Close Other Tabs / Close All Tabs / Close All Saved / Reopen Closed Tab | 无 | P2 | 重开栈行为 |
+| T2-01 | 分屏编辑器：Split Right / Split Down、最多 16 个编辑组（含网格）、新组独立未命名占位文档编号、Close Split 合并 | 完成（P2） | P2 | 16 组布局快照；未编辑占位被打开文件替换 |
+| T2-02 | 共享文档多视图：同文件共享文本/撤销/保存状态，独立光标/选区/滚动；Open to the Side、Open Explorer File to Side、Move to Other Group | 完成（P2） | P2 | 两侧编辑同步、光标独立 |
+| T2-03 | 标签拖拽跨组/组内位置/拖到编辑区追加/移动保持 pin、未保存、撤销历史、视图位置；Esc 取消；移走最后标签删除空组 | 完成（P2） | P2 | 鼠标拖动与命令两种路径 |
+| T2-04 | 分隔线拖拽调大小、Split: Equalize Sizes、活动组边框高亮（可关） | 完成（P2） | P2 | 分隔线/第一列点击命中正确 |
+| T2-05 | 组焦点：Ctrl+K ←/→/↑/↓、F6/Shift+F6 循环编辑组/侧栏/面板、点击组 | 完成（P2） | P2 | 焦点循环顺序与 ttt 一致 |
+| T2-06 | 工作区会话恢复：restoreTabs 设置、sessions/ 目录、每会话最多 128 tabs/32 sessions/30 天清理、恢复布局/分隔/焦点组/标签/view 位置、不恢复 untitled/terminal/plugin tabs/undo、显式文件参数优先、Session: Clear Saved Tabs、关闭全部清空记录 | 完成（P2） | P2 | 重启恢复与清理夹具测试 |
+| T2-07 | 关闭/重开标签：Close Other Tabs / Close All Tabs / Close All Saved / Reopen Closed Tab | 完成（P2） | P2 | 重开栈行为 |
 
 ### 12.3 T3 工作区、资源管理器与导航（→ P3）
 
@@ -1425,12 +1425,24 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 | T11-09 | 对齐验收门禁：§12 全部编号勾选、自动化测试优先、手工冒烟脚本编号化、未勾选不得发 v1.0 | 无 | P10 | 验收看板/清单 |
 | T11-10 | 文档与社区：README、截图/GIF、插件作者指南与 API 参考、快捷键帮助、ttt 对照文档 | 部分 | P10 | 文档站/README 完整 |
 
-### 12.12 当前已完成资产对照（P0/P1）
+### 12.12 当前已完成资产对照（P0–P4 第一批）
 
 - `已有`：`core`/`editor` 文档模型、撤销、选区、智能括号配对、CRLF/BOM 原子保存（T1-01/T1-02 等基础）；
   `internal/search`（rg + Go 回退）与工作区实时 grep 浮层（T4-01 原型）；`editor` 查找替换原语；
   `internal/plugin` P1 内核（清单/校验/权限/注册表/状态/发现/Lua 沙箱/管理器/输出/审批/安全模式，对应 T10 子集）；
   原型级语法、LSP 基础、Git 状态、Finder、主题引擎。
+- P2（已完成，T1/T2）：工作台壳层（菜单条 + 八套下拉菜单、活动栏与侧栏视图、底部面板、状态栏、辅助侧栏）、
+  `keymap` 键位系统与键位编辑 UI、命令注册表与命令面板、设置体系（用户/工作区/schema UI/损坏备份）、`quickinput`、
+  多光标、行操作、文本变换、注释切换、括号匹配与配色、折叠、软换行、查找替换条、跳转行、滚动命令、外部变化重载、
+  链接交互（编辑器）、自动缩进/包围/`.editorconfig`、大文件保护、标签（pin/close others/reopen/move/拖拽）、
+  分屏（最多 16 组、共享文档多视图、跨组拖拽、分隔拖拽）、会话恢复、Problems/Output 面板、系统剪贴板、`links.native`。
+- P3（已完成，T3/T4）：多根工作区与嵌套根独立、`.oen` 工作区文件、CLI 打开语义、Explorer（CRUD/Trash/永久删除/
+  compact/hidden/git-ignored/`/`筛选/Reveal/autoReveal/收藏/标题按钮）、快速打开（最近文件/`?` 帮助）、
+  命令面板 MRU、侧栏标题样式（label/label-icon/icon）、Search 侧栏（分组/选项/整词/内联 Include-Exclude/内联替换/
+  异步替换取消/跨根/折叠清除帮助命令/可配 debounce）、Git Clone、Outline 占位、单文件窗口、stdin/untitled。
+- P4 第一批（部分，T5）：`internal/terminal`（xterm-go + go-pty、Palette/键编码/Session/LoopbackBackend）、
+  `terminal.*` 设置与工作区 overlay、主题派生的 ANSI 16 色、终端面板（Ctrl+T 半屏 / Alt+T 全屏 / 竖排标签 /
+  新建重命名关闭 / 滚动条拖拽 / 滚轮与 Shift+PgUp/PgDn / 鼠标选区复制粘贴 / 退出重启 / padding_x）。余项见 §8 P4。
 - 迁移提示：P2 起把 `internal/app` 中硬编码的 LazyVim/Neovim 式交互（leader/which-key/grep 浮层等）替换为
   §6.3 默认键位 + `ttt` 键位预设；已提交的查找替换原语与搜索服务分别在 T1-13/T4 中复用；P1 夹具插件持续作为回归基线。
 
