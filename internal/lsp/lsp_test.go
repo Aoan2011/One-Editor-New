@@ -246,6 +246,17 @@ func main() {
 		t.Errorf("definition = %q:%d ok=%v, want main.go:6", defPath, defLine, ok)
 	}
 
+	// References on Hello include the declaration and call sites in main.go.
+	refs, rerr := client.References(context.Background(), mainPath, hoverLine, hoverCol, lines[hoverLine])
+	if rerr != nil || len(refs) < 2 {
+		t.Errorf("references = %+v err=%v, want at least declaration and call", refs, rerr)
+	}
+	for _, loc := range refs {
+		if filepath.Clean(loc.Path) != filepath.Clean(mainPath) {
+			t.Errorf("reference path = %q, want %q", loc.Path, mainPath)
+		}
+	}
+
 	// Introduce a type error and expect diagnostics.
 	broken := strings.Replace(src, "_ = g.Name", "var bad int = \"oops\"\n\t_ = g.Name", 1)
 	if err := client.DidChange(mainPath, broken, 2); err != nil {
