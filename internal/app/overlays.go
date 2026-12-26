@@ -169,7 +169,7 @@ type Palette struct {
 
 // newPalette builds a filtered quick-input list over items.
 func newPalette(title, kind string, items []PaletteItem) *Palette {
-	l := quickinput.NewList(title, kind, items, 200,
+	l := quickinput.NewList(title, kind, items, 500,
 		func(it PaletteItem) string { return it.matchText() },
 		func(it *PaletteItem, pos []int) { it.Positions = pos },
 	)

@@ -170,6 +170,7 @@ func (a *App) cycleSetting(key string) {
 	if !ok {
 		return
 	}
+	defer a.invalidateDiffViews()
 	cur, _ := config.GetSetting(a.cfg, key)
 	switch sc.Kind {
 	case config.KindBool:
@@ -402,6 +403,7 @@ func (a *App) openKeybindingsJSON() {
 func (a *App) reloadSettings() {
 	prevForward := a.cfg.Terminal.ForwardShortcutsOn()
 	a.cfg = config.LoadScoped(a.root)
+	a.invalidateDiffViews()
 	if a.cfg.Terminal.ForwardShortcutsOn() != prevForward {
 		// A changed saved default replaces the per-session Ctrl+F6 override.
 		a.forwardOverride = nil

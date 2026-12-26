@@ -311,6 +311,9 @@ func (a *App) handleEditorKey(ev *tcell.EventKey) {
 		return
 	}
 	b := t.Buf
+	if t.Diff != nil && a.handleDiffKey(ev, t) {
+		return
+	}
 	extend := ev.Modifiers()&tcell.ModShift != 0
 	if ev.Key() != tcell.KeyEscape {
 		t.freeScroll = false

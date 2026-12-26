@@ -1117,21 +1117,8 @@ func (a *App) showGitHelp() {
 	a.openPalette("Source Control Help", "git-help", items)
 }
 
-// Placeholders replaced by the diff/merge/PR batches.
-func (a *App) openDiffTabForChange(root int, rel string, staged bool) {
-	roots := a.workspaceRoots()
-	if root < 0 || root >= len(roots) {
-		return
-	}
-	if err := a.OpenPath(filepath.Join(roots[root], filepath.FromSlash(rel))); err != nil {
-		a.toast("Cannot open "+rel+": "+err.Error(), toastError)
-	}
-}
-
-func (a *App) openCommitDetailsView(root int, c git.Commit) {
-	a.toast("Commit details open with the diff view batch", toastInfo)
-}
-
+// openMergeConflict opens a conflicted file (the merge editor replaces this
+// in the conflict batch; for now it opens the file with its markers).
 func (a *App) openMergeConflict(full string) {
 	if err := a.OpenPath(full); err != nil {
 		a.toast("Cannot open "+full+": "+err.Error(), toastError)

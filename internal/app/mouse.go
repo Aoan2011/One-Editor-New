@@ -169,6 +169,12 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 			a.terminalScrollBy(delta)
 			return
 		}
+		if t != nil && t.Diff != nil {
+			a.focus = focusEditor
+			s := a.ensureDiff(t)
+			s.top = clampInt(s.top+delta/3, 0, max(0, len(s.display)-1))
+			return
+		}
 		if t != nil {
 			a.scrollTab(t, delta)
 		}
@@ -400,6 +406,16 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 			t.freeScroll = true
 		}
 		return
+	}
+	// Diff views handle their own rows, panes, gaps and controls.
+	if t != nil && t.Diff != nil {
+		view := Rect{X: a.geom.editorX, Y: a.geom.editorY, W: a.geom.editorW, H: a.geom.editorH}
+		if view.Contains(mx, my) {
+			a.focus = focusEditor
+			if a.handleDiffMouse(t, mx, my, btn) {
+				return
+			}
+		}
 	}
 	// Editor text area.
 	body := Rect{X: a.geom.editorX, Y: a.geom.bodyY, W: a.geom.editorW, H: a.geom.bodyH}

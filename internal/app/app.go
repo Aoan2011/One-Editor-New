@@ -607,6 +607,14 @@ func (a *App) positionCursor() {
 		a.scr.ShowCursor(-1, -1)
 		return
 	}
+	if t.Diff != nil {
+		if t.Diff.cursorValid {
+			a.scr.ShowCursor(t.Diff.cursorX, t.Diff.cursorY)
+		} else {
+			a.scr.ShowCursor(-1, -1)
+		}
+		return
+	}
 	x, y := a.bufferScreenPos(t, t.Buf.Cursor)
 	if x < a.geom.editorX+a.geom.gutterW || x >= a.geom.editorX+a.geom.editorW || y < a.geom.editorY || y >= a.geom.editorY+a.geom.editorH {
 		a.scr.ShowCursor(-1, -1)
@@ -875,6 +883,9 @@ func tabName(t *Tab) string {
 	if t.Term != nil {
 		return t.Term.label()
 	}
+	if t.Diff != nil {
+		return diffTabTitle(t)
+	}
 	if t.Buf.Doc.Path == "" {
 		base := "untitled"
 		if t.number > 0 {
@@ -892,6 +903,9 @@ func tabName(t *Tab) string {
 func (a *App) tabRel(t *Tab) string {
 	if t == nil {
 		return ""
+	}
+	if t.Diff != nil {
+		return diffTabTitle(t)
 	}
 	if t.Buf.Doc.Path == "" {
 		return "untitled"
@@ -1103,6 +1117,9 @@ func sameEntries(a, b map[string]git.Entry) bool {
 // version), the baseline ttt uses. Untracked files mark every line added;
 // unmerged files fall back to HEAD. Staging a file clears its gutter marks.
 func (a *App) updateGitDiff(t *Tab) {
+	if t != nil && t.Diff != nil {
+		t.Diff.valid = false
+	}
 	t.HasGit = false
 	t.GitDiff = git.LineDiff{}
 	if t.Buf.Doc.Path == "" {

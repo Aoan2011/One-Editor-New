@@ -22,6 +22,7 @@ func findSchema(key string) (config.SchemaEntry, bool) { return config.FindSchem
 
 // setEnumSetting assigns an enum schema value directly (menu radio items).
 func (a *App) setEnumSetting(key, val string) {
+	defer a.invalidateDiffViews()
 	switch key {
 	case "diffMode":
 		a.cfg.Editor.DiffMode = val

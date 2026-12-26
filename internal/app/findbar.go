@@ -118,6 +118,12 @@ func (a *App) startFindScan(bar *FindBar, jump bool) {
 	if t == nil {
 		return
 	}
+	if t.Diff != nil {
+		bar.seq++
+		bar.Err = ""
+		a.startDiffFindScan(bar, jump)
+		return
+	}
 	bar.seq++
 	seq := bar.seq
 	bar.Scanning = false
@@ -227,6 +233,11 @@ func (a *App) applyFindMatches(bar *FindBar, matches []editor.Match, truncated, 
 func (a *App) jumpToFindMatch(bar *FindBar, idx int) {
 	t := a.ActiveTab()
 	if t == nil || bar == nil || idx < 0 || idx >= len(bar.Matches) {
+		return
+	}
+	if t.Diff != nil {
+		bar.Index = idx
+		a.jumpDiffFindMatch(t, t.Diff, idx)
 		return
 	}
 	m := bar.Matches[idx]
@@ -367,6 +378,23 @@ func (a *App) stepFind(dir int) {
 		a.jumpToFindMatch(bar, idx)
 		return
 	}
+	if t != nil && t.Diff != nil {
+		if a.lastFind.query == "" {
+			a.openFindBar(false)
+			return
+		}
+		s := a.ensureDiff(t)
+		if len(s.findMatches) == 0 {
+			s.findMatches = diffSearchFiles(s, a.lastFind.query, a.lastFind.opts)
+			s.findIndex = -1
+		}
+		if len(s.findMatches) == 0 {
+			a.toast("No matches for \""+a.lastFind.query+"\"", toastInfo)
+			return
+		}
+		a.diffFindStep(dir)
+		return
+	}
 	if t == nil || a.lastFind.query == "" {
 		if t != nil {
 			a.openFindBar(false)
@@ -408,6 +436,10 @@ func (a *App) replaceCurrentMatch(bar *FindBar) {
 	if t == nil {
 		return
 	}
+	if t.Diff != nil {
+		a.toast("Replace is not available in diff views", toastInfo)
+		return
+	}
 	q := string(bar.Query)
 	if q == "" || bar.Index < 0 || bar.Index >= len(bar.Matches) {
 		if len(bar.Matches) == 0 {
@@ -432,6 +464,10 @@ func (a *App) replaceCurrentMatch(bar *FindBar) {
 func (a *App) replaceAllMatches(bar *FindBar) {
 	t := a.ActiveTab()
 	if t == nil {
+		return
+	}
+	if t.Diff != nil {
+		a.toast("Replace is not available in diff views", toastInfo)
 		return
 	}
 	q := string(bar.Query)
