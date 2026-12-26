@@ -68,6 +68,30 @@ type Theme struct {
 	GitDeleted          tcell.Style
 	GitUntracked        tcell.Style
 	GitRenamed          tcell.Style
+	GitConflict         tcell.Style
+
+	// Diff and merge conflict styles.
+	DiffAddedBg         tcell.Color
+	DiffRemovedBg       tcell.Color
+	DiffAddedGutterBg   tcell.Color
+	DiffRemovedGutterBg tcell.Color
+	DiffAddedFg         tcell.Style
+	DiffRemovedFg       tcell.Style
+	DiffAddedGutterNo   tcell.Style
+	DiffRemovedGutterNo tcell.Style
+	DiffAddedSign       tcell.Style
+	DiffRemovedSign     tcell.Style
+	DiffGap             tcell.Style
+	DiffGapEmph         tcell.Style
+	DiffHunkHeader      tcell.Style
+	DiffCurrentFg       tcell.Style
+	DiffCurrentBg       tcell.Style
+	DiffCurrentMarker   tcell.Style
+	DiffIncomingFg      tcell.Style
+	DiffIncomingBg      tcell.Style
+	DiffIncomingMarker  tcell.Style
+	Blame               tcell.Style
+	BlameAuthor         tcell.Style
 
 	// Bufferline tabs.
 	TabBar       tcell.Style
@@ -165,6 +189,38 @@ func fgbg(fgHex, bgHex string) tcell.Style {
 	return tcell.StyleDefault.Foreground(c(fgHex)).Background(c(bgHex))
 }
 
+// blendHex linearly mixes two #rrggbb colours (t=0 returns a, t=1 returns b).
+func blendHex(a, b string, t float64) string {
+	parse := func(h string) (int, int, int) {
+		h = strings.TrimPrefix(h, "#")
+		if len(h) != 6 {
+			return 0, 0, 0
+		}
+		v := func(i int) int {
+			n := 0
+			for _, r := range h[i : i+2] {
+				n *= 16
+				switch {
+				case r >= '0' && r <= '9':
+					n += int(r - '0')
+				case r >= 'a' && r <= 'f':
+					n += int(r-'a') + 10
+				case r >= 'A' && r <= 'F':
+					n += int(r-'A') + 10
+				}
+			}
+			return n
+		}
+		return v(0), v(2), v(4)
+	}
+	r1, g1, b1 := parse(a)
+	r2, g2, b2 := parse(b)
+	mix := func(x, y int) int {
+		return int(float64(x)*(1-t) + float64(y)*t + 0.5)
+	}
+	return fmt.Sprintf("#%02x%02x%02x", mix(r1, r2), mix(g1, g2), mix(b1, b2))
+}
+
 // Build derives every style from a palette.
 func Build(name string, p Palette) *Theme {
 	t := &Theme{Name: name, P: p}
@@ -185,6 +241,33 @@ func Build(name string, p Palette) *Theme {
 	t.GitDeleted = fg(p.Red)
 	t.GitUntracked = fg(p.Blue)
 	t.GitRenamed = fg(p.Sapphire)
+	t.GitConflict = fg(p.Peach)
+
+	addBg := blendHex(p.Base, p.Green, 0.18)
+	remBg := blendHex(p.Base, p.Red, 0.18)
+	addGut := blendHex(p.Base, p.Green, 0.30)
+	remGut := blendHex(p.Base, p.Red, 0.30)
+	curBg := blendHex(p.Base, p.Green, 0.15)
+	incBg := blendHex(p.Base, p.Blue, 0.15)
+	t.DiffAddedBg, t.DiffRemovedBg = c(addBg), c(remBg)
+	t.DiffAddedGutterBg, t.DiffRemovedGutterBg = c(addGut), c(remGut)
+	t.DiffAddedFg = fgbg(p.Green, addBg)
+	t.DiffRemovedFg = fgbg(p.Red, remBg)
+	t.DiffAddedGutterNo = fgbg(p.Green, addGut)
+	t.DiffRemovedGutterNo = fgbg(p.Red, remGut)
+	t.DiffAddedSign = fgbg(p.Green, addGut)
+	t.DiffRemovedSign = fgbg(p.Red, remGut)
+	t.DiffGap = fgbg(p.Overlay0, p.Mantle)
+	t.DiffGapEmph = fgbg(p.Yellow, p.Mantle)
+	t.DiffHunkHeader = fgbg(p.Blue, blendHex(p.Mantle, p.Blue, 0.12))
+	t.DiffCurrentBg = fgbg(p.Green, curBg)
+	t.DiffCurrentFg = fg(p.Green)
+	t.DiffCurrentMarker = fgbg(p.Green, blendHex(p.Base, p.Green, 0.30))
+	t.DiffIncomingBg = fgbg(p.Blue, incBg)
+	t.DiffIncomingFg = fg(p.Blue)
+	t.DiffIncomingMarker = fgbg(p.Blue, blendHex(p.Base, p.Blue, 0.30))
+	t.Blame = fgbg(p.Overlay1, p.Mantle)
+	t.BlameAuthor = fgbg(p.Subtext0, p.Mantle)
 
 	t.TabBar = fgbg(p.Overlay1, p.Mantle)
 	t.TabActive = fgbg(p.Lavender, p.Base).Bold(true)

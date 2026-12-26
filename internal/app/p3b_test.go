@@ -390,11 +390,18 @@ func TestMultiRootGitFollowsActiveTabAndChangesGrouping(t *testing.T) {
 		}
 	}
 	// Activating the repo-two file row opens its absolute path.
-	for i, e := range entries {
-		if !e.Header && e.Root == 1 {
+	model := a.changeModel()
+	activated := false
+	for i, r := range model {
+		if r.kind == changeFile && r.root == 1 {
+			a.sideSel = i
 			a.activateSideRow(i)
+			activated = true
 			break
 		}
+	}
+	if !activated {
+		t.Fatalf("repo-two file row missing from model: %+v", model)
 	}
 	if tb := a.ActiveTab(); tb == nil || tb.Buf.Doc.Path != filepath.Join(r2, "a.txt") {
 		t.Fatalf("activateSideRow opened %+v", a.ActiveTab())

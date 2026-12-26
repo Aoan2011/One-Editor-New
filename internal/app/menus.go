@@ -259,6 +259,8 @@ func (a *App) menuItemsFor(id string) []menuItem {
 			{Label: "Toggle Syntax Highlighting", Run: cmd("view.toggleSyntaxHighlight")},
 			{Label: "Open Web Links in Outer Terminal", Run: func() { a.cycleSetting("linksNative") }},
 			{Label: "Menu Bar", Run: func() { a.cycleSetting("showMenuBar") }},
+			{Label: "Diff Views", Submenu: a.diffOptionsMenu()},
+			{Label: "Git Files", Submenu: a.gitFilesOptionsMenu()},
 			{Label: "Change Indentation…", Run: cmd("editor.changeIndentation")},
 			{Label: "Open Settings (JSON)", Run: cmd("settings.openJSON")},
 		}

@@ -159,33 +159,57 @@ func TestChangesAndRunSidebarViews(t *testing.T) {
 	a.showSidebarView(sidebarChanges)
 	// Inject a deterministic change list after refreshGit ran.
 	a.branch = "main"
+	a.isGit = true
 	a.gitEntries = map[string]git.Entry{
-		"main.go":   {Code: 'M'},
-		"README.md": {Code: '?'},
+		"main.go":   {Code: 'M', Y: 'M'},
+		"README.md": {Code: '?', X: '?', Y: '?'},
 	}
-	a.sideSel = 0
+	a.gitByRoot[root] = &rootGitState{
+		branch: "main", isGit: true, entries: a.gitEntries,
+		changes: []git.Change{
+			{Path: "README.md", X: '?', Y: '?', Code: '?', Untracked: true, Unstaged: true},
+			{Path: "main.go", Y: 'M', Code: 'M', Unstaged: true},
+		},
+	}
+	model := a.changeModel()
+	findRow := func(path string) int {
+		for i, r := range model {
+			if r.kind == changeFile && r.path == path {
+				return i
+			}
+		}
+		return -1
+	}
+	readmeIdx := findRow("README.md")
+	mainIdx := findRow("main.go")
+	if readmeIdx < 0 || mainIdx < 0 {
+		t.Fatalf("change model missing files: %+v", model)
+	}
+	a.sideSel = readmeIdx
 	rows := renderRows(a, 130, 34)
 	out := dump(rows)
-	for _, want := range []string{"SOURCE CONTROL", "main", "README.md", "main.go"} {
+	for _, want := range []string{"SOURCE CONTROL", "main", "README.md", "main.go", "Staged", "Changes"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("changes view missing %q\n%s", want, out)
 		}
-	}
-	if len(a.geom.sideRowRects) != 2 {
-		t.Fatalf("side row rects = %d", len(a.geom.sideRowRects))
 	}
 	// Enter opens the selected (first, sorted) file.
 	a.handleKey(key(tcell.KeyEnter, 0))
 	if tb := a.ActiveTab(); tb == nil || !strings.HasSuffix(tb.Buf.Doc.Path, "README.md") {
 		t.Fatalf("Enter on change row opened %+v", a.ActiveTab())
 	}
-	// Mouse click on the second row opens main.go.
-	a.showSidebarView(sidebarChanges)
-	a.branch = "main"
-	a.gitEntries = map[string]git.Entry{"main.go": {Code: 'M'}, "README.md": {Code: '?'}}
+	// Mouse click on the main.go row opens it.
+	a.sidebarVisible = true
+	a.sidebarView = sidebarChanges
+	a.focus = focusExplorer
+	a.sideSel = mainIdx
 	renderRows(a, 130, 34)
-	r := a.geom.sideRowRects[1]
-	clickAt(a, r.X+2, r.Y)
+	ri := mainIdx - a.sideScroll
+	if ri < 0 || ri >= len(a.geom.sideRowRects) {
+		t.Fatalf("main row not visible: idx=%d scroll=%d rows=%d", mainIdx, a.sideScroll, len(a.geom.sideRowRects))
+	}
+	r := a.geom.sideRowRects[ri]
+	clickAt(a, r.X+4, r.Y)
 	if tb := a.ActiveTab(); tb == nil || !strings.HasSuffix(tb.Buf.Doc.Path, "main.go") {
 		t.Fatalf("click on change row opened %+v", a.ActiveTab())
 	}

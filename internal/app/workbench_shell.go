@@ -1,13 +1,10 @@
 package app
 
 import (
-	"path/filepath"
-	"sort"
 	"strings"
 
 	"github.com/gdamore/tcell/v3"
 
-	"github.com/one-editor-new/one-editor-new/internal/fileicons"
 	"github.com/one-editor-new/one-editor-new/internal/plugin"
 	"github.com/one-editor-new/one-editor-new/internal/ui"
 )
@@ -88,7 +85,8 @@ func (a *App) sidebarActions() []sidebarAction {
 		}
 	case sidebarChanges:
 		return []sidebarAction{
-			{"\uf021", "Refresh", func() { a.refreshGit(); a.toast("Source control refreshed", toastInfo) }},
+			{"\uf021", "Refresh", a.gitRefreshAction},
+			{"⋮", "Git Actions", a.openGitTitleMenu},
 		}
 	case sidebarExtensions:
 		return []sidebarAction{
@@ -337,7 +335,7 @@ func (a *App) sideCount() int {
 	case sidebarSearch:
 		return len(a.searchRows())
 	case sidebarChanges:
-		return len(a.changeEntries())
+		return len(a.changeModel())
 	case sidebarExtensions:
 		return a.extensionCount()
 	case sidebarApps:
@@ -367,51 +365,6 @@ func (a *App) clampSideSel(visible int) {
 	a.sideScroll = clampInt(a.sideScroll, 0, maxScroll)
 }
 
-// changeEntry is one changed file shown by the Source Control view, or a
-// workspace-folder header row in multi-root workspaces.
-type changeEntry struct {
-	Rel      string
-	Code     byte
-	Root     int
-	Header   bool
-	RootName string
-}
-
-// changeEntries lists git-changed files sorted by path. Single-root
-// workspaces read the mirrored gitEntries map; multi-root workspaces emit a
-// folder header row per repository with changes.
-func (a *App) changeEntries() []changeEntry {
-	roots := a.workspaceRoots()
-	if len(roots) <= 1 {
-		out := make([]changeEntry, 0, len(a.gitEntries))
-		for rel, e := range a.gitEntries {
-			out = append(out, changeEntry{Rel: rel, Code: e.Code})
-		}
-		sort.Slice(out, func(i, j int) bool { return out[i].Rel < out[j].Rel })
-		return out
-	}
-	var out []changeEntry
-	for i, root := range roots {
-		st := a.rootGit(root)
-		if st == nil || !st.isGit {
-			continue
-		}
-		if len(st.entries) == 0 {
-			continue
-		}
-		var rels []string
-		for rel := range st.entries {
-			rels = append(rels, rel)
-		}
-		sort.Strings(rels)
-		out = append(out, changeEntry{Root: i, Header: true, RootName: a.rootName(i)})
-		for _, rel := range rels {
-			out = append(out, changeEntry{Root: i, Rel: rel, Code: st.entries[rel].Code})
-		}
-	}
-	return out
-}
-
 // extensionPlugins returns the plugin snapshots for the Extensions view.
 func (a *App) extensionPlugins() []plugin.PluginInfo {
 	if a.plugins == nil {
@@ -428,25 +381,11 @@ func (a *App) activateSideRow(idx int) {
 	case sidebarSearch:
 		a.openGrepPalette()
 	case sidebarChanges:
-		list := a.changeEntries()
-		if idx < 0 || idx >= len(list) {
+		rows := a.changeModel()
+		if idx < 0 || idx >= len(rows) {
 			return
 		}
-		row := list[idx]
-		if row.Header {
-			return
-		}
-		roots := a.workspaceRoots()
-		if row.Root < 0 || row.Root >= len(roots) {
-			row.Root = 0
-		}
-		if len(roots) == 0 {
-			return
-		}
-		path := filepath.Join(roots[row.Root], filepath.FromSlash(row.Rel))
-		if err := a.OpenPath(path); err != nil {
-			a.toast("Cannot open "+row.Rel+": "+err.Error(), toastError)
-		}
+		a.activateChangeRow(rows[idx])
 	case sidebarRun:
 		a.toast("Run and Debug arrives with the debugger milestone (P7)", toastInfo)
 	}
@@ -485,6 +424,10 @@ func (a *App) handleSideViewKey(ev *tcell.EventKey) {
 	}
 	if a.sidebarView == sidebarApps {
 		a.handleAppsSideKey(ev)
+		return
+	}
+	if a.sidebarView == sidebarChanges {
+		a.handleChangesKey(ev)
 		return
 	}
 	gotoEditor := func() { a.focus = focusEditor }
@@ -552,81 +495,6 @@ func (a *App) drawSidebarHint(c *ui.Canvas, r Rect, y int, text string) {
 		return
 	}
 	c.Put(r.X+2, y, r.W-3, ui.Fit(text, r.W-3), a.th.SidebarMuted.Background(a.th.SidebarBg.GetBackground()))
-}
-
-// drawChangesPane paints the Source Control sidebar view: the branch and the
-// list of changed files with git status badges.
-func (a *App) drawChangesPane(c *ui.Canvas, r Rect) {
-	th := a.th
-	bg := th.SidebarBg.GetBackground()
-	if r.H < 1 {
-		return
-	}
-	branch := a.branch
-	if branch == "" {
-		branch = "(no repository)"
-	}
-	c.Put(r.X+2, r.Y, r.W-3, ui.Fit(glyphBranch+" "+branch, r.W-3), th.SidebarMuted.Background(bg))
-	list := a.changeEntries()
-	if len(list) == 0 {
-		a.drawSidebarHint(c, r, r.Y+2, "No changes in the workspace.")
-		a.drawSidebarHint(c, r, r.Y+4, "Edit or create files, then press r to refresh.")
-		return
-	}
-	rowsTop := r.Y + 2
-	visible := r.H - 3
-	a.clampSideSel(visible)
-	a.geom.sideRowRects = a.geom.sideRowRects[:0]
-	for i := 0; i < visible; i++ {
-		idx := a.sideScroll + i
-		if idx >= len(list) {
-			break
-		}
-		y := rowsTop + i
-		row := list[idx]
-		rect := Rect{X: r.X, Y: y, W: r.W, H: 1}
-		a.geom.sideRowRects = append(a.geom.sideRowRects, rect)
-		selected := idx == a.sideSel
-		rowBg := bg
-		textSt := th.SidebarText.Background(bg)
-		muted := th.SidebarMuted.Background(bg)
-		if selected {
-			c.Fill(r.X, y, r.W, 1, th.SidebarSelected)
-			rowBg = th.SidebarSelected.GetBackground()
-			textSt = th.SidebarSelected.Background(rowBg)
-			muted = th.SidebarSelectedMute
-			if a.focus == focusExplorer {
-				c.Set(r.X, y, glyphTabAccent, th.TabAccent.Background(rowBg))
-			}
-		}
-		if row.Header {
-			name := row.RootName
-			if name == "" {
-				name = a.rootName(row.Root)
-			}
-			c.Put(r.X+2, y, max(0, r.W-4), ui.Fit(name, max(0, r.W-4)), textSt.Bold(true))
-			continue
-		}
-		ic := fileicons.ForFile(row.Rel)
-		cx := r.X + 2
-		cx += drawStyledGlyph(c, cx, y, ic.Glyph, a.iconStyle(ic.Color).Background(rowBg)) + 1
-		code := row.Code
-		if code == 0 {
-			code = 'M'
-		}
-		c.Set(r.X+r.W-2, y, string(code), a.gitBadgeStyle(code).Background(rowBg).Bold(true))
-		dir := filepath.ToSlash(filepath.Dir(row.Rel))
-		name := filepath.Base(row.Rel)
-		label := name
-		if dir != "." && dir != "" {
-			label = name + "  " + dir
-		}
-		c.Put(cx, y, max(0, r.X+r.W-3-cx), ui.Fit(label, max(0, r.X+r.W-3-cx)), textSt)
-		_ = muted
-	}
-	if r.H >= 2 {
-		c.PutRight(r.Y+r.H-1, r.X+r.W-2, " Enter open · r refresh ", th.SidebarMuted.Background(bg))
-	}
 }
 
 // extensionStateIcon returns the status dot and color for an extension row.

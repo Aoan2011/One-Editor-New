@@ -94,6 +94,8 @@ type Tab struct {
 	// Terminal tabs opened inside the editor area (P4): Term is non-nil and
 	// Buf is an empty scratch buffer so buffer-oriented helpers stay safe.
 	Term *termTab
+	// Diff tabs (P5): non-nil for (diff)/(staged)/commit/Current Changes views.
+	Diff *diffState
 
 	lspVersion   int
 	editSeq      int
@@ -188,6 +190,24 @@ type App struct {
 	isGit         bool
 	gitRefreshAt  time.Time
 	serverStarted map[string]bool
+
+	// Source Control panel state (P5).
+	commitMsgs      map[int]string
+	commitCursors   map[int]int
+	commitEditRoot  int // -1 when the inline commit box is not focused
+	commitHistIdx   map[int]int
+	commitHistOrig  map[int]string
+	changeCollapsed map[string]bool
+	changeTreeOpen  map[string]bool
+	changeButtons   []changeButton
+	gitStamps       map[string]string
+	gitPollAt       time.Time
+
+	// Inline git blame for the status bar (current line, loaded async).
+	blameKey        string
+	blameText       string
+	blameLoadingKey string
+	blameSeq        int
 
 	// Overlays.
 	palette   *Palette
@@ -313,6 +333,10 @@ type App struct {
 	// Hovered terminal link cells (Ctrl/Super hover underline).
 	termLinkHover *terminalLinkHover
 
+	// Diff views (P5): (diff)/(staged) tabs, commit details and Current
+	// Changes. See diff*.go.
+	diffTabs []*diffState
+
 	// Recently closed file tabs (for Reopen Closed Tab).
 	closedStack []closedTab
 	// untitledSeq numbers placeholder untitled documents across splits.
@@ -373,6 +397,8 @@ type geometry struct {
 	appsAddRect        Rect
 	appsSearchRect     Rect
 	statusIndentRect   Rect
+	editorScrollRect   Rect
+	editorScrollMarks  []scrollMark
 	editorX, editorY   int
 	editorW, editorH   int
 	gutterW            int
@@ -434,34 +460,42 @@ func NewWithOptions(scr *term.Screen, cfg config.Settings, root string, opts Opt
 	}
 	root, _ = filepath.Abs(root)
 	a := &App{
-		scr:            scr,
-		cfg:            cfg,
-		root:           root,
-		roots:          []string{root},
-		rootNames:      []string{filepath.Base(root)},
-		gitByRoot:      map[string]*rootGitState{},
-		th:             theme.Load(cfg.Theme),
-		sidebarVisible: cfg.ShowExplorer,
-		sidebarWidth:   cfg.ExplorerWidth,
-		expanded:       map[string]bool{"": true},
-		gitEntries:     map[string]git.Entry{},
-		searchFn:       search.Find,
-		updates:        make(chan func(), 64),
-		now:            time.Now,
-		menuVisible:    cfg.MenuBarVisible(),
-		wrapGoalX:      -1,
-		sidebarView:    sidebarExplorer,
-		compactFolders: true,
-		autoReveal:     true,
-		useTrash:       true,
-		revealFunc:     defaultReveal,
-		auxWidth:       34,
-		outputs:        plugin.NewOutputStore(5000),
-		panelDock:      cfg.Panel.Position,
-		panelFollow:    true,
-		clipRead:       clipboard.ReadText,
-		clipWrite:      clipboard.WriteText,
-		trashMove:      trash.Move,
+		scr:             scr,
+		cfg:             cfg,
+		root:            root,
+		roots:           []string{root},
+		rootNames:       []string{filepath.Base(root)},
+		gitByRoot:       map[string]*rootGitState{},
+		th:              theme.Load(cfg.Theme),
+		sidebarVisible:  cfg.ShowExplorer,
+		sidebarWidth:    cfg.ExplorerWidth,
+		expanded:        map[string]bool{"": true},
+		gitEntries:      map[string]git.Entry{},
+		searchFn:        search.Find,
+		updates:         make(chan func(), 64),
+		now:             time.Now,
+		commitEditRoot:  -1,
+		commitMsgs:      map[int]string{},
+		commitCursors:   map[int]int{},
+		commitHistIdx:   map[int]int{},
+		commitHistOrig:  map[int]string{},
+		changeCollapsed: map[string]bool{},
+		changeTreeOpen:  map[string]bool{},
+		gitStamps:       map[string]string{},
+		menuVisible:     cfg.MenuBarVisible(),
+		wrapGoalX:       -1,
+		sidebarView:     sidebarExplorer,
+		compactFolders:  true,
+		autoReveal:      true,
+		useTrash:        true,
+		revealFunc:      defaultReveal,
+		auxWidth:        34,
+		outputs:         plugin.NewOutputStore(5000),
+		panelDock:       cfg.Panel.Position,
+		panelFollow:     true,
+		clipRead:        clipboard.ReadText,
+		clipWrite:       clipboard.WriteText,
+		trashMove:       trash.Move,
 	}
 	if a.panelDock != "right" {
 		a.panelDock = "bottom"
@@ -497,7 +531,7 @@ func (a *App) Run() error {
 	events := a.scr.Events()
 	var tick <-chan time.Time
 	if a.root != "" {
-		ticker := time.NewTicker(3 * time.Second)
+		ticker := time.NewTicker(1 * time.Second)
 		defer ticker.Stop()
 		tick = ticker.C
 	}
@@ -519,7 +553,7 @@ func (a *App) Run() error {
 		case <-timer:
 			a.tick()
 		case <-tick:
-			a.refreshGitAsync()
+			a.gitTick()
 			a.watchFiles()
 		}
 	}
@@ -927,9 +961,14 @@ func (a *App) diagCounts(t *Tab) (errs, warns int) {
 	return errs, warns
 }
 
-// refreshGit reloads branch and status synchronously for every workspace
-// folder and mirrors the active folder's state on branch/isGit/gitEntries.
+// refreshGit reloads branch, status and commit history synchronously for
+// every workspace folder and mirrors the active folder's state on
+// branch/isGit/gitEntries.
 func (a *App) refreshGit() {
+	a.refreshGitWith(true)
+}
+
+func (a *App) refreshGitWith(resetHistory bool) {
 	roots := a.workspaceRoots()
 	if len(roots) == 0 || a.root == "" || !git.Available() {
 		return
@@ -937,18 +976,18 @@ func (a *App) refreshGit() {
 	if a.gitByRoot == nil {
 		a.gitByRoot = map[string]*rootGitState{}
 	}
+	if a.gitStamps == nil {
+		a.gitStamps = map[string]string{}
+	}
 	for _, root := range roots {
-		branch := git.Branch(root)
-		st := &rootGitState{branch: branch, isGit: branch != ""}
-		if st.isGit {
-			st.entries = git.Status(root)
-		} else {
-			st.entries = map[string]git.Entry{}
-		}
+		st := a.loadRootGitState(root, a.gitByRoot[root], resetHistory)
 		a.gitByRoot[root] = st
+		a.gitStamps[root] = st.stamp
 	}
 	a.applyActiveGitState()
-	a.gitRefreshAt = a.now()
+	now := a.now()
+	a.gitRefreshAt = now
+	a.gitPollAt = now
 	for _, t := range a.tabs {
 		a.updateGitDiff(t)
 	}
@@ -1006,29 +1045,36 @@ func (a *App) refreshGitAsync() {
 	if len(roots) == 0 || a.root == "" || !git.Available() {
 		return
 	}
+	prevs := make(map[string]*rootGitState, len(roots))
+	for _, root := range roots {
+		prevs[root] = a.gitByRoot[root]
+	}
 	go func() {
 		states := make(map[string]*rootGitState, len(roots))
 		for _, root := range roots {
-			branch := git.Branch(root)
-			st := &rootGitState{branch: branch, isGit: branch != ""}
-			if st.isGit {
-				st.entries = git.Status(root)
-			} else {
-				st.entries = map[string]git.Entry{}
-			}
-			states[root] = st
+			states[root] = a.loadRootGitState(root, prevs[root], false)
 		}
 		a.Post(func() {
 			if a.gitByRoot == nil {
 				a.gitByRoot = map[string]*rootGitState{}
 			}
+			if a.gitStamps == nil {
+				a.gitStamps = map[string]string{}
+			}
 			changed := false
 			for root, st := range states {
 				prev := a.gitByRoot[root]
-				if prev == nil || prev.isGit != st.isGit || prev.branch != st.branch || !sameEntries(prev.entries, st.entries) {
+				if prev == nil || prev.isGit != st.isGit || prev.branch != st.branch || prev.head != st.head ||
+					!sameChanges(prev.changes, st.changes) || len(prev.commits) != len(st.commits) {
 					changed = true
 				}
+				if prev != nil && prev.branch == st.branch && prev.head == st.head && len(prev.commits) > len(st.commits) {
+					st.commits = prev.commits
+					st.historyLoaded = prev.historyLoaded
+					st.historyDone = prev.historyDone
+				}
 				a.gitByRoot[root] = st
+				a.gitStamps[root] = st.stamp
 			}
 			a.gitRefreshAt = a.now()
 			a.applyActiveGitState()
@@ -1053,8 +1099,9 @@ func sameEntries(a, b map[string]git.Entry) bool {
 	return true
 }
 
-// updateGitDiff recomputes the gutter diff of t against HEAD in the workspace
-// folder that owns the tab.
+// updateGitDiff recomputes the gutter diff of t against the index (staged
+// version), the baseline ttt uses. Untracked files mark every line added;
+// unmerged files fall back to HEAD. Staging a file clears its gutter marks.
 func (a *App) updateGitDiff(t *Tab) {
 	t.HasGit = false
 	t.GitDiff = git.LineDiff{}
@@ -1070,25 +1117,93 @@ func (a *App) updateGitDiff(t *Tab) {
 		return
 	}
 	root := roots[idx]
-	isGit := false
-	if st := a.rootGit(root); st != nil && st.isGit {
-		isGit = true
-	} else if len(roots) <= 1 && a.isGit {
+	st := a.rootGit(root)
+	isGit := st != nil && st.isGit
+	if !isGit && len(roots) <= 1 && a.isGit {
 		isGit = true
 	}
 	if !isGit {
 		return
 	}
-	old, ok := git.Show(root, rel)
-	if !ok {
-		return
-	}
+	relSlash := filepath.ToSlash(rel)
 	lines := t.Buf.Doc.Lines
 	if n := len(lines); n > 1 && lines[n-1] == "" {
 		lines = lines[:n-1]
 	}
-	t.GitDiff = git.DiffLines(old, lines)
+	var entry *git.Change
+	if st != nil {
+		for i := range st.changes {
+			if st.changes[i].Path == relSlash {
+				entry = &st.changes[i]
+				break
+			}
+		}
+	}
+	var baseline []string
+	switch {
+	case entry != nil && entry.Untracked:
+		// New untracked file: every line is an addition.
+		baseline = nil
+	case entry != nil && entry.Unmerged:
+		baseline, _ = git.Show(root, relSlash)
+	default:
+		if b, ok := git.ShowIndex(root, relSlash); ok {
+			baseline = b
+		} else if b, ok := git.Show(root, relSlash); ok {
+			baseline = b
+		} else {
+			baseline = nil
+		}
+	}
+	t.GitDiff = git.DiffLines(baseline, lines)
 	t.HasGit = true
+}
+
+// gitPollInterval returns the configured fallback poll interval.
+func (a *App) gitPollInterval() time.Duration {
+	n := a.cfg.Git.PollInterval
+	if n <= 0 {
+		n = 5
+	}
+	return time.Duration(n) * time.Second
+}
+
+// gitTick is the polling fallback watcher: metadata stamps detect external
+// index/HEAD/ref changes immediately, while working-tree changes are polled
+// at git.pollInterval while Changes or a Current Changes view is visible.
+func (a *App) gitTick() {
+	roots := a.workspaceRoots()
+	if len(roots) == 0 || a.root == "" || !git.Available() {
+		return
+	}
+	metaChanged := false
+	for _, root := range roots {
+		stamp := git.MetadataStamp(root)
+		if a.gitStamps[root] != stamp {
+			metaChanged = true
+			break
+		}
+	}
+	now := a.now()
+	pollDue := now.Sub(a.gitPollAt) >= a.gitPollInterval()
+	if metaChanged || (pollDue && a.changesViewVisible()) {
+		a.gitPollAt = now
+		a.refreshGitAsync()
+	}
+}
+
+// changesViewVisible reports whether a source-control view is on screen
+// (Changes sidebar or a diff/Current Changes tab).
+func (a *App) changesViewVisible() bool {
+	if a.sidebarVisible && a.sidebarView == sidebarChanges {
+		return true
+	}
+	for _, t := range a.tabs {
+		if t != nil && t.Diff != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func (a *App) workspaceName() string {

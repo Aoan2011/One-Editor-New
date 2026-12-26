@@ -365,8 +365,8 @@ func (a *App) activateTree(i int) {
 // gitBadgeStyle returns the badge style for a status code.
 func (a *App) gitBadgeStyle(code byte) tcell.Style {
 	switch code {
-	case '?':
-		return a.th.GitUntracked
+	case 'U', '?':
+		return a.th.GitAdded
 	case 'A':
 		return a.th.GitAdded
 	case 'D':
@@ -588,6 +588,108 @@ func (a *App) treeGitEntry(row TreeRow) (git.Entry, bool) {
 	return e, ok
 }
 
+// explorerGitStatus resolves the status code and dim flag of an Explorer row,
+// including folders (which inherit the highest-priority descendant status).
+func (a *App) explorerGitStatus(row TreeRow) (byte, bool, bool) {
+	if !a.cfg.Explorer.GitStatusColorsOn() || row.Node == nil {
+		return 0, false, false
+	}
+	roots := a.workspaceRoots()
+	rootIdx := rawRootSafe(row.Node.Root, len(roots))
+	var entries map[string]git.Entry
+	var st *rootGitState
+	if rootIdx < len(roots) {
+		st = a.rootGit(roots[rootIdx])
+	}
+	if st != nil && st.isGit {
+		entries = st.entries
+	} else if len(roots) <= 1 {
+		entries = a.gitEntries
+	}
+	if len(entries) == 0 {
+		return 0, false, false
+	}
+	rank := func(c byte) int {
+		switch c {
+		case '!':
+			return 6
+		case 'D':
+			return 5
+		case 'M':
+			return 4
+		case 'R':
+			return 3
+		case 'A':
+			return 2
+		case '?':
+			return 1
+		}
+		return 0
+	}
+	code := byte(0)
+	bestRank := 0
+	bestDim := false
+	consider := func(e git.Entry) {
+		r := rank(e.Code)
+		if r > bestRank {
+			bestRank = r
+			code = e.Code
+			staged := e.X != 0 && e.X != ' ' && e.X != '?' && e.X != '!'
+			unstaged := e.Y != 0 && e.Y != ' ' && e.Y != '?'
+			bestDim = a.cfg.Explorer.DimStagedGitColors && staged && !unstaged
+		}
+	}
+	if row.Node.Dir {
+		prefix := row.Node.Rel
+		if prefix != "" {
+			prefix += "/"
+		}
+		for rel, e := range entries {
+			if prefix == "" || strings.HasPrefix(rel, prefix) {
+				consider(e)
+			}
+		}
+	} else if e, ok := entries[row.Node.Rel]; ok {
+		consider(e)
+	}
+	if code == 0 {
+		return 0, false, false
+	}
+	if code == '?' {
+		code = 'U'
+	}
+	return code, bestDim, true
+}
+
+func rawRootSafe(i, n int) int {
+	if n <= 0 {
+		return 0
+	}
+	if i < 0 {
+		return 0
+	}
+	if i >= n {
+		return n - 1
+	}
+	return i
+}
+
+// explorerStatusStyle maps a status code to its semantic Explorer colour.
+func (a *App) explorerStatusStyle(code byte) tcell.Style {
+	switch code {
+	case 'U', 'A', '?':
+		return a.th.GitAdded
+	case 'D':
+		return a.th.GitDeleted
+	case 'R':
+		return a.th.GitRenamed
+	case '!':
+		return a.th.GitConflict
+	default:
+		return a.th.GitModified
+	}
+}
+
 // drawExplorerTree paints the workspace file tree into rect.
 func (a *App) drawExplorerTree(c *ui.Canvas, rect Rect) {
 	th := a.th
@@ -677,6 +779,16 @@ func (a *App) drawExplorerTree(c *ui.Canvas, rect Rect) {
 			if selected {
 				nameStyle = th.SidebarSelected
 			}
+			if code, dim, ok := a.explorerGitStatus(row); ok && code != 0 {
+				st := a.explorerStatusStyle(code).Background(bgColor)
+				if dim {
+					st = st.Dim(true)
+				}
+				if selected {
+					st = st.Bold(true)
+				}
+				nameStyle = st
+			}
 			c.Put(x, y, rect.X+rect.W-x, a.rootName(row.Root), nameStyle)
 			if a.focus == focusExplorer && selected {
 				c.Set(rect.X, y, glyphTabAccent, th.TabAccent.Background(bgColor))
@@ -704,8 +816,18 @@ func (a *App) drawExplorerTree(c *ui.Canvas, rect Rect) {
 			x++
 		}
 		badge := byte(0)
-		if e, ok := a.treeGitEntry(row); ok {
+		dimStatus := false
+		statusCode := byte(0)
+		if code, dim, ok := a.explorerGitStatus(row); ok {
+			statusCode, dimStatus = code, dim
+			if !node.Dir {
+				badge = code
+			}
+		} else if e, ok := a.treeGitEntry(row); ok {
 			badge = e.Code
+			if badge == '?' {
+				badge = 'U'
+			}
 		}
 		maxW := rect.X + rect.W - 1 - x
 		if badge != 0 {
@@ -714,6 +836,16 @@ func (a *App) drawExplorerTree(c *ui.Canvas, rect Rect) {
 		}
 		if maxW > 0 {
 			labelStyle := nameStyle.Background(bgColor)
+			if statusCode != 0 {
+				st := a.explorerStatusStyle(statusCode).Background(bgColor)
+				if dimStatus {
+					st = st.Dim(true)
+				}
+				if selected {
+					st = st.Bold(true)
+				}
+				labelStyle = st
+			}
 			if filtering && !selected && !row.FilterMatch {
 				// Ancestor context rows are dimmed while a filter is active.
 				labelStyle = th.SidebarMuted.Background(bgColor)

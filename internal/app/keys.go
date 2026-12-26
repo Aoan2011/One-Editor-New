@@ -299,6 +299,9 @@ func (a *App) pasteClipboard() {
 func (a *App) afterEdit(t *Tab) {
 	a.hover = nil
 	t.freeScroll = false
+	if t != nil && t.Term == nil {
+		a.updateGitDiff(t)
+	}
 	a.lspDidChange(t)
 }
 

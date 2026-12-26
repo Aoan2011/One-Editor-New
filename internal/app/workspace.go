@@ -14,8 +14,16 @@ import (
 // rootGitState is the cached git state of one workspace folder.
 type rootGitState struct {
 	branch  string
+	head    string
 	isGit   bool
 	entries map[string]git.Entry
+	changes []git.Change
+	// Commit history paging (T6-06): commits holds the loaded pages,
+	// historyDone is true once a page returned fewer than a full page.
+	commits       []git.Commit
+	historyLoaded int
+	historyDone   bool
+	stamp         string
 }
 
 // workspaceRoots returns the workspace folders in display order. It always

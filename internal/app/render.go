@@ -586,6 +586,13 @@ func (a *App) drawStatusline(c *ui.Canvas) {
 		}
 		x = c.Put(x, y, max(0, c.W-x-36), name, th.StatusFile)
 	}
+	// Inline git blame for the current line (author, relative time, summary).
+	if t != nil && t.Term == nil && t.Diff == nil {
+		if bt := a.blameFor(t); bt != "" && x+4 < c.W-40 {
+			avail := max(0, c.W-x-42)
+			x = c.Put(x+2, y, avail, ui.Fit(bt, avail), th.Blame)
+		}
+	}
 
 	// Right metadata cluster, laid out from the right edge.
 	rx := c.W - 1

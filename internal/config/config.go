@@ -75,6 +75,14 @@ type Settings struct {
 	// Applications mirrors ttt applications[]: external programs launched in
 	// the panel or an editor tab, with {file}/{dir}/{workspace} placeholders.
 	Applications []AppConfig `json:"applications,omitempty"`
+	// Editor holds the diff/git-gutter/merge conflict options (ttt editor.*).
+	Editor EditorOptions `json:"editor"`
+	// Explorer mirrors explorer.* git status colour toggles and similar.
+	Explorer ExplorerSettings `json:"explorer"`
+	// Git mirrors git.* (fileView, pollInterval).
+	Git GitSettings `json:"git"`
+	// SCM configures source-control providers (git / jj / auto).
+	SCM SCMSettings `json:"scm"`
 }
 
 // KeyboardSettings mirrors the keyboard block of ttt settings.
@@ -224,6 +232,9 @@ func Default() Settings {
 		Terminal:             DefaultTerminalSettings(),
 		Keyboard:             KeyboardSettings{ModifierKey: "control"},
 		Panel:                PanelSettings{Position: "bottom"},
+		Editor:               DefaultEditorOptions(),
+		Explorer:             DefaultExplorerSettings(),
+		Git:                  DefaultGitSettings(),
 		LSP: map[string]string{
 			"go":         "gopls",
 			"typescript": "typescript-language-server --stdio",
@@ -350,6 +361,7 @@ func (s *Settings) normalize() {
 		s.Links.Native = &v
 	}
 	s.Applications = normalizeApps(s.Applications)
+	defaultSCMBlocks(s)
 }
 
 // normalizeApps trims application fields and drops malformed entries (empty

@@ -69,6 +69,46 @@ type workspaceOverlay struct {
 	Panel                   *panelOverlay                 `json:"panel,omitempty"`
 	Links                   *linksOverlay                 `json:"links,omitempty"`
 	Applications            *[]AppConfig                  `json:"applications,omitempty"`
+	Editor                  *editorOptsOverlay            `json:"editor,omitempty"`
+	Explorer                *explorerOptsOverlay          `json:"explorer,omitempty"`
+	Git                     *gitOptsOverlay               `json:"git,omitempty"`
+	SCM                     *scmOptsOverlay               `json:"scm,omitempty"`
+}
+
+type editorOptsOverlay struct {
+	DiffMode                   *string `json:"diffMode,omitempty"`
+	DiffContext                *string `json:"diffContext,omitempty"`
+	DiffWordWrap               *bool   `json:"diffWordWrap,omitempty"`
+	DiffHighContrast           *bool   `json:"diffHighContrast,omitempty"`
+	DiffEmphasizeCollapsedRows *bool   `json:"diffEmphasizeCollapsedRows,omitempty"`
+	DiffSigns                  *bool   `json:"diffSigns,omitempty"`
+	DiffSignsColor             *bool   `json:"diffSignsColor,omitempty"`
+	DiffGutterHighlight        *bool   `json:"diffGutterHighlight,omitempty"`
+	DiffColorGutterNumbers     *bool   `json:"diffColorGutterNumbers,omitempty"`
+	DiffScrollbarGitMarks      *bool   `json:"diffScrollbarGitMarks,omitempty"`
+	GitGutter                  *bool   `json:"gitGutter,omitempty"`
+	ScrollbarGitMarks          *bool   `json:"scrollbarGitMarks,omitempty"`
+	MergeConflictView          *string `json:"mergeConflictView,omitempty"`
+	MergeToolbarPosition       *string `json:"mergeToolbarPosition,omitempty"`
+}
+
+type explorerOptsOverlay struct {
+	GitStatusColors    *bool `json:"gitStatusColors,omitempty"`
+	DimStagedGitColors *bool `json:"dimStagedGitColors,omitempty"`
+	ShowHidden         *bool `json:"showHidden,omitempty"`
+	ShowGitIgnored     *bool `json:"showGitIgnored,omitempty"`
+	AutoReveal         *bool `json:"autoReveal,omitempty"`
+	CompactFolders     *bool `json:"compactFolders,omitempty"`
+	UseTrash           *bool `json:"useTrash,omitempty"`
+}
+
+type gitOptsOverlay struct {
+	FileView     *string `json:"fileView,omitempty"`
+	PollInterval *int    `json:"pollInterval,omitempty"`
+}
+
+type scmOptsOverlay struct {
+	Providers *[]string `json:"providers,omitempty"`
 }
 
 type keyboardOverlay struct {
@@ -288,6 +328,88 @@ func applyOverlay(base Settings, ov *workspaceOverlay) Settings {
 	}
 	if ov.Applications != nil {
 		s.Applications = cloneApps(*ov.Applications)
+	}
+	if ov.Editor != nil {
+		e, p := s.Editor, ov.Editor
+		if p.DiffMode != nil {
+			e.DiffMode = *p.DiffMode
+		}
+		if p.DiffContext != nil {
+			e.DiffContext = *p.DiffContext
+		}
+		if p.DiffWordWrap != nil {
+			e.DiffWordWrap = *p.DiffWordWrap
+		}
+		if p.DiffHighContrast != nil {
+			e.DiffHighContrast = *p.DiffHighContrast
+		}
+		if p.DiffEmphasizeCollapsedRows != nil {
+			e.DiffEmphasizeCollapsedRows = *p.DiffEmphasizeCollapsedRows
+		}
+		if p.DiffSigns != nil {
+			e.DiffSigns = *p.DiffSigns
+		}
+		if p.DiffSignsColor != nil {
+			e.DiffSignsColor = cloneBoolPtr(p.DiffSignsColor)
+		}
+		if p.DiffGutterHighlight != nil {
+			e.DiffGutterHighlight = cloneBoolPtr(p.DiffGutterHighlight)
+		}
+		if p.DiffColorGutterNumbers != nil {
+			e.DiffColorGutterNumbers = *p.DiffColorGutterNumbers
+		}
+		if p.DiffScrollbarGitMarks != nil {
+			e.DiffScrollbarGitMarks = *p.DiffScrollbarGitMarks
+		}
+		if p.GitGutter != nil {
+			e.GitGutter = cloneBoolPtr(p.GitGutter)
+		}
+		if p.ScrollbarGitMarks != nil {
+			e.ScrollbarGitMarks = cloneBoolPtr(p.ScrollbarGitMarks)
+		}
+		if p.MergeConflictView != nil {
+			e.MergeConflictView = *p.MergeConflictView
+		}
+		if p.MergeToolbarPosition != nil {
+			e.MergeToolbarPosition = *p.MergeToolbarPosition
+		}
+		s.Editor = e
+	}
+	if ov.Explorer != nil {
+		e, p := s.Explorer, ov.Explorer
+		if p.GitStatusColors != nil {
+			e.GitStatusColors = cloneBoolPtr(p.GitStatusColors)
+		}
+		if p.DimStagedGitColors != nil {
+			e.DimStagedGitColors = *p.DimStagedGitColors
+		}
+		if p.ShowHidden != nil {
+			e.ShowHidden = cloneBoolPtr(p.ShowHidden)
+		}
+		if p.ShowGitIgnored != nil {
+			e.ShowGitIgnored = cloneBoolPtr(p.ShowGitIgnored)
+		}
+		if p.AutoReveal != nil {
+			e.AutoReveal = cloneBoolPtr(p.AutoReveal)
+		}
+		if p.CompactFolders != nil {
+			e.CompactFolders = cloneBoolPtr(p.CompactFolders)
+		}
+		if p.UseTrash != nil {
+			e.UseTrash = cloneBoolPtr(p.UseTrash)
+		}
+		s.Explorer = e
+	}
+	if ov.Git != nil {
+		if ov.Git.FileView != nil {
+			s.Git.FileView = *ov.Git.FileView
+		}
+		if ov.Git.PollInterval != nil {
+			s.Git.PollInterval = *ov.Git.PollInterval
+		}
+	}
+	if ov.SCM != nil && ov.SCM.Providers != nil {
+		s.SCM.Providers = append([]string(nil), (*ov.SCM.Providers)...)
 	}
 	return s
 }

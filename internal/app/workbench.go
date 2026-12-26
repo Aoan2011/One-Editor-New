@@ -217,6 +217,30 @@ func (a *App) cycleSetting(key string) {
 			a.cfg.LinksNative = &nv
 		case "highlightActiveSplit":
 			a.cfg.HighlightSplit = &nv
+		case "diffWordWrap":
+			a.cfg.Editor.DiffWordWrap = nv
+		case "diffHighContrast":
+			a.cfg.Editor.DiffHighContrast = nv
+		case "diffEmphasizeCollapsedRows":
+			a.cfg.Editor.DiffEmphasizeCollapsedRows = nv
+		case "diffSigns":
+			a.cfg.Editor.DiffSigns = nv
+		case "diffSignsColor":
+			a.cfg.Editor.DiffSignsColor = &nv
+		case "diffGutterHighlight":
+			a.cfg.Editor.DiffGutterHighlight = &nv
+		case "diffColorGutterNumbers":
+			a.cfg.Editor.DiffColorGutterNumbers = nv
+		case "diffScrollbarGitMarks":
+			a.cfg.Editor.DiffScrollbarGitMarks = nv
+		case "gitGutter":
+			a.cfg.Editor.GitGutter = &nv
+		case "scrollbarGitMarks":
+			a.cfg.Editor.ScrollbarGitMarks = &nv
+		case "explorerGitStatusColors":
+			a.cfg.Explorer.GitStatusColors = &nv
+		case "explorerDimStagedGitColors":
+			a.cfg.Explorer.DimStagedGitColors = nv
 		}
 		a.saveSettings()
 		if v, ok := config.GetSetting(a.cfg, key); ok {
@@ -245,6 +269,16 @@ func (a *App) cycleSetting(key string) {
 		case "theme":
 			a.cfg.Theme = nv
 			a.th = theme.Load(nv)
+		case "diffMode":
+			a.cfg.Editor.DiffMode = nv
+		case "diffContext":
+			a.cfg.Editor.DiffContext = nv
+		case "mergeConflictView":
+			a.cfg.Editor.MergeConflictView = nv
+		case "mergeToolbarPosition":
+			a.cfg.Editor.MergeToolbarPosition = nv
+		case "gitFileView":
+			a.cfg.Git.FileView = nv
 		}
 		a.saveSettings()
 		a.toast(settingPaletteLabel(sc)+": "+nv, toastInfo)
@@ -296,7 +330,17 @@ func (a *App) setIntSetting(key string, n int) {
 		a.cfg.LargeFileHighlightMB = n
 	case "largeFileReadOnlyMB":
 		a.cfg.LargeFileReadOnlyMB = n
+	case "gitPollInterval":
+		a.cfg.Git.PollInterval = n
 	}
+}
+
+// toggleBoolSetting flips one boolean schema setting and persists it.
+func (a *App) toggleBoolSetting(key string) {
+	if _, ok := config.FindSchema(key); !ok {
+		return
+	}
+	a.cycleSetting(key)
 }
 
 // ensureFile creates path with initial contents when it does not exist.

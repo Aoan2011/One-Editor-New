@@ -332,6 +332,10 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 			a.handleSearchViewMouse(mx, my, btn, mev.Modifiers(), a.geom.sidebar)
 			return
 		}
+		if a.sidebarView == sidebarChanges {
+			a.handleChangesMouse(mx, my, btn)
+			return
+		}
 		for i, r := range a.geom.sideRowRects {
 			if !r.Contains(mx, my) {
 				continue
@@ -377,6 +381,26 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 		}
 		return
 	}
+	// Editor scrollbar: clicking a git mark jumps to its line; clicking the
+	// track scrolls to that fraction of the buffer.
+	if t != nil && t.Term == nil && a.focus == focusEditor && a.geom.editorScrollRect.W > 0 &&
+		a.geom.editorScrollRect.Contains(mx, my) && btn&tcell.Button1 != 0 {
+		for _, m := range a.geom.editorScrollMarks {
+			if m.Y == my {
+				t.Buf.MoveTo(m.Line, 0, false)
+				t.freeScroll = false
+				a.ensureVisible(t, a.geom.editorH)
+				return
+			}
+		}
+		total := t.Buf.LineCount()
+		if total > 1 {
+			frac := float64(my-a.geom.editorScrollRect.Y) / float64(max(1, a.geom.editorScrollRect.H-1))
+			t.Top = clampInt(int(frac*float64(total-1)), 0, total-1)
+			t.freeScroll = true
+		}
+		return
+	}
 	// Editor text area.
 	body := Rect{X: a.geom.editorX, Y: a.geom.bodyY, W: a.geom.editorW, H: a.geom.bodyH}
 	if t != nil && body.Contains(mx, my) && mx >= a.geom.editorX+a.geom.gutterW {
@@ -414,6 +438,24 @@ func (a *App) handleRightClick(mx, my int) {
 			a.openPanelTabContextMenu(i, mx, my)
 			return
 		}
+	}
+	// Source Control row context menu.
+	if a.sidebarVisible && a.geom.sidebar.Contains(mx, my) && a.sidebarView == sidebarChanges {
+		a.focus = focusExplorer
+		rows := a.changeModel()
+		for i, r := range a.geom.sideRowRects {
+			if !r.Contains(mx, my) {
+				continue
+			}
+			idx := a.sideScroll + i
+			if idx < 0 || idx >= len(rows) {
+				return
+			}
+			a.sideSel = idx
+			a.openChangeRowMenu(rows[idx], mx, my)
+			return
+		}
+		return
 	}
 	// Apps sidebar row context menu.
 	if a.sidebarVisible && a.geom.sidebar.Contains(mx, my) && a.sidebarView == sidebarApps {

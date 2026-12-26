@@ -78,9 +78,15 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect, focused bool) {
 	syntaxOn := a.cfg.SyntaxHighlightOn()
 	if focused {
 		a.geom.gutterW = gutterW
+		a.geom.editorScrollRect = Rect{}
+		a.geom.editorScrollMarks = a.geom.editorScrollMarks[:0]
+	}
+	sbW := 0
+	if total > r.H {
+		sbW = 1
 	}
 	textX := r.X + gutterW
-	textW := r.W - gutterW
+	textW := r.W - gutterW - sbW
 	if textW < 1 {
 		textW = 1
 	}
@@ -180,7 +186,7 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect, focused bool) {
 		if firstRow {
 			if markers {
 				// Git gutter bar.
-				if t.HasGit {
+				if t.HasGit && a.cfg.Editor.GitGutterOn() {
 					ch, st := "", th.GitAdded
 					if lineIdx < len(t.GitDiff.Marks) {
 						switch t.GitDiff.Marks[lineIdx] {
@@ -454,6 +460,80 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect, focused bool) {
 				if px >= textX && px < textX+textW {
 					c.Put(px, y, textW-(px-textX), " "+summary, th.PopupMuted.Background(rowBg))
 				}
+			}
+		}
+	}
+
+	// Editor scrollbar with optional git change marks (editor.scrollbarGitMarks).
+	if sbW == 1 {
+		sbX := r.X + r.W - 1
+		trackBg := th.Mantle
+		trackStyle := th.EditorBg.Background(trackBg)
+		for y := r.Y; y < r.Y+r.H; y++ {
+			c.Set(sbX, y, " ", trackStyle)
+		}
+		totalRows := total
+		topRow := t.Top
+		if wrap != nil {
+			totalRows = wrap.totalRows
+		}
+		if totalRows < 1 {
+			totalRows = 1
+		}
+		thumbH := max(1, r.H*r.H/totalRows)
+		if thumbH > r.H {
+			thumbH = r.H
+		}
+		maxTop := max(1, totalRows-r.H)
+		thumbSt := th.TabPillMuted.Background(trackBg)
+		thumbTop := 0
+		if totalRows > r.H {
+			thumbTop = clampInt(int(float64(topRow)*float64(r.H-thumbH)/float64(max(1, totalRows-r.H))+0.5), 0, r.H-thumbH)
+			_ = maxTop
+			for k := 0; k < thumbH; k++ {
+				c.Set(sbX, r.Y+thumbTop+k, "█", thumbSt)
+			}
+		}
+		if focused {
+			a.geom.editorScrollRect = Rect{X: sbX, Y: r.Y, W: 1, H: r.H}
+		}
+		if t.HasGit && a.cfg.Editor.ScrollbarGitMarksOn() && a.cfg.Editor.GitGutterOn() {
+			blocks := []string{"▁", "▂", "▃", "▄", "▅", "▆", "▇", "█"}
+			addMark := func(line int, st tcell.Style) {
+				if total < 1 {
+					return
+				}
+				frac := (float64(line) + 0.5) / float64(total)
+				pos := frac * float64(r.H)
+				row := clampInt(int(pos), 0, r.H-1)
+				sub := clampInt(int((pos-float64(row))*8), 0, 7)
+				if sub == 0 && pos-float64(row) < 0.125 {
+					// Still measurable for hit testing.
+				}
+				ms := st.Background(trackBg)
+				c.Set(sbX, r.Y+row, blocks[sub], ms)
+				mark := scrollMark{Y: r.Y + row, Line: line, Style: ms}
+				if focused {
+					a.geom.editorScrollMarks = append(a.geom.editorScrollMarks, mark)
+				}
+			}
+			for idx, mk := range t.GitDiff.Marks {
+				switch mk {
+				case git.MarkAdded:
+					addMark(idx, th.GitAdded)
+				case git.MarkModified:
+					addMark(idx, th.GitModified)
+				}
+			}
+			for idx := range t.GitDiff.DeletedAfter {
+				line := idx + 1
+				if line < 0 {
+					line = 0
+				}
+				if line >= total {
+					line = total - 1
+				}
+				addMark(line, th.GitDeleted)
 			}
 		}
 	}

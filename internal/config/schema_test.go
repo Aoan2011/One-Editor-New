@@ -16,6 +16,20 @@ func TestSchemaCoversEverySettingsJSONField(t *testing.T) {
 		"panel":             true, // structured panel settings block
 		"links":             true, // structured links settings block
 		"applications":      true, // structured applications list
+		"editor":            true, // structured editor diff/git/merge block
+		"explorer":          true, // structured explorer block
+		"git":               true, // structured git block
+		"scm":               true, // structured source-control provider block
+	}
+	// Schema keys that edit fields inside structured blocks rather than
+	// top-level Settings fields.
+	nestedKeys := map[string]bool{
+		"diffMode": true, "diffContext": true, "diffWordWrap": true, "diffHighContrast": true,
+		"diffSigns": true, "diffSignsColor": true, "diffGutterHighlight": true,
+		"diffColorGutterNumbers": true, "diffScrollbarGitMarks": true, "diffEmphasizeCollapsedRows": true,
+		"gitGutter": true, "scrollbarGitMarks": true, "mergeConflictView": true,
+		"mergeToolbarPosition": true, "gitFileView": true, "gitPollInterval": true,
+		"explorerGitStatusColors": true, "explorerDimStagedGitColors": true,
 	}
 	typ := reflect.TypeOf(Settings{})
 	want := make(map[string]bool)
@@ -54,7 +68,7 @@ func TestSchemaCoversEverySettingsJSONField(t *testing.T) {
 		}
 	}
 	for key := range got {
-		if !want[key] {
+		if !want[key] && !nestedKeys[key] {
 			t.Errorf("Schema key %q has no matching Settings json field", key)
 		}
 	}
@@ -68,6 +82,10 @@ func TestSchemaCoversEverySettingsJSONField(t *testing.T) {
 		"autoReload", "autoReloadMaxMB", "largeFileHighlightMB",
 		"largeFileReadOnlyMB", "showLineNumbers", "showIndentGuides",
 		"showTrailingNewline", "gutterStyle", "syntaxHighlight", "linksNative", "tabBarStyle", "highlightActiveSplit",
+		"diffMode", "diffContext", "diffWordWrap", "diffHighContrast", "diffSigns", "diffSignsColor",
+		"diffGutterHighlight", "diffColorGutterNumbers", "diffScrollbarGitMarks", "diffEmphasizeCollapsedRows",
+		"gitGutter", "scrollbarGitMarks", "mergeConflictView", "mergeToolbarPosition",
+		"gitFileView", "gitPollInterval", "explorerGitStatusColors", "explorerDimStagedGitColors",
 	}
 	if len(entries) != len(required) {
 		t.Errorf("Schema length = %d, want %d", len(entries), len(required))
@@ -278,37 +296,73 @@ func TestGetSettingValues(t *testing.T) {
 	s.LinksNative = boolPtr(true)
 	s.TabBarStyle = "auto-hide"
 	s.HighlightSplit = boolPtr(false)
+	s.Editor.DiffMode = "unified"
+	s.Editor.DiffContext = "full"
+	s.Editor.DiffWordWrap = true
+	s.Editor.DiffHighContrast = true
+	s.Editor.DiffSigns = true
+	s.Editor.DiffSignsColor = boolPtr(false)
+	s.Editor.DiffGutterHighlight = boolPtr(false)
+	s.Editor.DiffColorGutterNumbers = true
+	s.Editor.DiffScrollbarGitMarks = true
+	s.Editor.DiffEmphasizeCollapsedRows = true
+	s.Editor.GitGutter = boolPtr(false)
+	s.Editor.ScrollbarGitMarks = boolPtr(false)
+	s.Editor.MergeConflictView = "three-column"
+	s.Editor.MergeToolbarPosition = "bottom-left"
+	s.Git.FileView = "tree"
+	s.Git.PollInterval = 9
+	s.Explorer.GitStatusColors = boolPtr(false)
+	s.Explorer.DimStagedGitColors = true
 
 	want := map[string]string{
-		"theme":                   "nord",
-		"tabSize":                 "2",
-		"useTabs":                 "On",
-		"showExplorer":            "Off",
-		"explorerWidth":           "44",
-		"keymapPreset":            "ttt",
-		"wordWrap":                "On",
-		"wordWrapColumn":          "72",
-		"wordWrapBreak":           "character",
-		"autoIndent":              "Off",
-		"autoDedent":              "On",
-		"autoClose":               "Off",
-		"bracketPairColorization": "On",
-		"fullLineSelection":       "On",
-		"restoreTabs":             "On",
-		"showMenuBar":             "On",
-		"showPanel":               "On",
-		"autoReload":              "Off",
-		"autoReloadMaxMB":         "128",
-		"largeFileHighlightMB":    "5",
-		"largeFileReadOnlyMB":     "20",
-		"showLineNumbers":         "Off",
-		"showIndentGuides":        "Off",
-		"showTrailingNewline":     "On",
-		"gutterStyle":             "extended",
-		"syntaxHighlight":         "Off",
-		"linksNative":             "On",
-		"tabBarStyle":             "auto-hide",
-		"highlightActiveSplit":    "Off",
+		"theme":                      "nord",
+		"tabSize":                    "2",
+		"useTabs":                    "On",
+		"showExplorer":               "Off",
+		"explorerWidth":              "44",
+		"keymapPreset":               "ttt",
+		"wordWrap":                   "On",
+		"wordWrapColumn":             "72",
+		"wordWrapBreak":              "character",
+		"autoIndent":                 "Off",
+		"autoDedent":                 "On",
+		"autoClose":                  "Off",
+		"bracketPairColorization":    "On",
+		"fullLineSelection":          "On",
+		"restoreTabs":                "On",
+		"showMenuBar":                "On",
+		"showPanel":                  "On",
+		"autoReload":                 "Off",
+		"autoReloadMaxMB":            "128",
+		"largeFileHighlightMB":       "5",
+		"largeFileReadOnlyMB":        "20",
+		"showLineNumbers":            "Off",
+		"showIndentGuides":           "Off",
+		"showTrailingNewline":        "On",
+		"gutterStyle":                "extended",
+		"syntaxHighlight":            "Off",
+		"linksNative":                "On",
+		"tabBarStyle":                "auto-hide",
+		"highlightActiveSplit":       "Off",
+		"diffMode":                   "unified",
+		"diffContext":                "full",
+		"diffWordWrap":               "On",
+		"diffHighContrast":           "On",
+		"diffSigns":                  "On",
+		"diffSignsColor":             "Off",
+		"diffGutterHighlight":        "Off",
+		"diffColorGutterNumbers":     "On",
+		"diffScrollbarGitMarks":      "On",
+		"diffEmphasizeCollapsedRows": "On",
+		"gitGutter":                  "Off",
+		"scrollbarGitMarks":          "Off",
+		"mergeConflictView":          "three-column",
+		"mergeToolbarPosition":       "bottom-left",
+		"gitFileView":                "tree",
+		"gitPollInterval":            "9",
+		"explorerGitStatusColors":    "Off",
+		"explorerDimStagedGitColors": "On",
 	}
 	for _, e := range Schema() {
 		expected, ok := want[e.Key]

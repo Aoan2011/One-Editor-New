@@ -267,6 +267,158 @@ var schemaEntries = []SchemaEntry{
 		Min:         0,
 	},
 
+	// Diff / git gutter / merge conflict options.
+	{
+		Key:         "diffMode",
+		Section:     "editor",
+		Title:       "Diff Mode",
+		Description: "Default diff layout: split (side by side) or unified.",
+		Kind:        KindEnum,
+		Enum:        []string{"split", "unified"},
+		Default:     "split",
+	},
+	{
+		Key:         "diffContext",
+		Section:     "editor",
+		Title:       "Diff Context",
+		Description: "Show only changed hunks with context or the full file.",
+		Kind:        KindEnum,
+		Enum:        []string{"changes", "full"},
+		Default:     "changes",
+	},
+	{
+		Key:         "diffWordWrap",
+		Section:     "editor",
+		Title:       "Diff Word Wrap",
+		Description: "Wrap long lines in diff views.",
+		Kind:        KindBool,
+		Default:     "Off",
+	},
+	{
+		Key:         "diffHighContrast",
+		Section:     "editor",
+		Title:       "Diff High Contrast",
+		Description: "Use semantic red/green foregrounds on changed diff lines.",
+		Kind:        KindBool,
+		Default:     "Off",
+	},
+	{
+		Key:         "diffSigns",
+		Section:     "editor",
+		Title:       "Diff Gutter Signs",
+		Description: "Draw + and - signs in the diff gutter.",
+		Kind:        KindBool,
+		Default:     "Off",
+	},
+	{
+		Key:         "diffSignsColor",
+		Section:     "editor",
+		Title:       "Colored Diff Gutter Signs",
+		Description: "Color diff gutter signs with added/deleted colors.",
+		Kind:        KindBool,
+		Default:     "On",
+	},
+	{
+		Key:         "diffGutterHighlight",
+		Section:     "editor",
+		Title:       "Diff Gutter Highlight",
+		Description: "Tint the gutter background of added and deleted diff rows.",
+		Kind:        KindBool,
+		Default:     "On",
+	},
+	{
+		Key:         "diffColorGutterNumbers",
+		Section:     "editor",
+		Title:       "Colored Diff Line Numbers",
+		Description: "Color line numbers of added and deleted rows.",
+		Kind:        KindBool,
+		Default:     "Off",
+	},
+	{
+		Key:         "diffScrollbarGitMarks",
+		Section:     "editor",
+		Title:       "Diff Scrollbar Marks",
+		Description: "Mark added and deleted rows on the diff scrollbar.",
+		Kind:        KindBool,
+		Default:     "Off",
+	},
+	{
+		Key:         "diffEmphasizeCollapsedRows",
+		Section:     "editor",
+		Title:       "Emphasize Collapsed Rows",
+		Description: "Emphasize collapsed or omitted-line gap rows in diffs.",
+		Kind:        KindBool,
+		Default:     "Off",
+	},
+	{
+		Key:         "gitGutter",
+		Section:     "editor",
+		Title:       "Git Gutter",
+		Description: "Show git change indicators against the index in the gutter.",
+		Kind:        KindBool,
+		Default:     "On",
+	},
+	{
+		Key:         "scrollbarGitMarks",
+		Section:     "editor",
+		Title:       "Scrollbar Git Marks",
+		Description: "Mark git changes on the editor scrollbar.",
+		Kind:        KindBool,
+		Default:     "On",
+	},
+	{
+		Key:         "mergeConflictView",
+		Section:     "editor",
+		Title:       "Merge Conflict View",
+		Description: "Default layout for merge conflict files.",
+		Kind:        KindEnum,
+		Enum:        []string{"two-column", "three-column", "text"},
+		Default:     "two-column",
+	},
+	{
+		Key:         "mergeToolbarPosition",
+		Section:     "editor",
+		Title:       "Merge Toolbar Position",
+		Description: "Corner of the editor for the merge toolbar.",
+		Kind:        KindEnum,
+		Enum:        []string{"top-right", "top-left", "bottom-right", "bottom-left"},
+		Default:     "top-right",
+	},
+	{
+		Key:         "gitFileView",
+		Section:     "editor",
+		Title:       "Git File View",
+		Description: "Show changed files as a flat list or a compact tree.",
+		Kind:        KindEnum,
+		Enum:        []string{"list", "tree"},
+		Default:     "list",
+	},
+	{
+		Key:         "gitPollInterval",
+		Section:     "editor",
+		Title:       "Git Poll Interval (s)",
+		Description: "Fallback status refresh interval while the changes view is visible.",
+		Kind:        KindInt,
+		Default:     "5",
+		Min:         1,
+		Max:         600,
+	},
+	{
+		Key:         "explorerGitStatusColors",
+		Section:     "editor",
+		Title:       "Explorer Git Status Colors",
+		Description: "Color Explorer files and folders by git status.",
+		Kind:        KindBool,
+		Default:     "On",
+	},
+	{
+		Key:         "explorerDimStagedGitColors",
+		Section:     "editor",
+		Title:       "Dim Staged Explorer Colors",
+		Description: "Render staged changes in a dimmed status color in Explorer.",
+		Kind:        KindBool,
+		Default:     "Off",
+	},
 	// Keymap.
 	{
 		Key:         "keymapPreset",
@@ -371,6 +523,42 @@ func GetSetting(s Settings, key string) (string, bool) {
 		return s.TabBarStyle, true
 	case "highlightActiveSplit":
 		return onOff(s.HighlightActiveSplit()), true
+	case "diffMode":
+		return s.Editor.DiffMode, true
+	case "diffContext":
+		return s.Editor.DiffContext, true
+	case "diffWordWrap":
+		return onOff(s.Editor.DiffWordWrap), true
+	case "diffHighContrast":
+		return onOff(s.Editor.DiffHighContrast), true
+	case "diffSigns":
+		return onOff(s.Editor.DiffSigns), true
+	case "diffSignsColor":
+		return onOff(s.Editor.DiffSignsColorOn()), true
+	case "diffGutterHighlight":
+		return onOff(s.Editor.DiffGutterHighlightOn()), true
+	case "diffColorGutterNumbers":
+		return onOff(s.Editor.DiffColorGutterNumbers), true
+	case "diffScrollbarGitMarks":
+		return onOff(s.Editor.DiffScrollbarGitMarks), true
+	case "diffEmphasizeCollapsedRows":
+		return onOff(s.Editor.DiffEmphasizeCollapsedRows), true
+	case "gitGutter":
+		return onOff(s.Editor.GitGutterOn()), true
+	case "scrollbarGitMarks":
+		return onOff(s.Editor.ScrollbarGitMarksOn()), true
+	case "mergeConflictView":
+		return s.Editor.MergeConflictView, true
+	case "mergeToolbarPosition":
+		return s.Editor.MergeToolbarPosition, true
+	case "gitFileView":
+		return s.Git.FileView, true
+	case "gitPollInterval":
+		return strconv.Itoa(s.Git.PollInterval), true
+	case "explorerGitStatusColors":
+		return onOff(s.Explorer.GitStatusColorsOn()), true
+	case "explorerDimStagedGitColors":
+		return onOff(s.Explorer.DimStagedGitColors), true
 	}
 	return "", false
 }
