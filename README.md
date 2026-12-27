@@ -249,26 +249,34 @@ $ make build && ./bin/oen .
   backspace, a documentation pane with 500ms `completionItem/resolve`
   fallback, snippet expansion (`${1:…}`, `$1`, choices, escapes) that lands
   the cursor on the first tabstop in a single undo step, and file path
-  completion for `./`, `../`, absolute, drive-letter and `~/` paths; hover
-  popups; signature help triggered on `(`/`,` (or server trigger characters)
-  showing the active overload/parameter, cycled with `Alt+Up`/`Alt+Down`;
+  completion for `./`, `../`, absolute, drive-letter and `~/` paths;
+  multi-server aggregation (`lspServers` entries with `order`, `primary`,
+  `env`, `initializationOptions`; legacy `lsp[lang]` remains supported)
+  merges completions (deduped, each item resolves against its origin server),
+  hover text, navigation locations and references, and keeps per-server
+  diagnostics merged in provider order; signature help tries servers in order
+  and falls back after `lspProviderGracePeriod` (default 500ms), dropping late
+  replies from a slow primary; only the primary server owns edits and its
+  `workspace/applyEdit` requests are accepted. Hover popups; signature help
+  triggered on `(`/`,` (or server trigger characters) showing the active
+  overload/parameter, cycled with `Alt+Up`/`Alt+Down`;
   go-to-definition/implementation/type-definition with a keyboard and mouse
   location picker when a request returns several targets; and pushed
   diagnostics in the gutter and status line. Completion debounce (150ms),
   auto-suggest, signature help and path completion are controlled by the
   `autocomplete` settings block (workspace-overridable). The status bar shows
-  an LSP indicator (`LSP ` ready, `LSP… ` starting, `LSP ! ` failed); clicking
-  it opens Output on the `lsp` channel. The client library (`internal/lsp`)
-  covers the full protocol method set — completion (trigger characters,
-  `completionItem/resolve` with additional text edits, snippet support),
-  signature help, hover, definition/implementation/type definition (locations
-  and location links), references, rename with normalized `WorkspaceEdit`s,
-  formatting/range formatting, code actions, inlay hints with resolve, pushed
-  diagnostics and pull document/workspace diagnostics — plus server-initiated
+  an LSP indicator (`LSP ` ready, `LSP… ` starting, `LSP ! ` failed; ready
+  when any configured server is alive); clicking it opens Output on the `lsp`
+  channel. The client library (`internal/lsp`) covers the full protocol method
+  set — completion (trigger characters, `completionItem/resolve` with
+  additional text edits, snippet support), signature help, hover,
+  definition/implementation/type definition (locations and location links),
+  references, rename with normalized `WorkspaceEdit`s, formatting/range
+  formatting, code actions, inlay hints with resolve, pushed diagnostics and
+  pull document/workspace diagnostics — plus server-initiated
   `workspace/applyEdit`, `workspace/configuration`, `workspace/workspaceFolders`
   and `workspace/*/refresh` requests. References/rename/code actions/formatting
-  UI, multi-server merge, diagnostic UX, inlay hints and Outline land in the
-  next P6 batches.
+  UI, diagnostic UX, inlay hints and Outline land in the next P6 batches.
 - **Git** — branch pill (follows the active tab's folder in multi-root
   workspaces), per-file badges and added/modified/deleted gutter bars computed
   against `HEAD`, *Git: Clone Repository…*, GitHub permalinks (*GitHub: Copy
@@ -459,6 +467,19 @@ are accepted). Every key is optional.
     "tsx": "typescript-language-server --stdio",
     "python": "pyright-langserver --stdio"
   },
+  // Optional additional/override servers. Explicit ids reserve that server
+  // id; higher priority is Primary, then lower "order", then config order.
+  "lspServers": [
+    {
+      "id": "go-extra",
+      "command": "my-go-lsp --stdio",
+      "languages": ["go"],
+      "order": 2,
+      "primary": false,
+      "env": ["MY_LSP_MODE=strict"]
+    }
+  ],
+  "lspProviderGracePeriod": 500, // ms to wait for primary before falling back
   "autocomplete": {
     "autoSuggest": true,     // pop completion automatically after identifiers
     "signatureHelp": true,   // show signature help on "(" / ","
@@ -473,7 +494,8 @@ Settings can also be toggled from the settings palette (*Open Settings*, also
 
 Set `OEN_CONFIG_DIR` to relocate the configuration directory. Language servers
 are only started when a file of that language is opened and the binary is found
-on `PATH`; missing servers are skipped silently.
+on `PATH`; missing servers are logged to Output on the `lsp` channel and do not
+block other configured servers for the same language.
 
 ## Plugins (P1 kernel)
 
@@ -722,10 +744,14 @@ truth (the numbered parity matrix lives in §12). Phases:
   help overlay with overload cycling, a multi-result definition/implementation/
   type-definition location picker, and a typing-latency fix (cached Git
   baselines, 120ms debounced gutter diff, filesystem `.git` discovery for
-  `MetadataStamp`). T7-08 completed; T7-09/T7-11 complete apart from
-  multi-server aggregation; T7-01..T7-06 signed off; remaining: multi-server
-  merge, diagnostics UX/Problems, references, rename/code actions/formatting
-  UI, inlay hints, Language Tools catalog, Outline and Markdown preview
+  `MetadataStamp`). Third batch landed multi-server aggregation (`lspServers`
+  order/primary/env/init options, `lspProviderGracePeriod`, per-server
+  document versions, merged completion/hover/navigation/references, ordered
+  signature fallback, per-server diagnostics with restart cleanup, edit
+  ownership checks) with dual fake-server tests. T7-07/T7-08 completed;
+  T7-09/T7-11 complete; T7-01..T7-06 signed off; remaining: diagnostics
+  UX/Problems, references UI polish, rename/code actions/formatting UI, inlay
+  hints, Language Tools catalog, Outline and Markdown preview
 - **P7** DAP debugger (T8): launch/attach, breakpoints, stepping, call stack,
   variables/watch/evaluate, disassembly/registers
 - **P8** themes, appearance, welcome/help/update (T9): 22 bundled ttt themes +

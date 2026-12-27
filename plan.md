@@ -1421,8 +1421,9 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 - **P6 状态**：第一批已落地（语法注册表与 120+ 语法、外部语法、语言模式选择器、状态栏语言与 LSP 指示、LSP 协议方法全集
   与假服务器测试；见下方记录与 §12.7 T7-01..T7-06）；第二批已落地（autocomplete 设置、补全实时过滤/resolve/snippet/
   路径补全、Signature Help 浮层与重载循环、多结果导航下拉与 implementation/typeDefinition 命令；见下方记录与
-  §12.7 T7-08/T7-09/T7-11）。T7-07、T7-10、T7-12..T7-22 待后续批次。另附输入卡顿性能修复（git 基线缓存、gutter diff
-  防抖、MetadataStamp 免 spawn git）。
+  §12.7 T7-08/T7-09/T7-11）；第三批已落地（多服务器聚合、order/primary、providerGracePeriod、每服务器独立诊断与
+  编辑所有权、按序回退与合并补全/hover/导航/references；T7-07 完成、T7-09/T7-11 收尾完成；见下方记录）。
+  T7-10、T7-12..T7-22 待后续批次。另附输入卡顿性能修复（git 基线缓存、gutter diff 防抖、MetadataStamp 免 spawn git）。
 
 #### P6 第一批：语法注册表、语言模式选择器与 LSP 协议层
 
@@ -1527,6 +1528,41 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   接受/目录/关闭、Signature 触发/重载夹取/关闭/开关、多结果 picker 键盘/渲染/单结果直跳/implementation+typeDefinition/
   过期回复丢弃）；更新 `internal/lsp` snippetSupport 断言；`git_diff_cache_test.go` 覆盖基线缓存与防抖刷新；
   `internal/git/scm_test.go` 覆盖无 git PATH 下 MetadataStamp 解析；gopls 集成测试通过。
+
+### P6 第三批：多服务器聚合（T7-07，收尾 T7-09/T7-11）
+
+- **配置（`internal/config/lsp.go`）**：新增 `lspServers`（`LSPServerConfig{id,command,languages,order,primary,rootMarkers,
+  initializationOptions,env}`）与 `lspProviderGracePeriod`（默认/夹取 500ms/0..10000ms，`LSPGracePeriod()`）。规范化：
+  命令必填、language 小写去重、显式 id 先预留给重复 id 丢弃、缺省 id 从首个 language 生成且避让 `-2/-3…`。
+  `Settings.ServersForLanguage(lang)` 将 legacy `lsp[lang]` 作为 id=lang 的服务器（被同 id 显式条目覆盖），显式条目按
+  Primary 优先 → Order 升序 → id==lang → 配置顺序稳定排序，无显式 primary 时首项标记 Primary；返回拷贝。
+  工作区 overlay/save 支持 `lspServers` 整体替换（可显式空数组清空）与 grace 差分；schema 测试排除新键。
+- **多实例管理（`internal/app/lsp.go` / `lsp_aggregate.go`）**：`LSPManager` 保留 primary 兼容字段（`clients`/`starting`/
+  `failed`，供状态栏与旧测试）并新增 `instances[lang][id]`、`startingKeys`/`failedKeys`、客户端→server key 映射。
+  `lspOpen` 为语言启动全部配置服务器（逐个 LookPath/启动，缺失或失败只影响该实例并写日志，不阻塞其他服务器）；
+  `StartWithOptions` 传 `Env`/`InitializationOptions`，每个实例独立 hook（日志前缀 `[lang]` / `[lang:id]`）。每标签每
+  服务器独立文档版本表 `Tab.lspVersions`（`lspSendOpenKey`/`lspFlushEdit`/`syncTabForSignature`），`lspDidChange`/
+  `lspDidSave`/`lspClose`/语言切换对全部实例同步；状态栏 `lspIndicatorState` 任意实例 ready 即 ready、全部失败才 failed。
+  `retireServer` 关闭实例、清除 per-server 状态与诊断并允许下次打开重启；死实例在 `lspOpen` 自动清理重启。
+- **诊断聚合**：`applyServerDiagnostics(serverKey, path, diags)` 按 clean path→server→诊断分库存放，`rebuildDiagnosticsForPath`
+  按 `orderedDiagnosticKeys`（provider 顺序）合并并精确去重；`clearServerDiagnostics` 仅清某实例并在 retires/重启时刷新
+  受影响标签；`applyDiagnostics` 保留旧单服务器 API。
+- **providerGracePeriod / 按序回退**：`queryLSPClients[T]` 并行请求全部客户端并按客户端顺序返回；多服务器时若 primary
+  超过 grace 未返回则标记 Dropped（缓冲通道丢弃晚到回复；单服务器始终等满 2s 超时）。`querySignatureHelpOrdered`
+  按序取首个非空签名，primary 在 grace 内返回则立即使用、超时后 secondary 可抢先且晚到 primary 丢弃。
+  Signature Help（`syncTabForSignature` 同步全实例 + `clientsForTab` + grace）、导航（同 kind 合并所有服务器
+  Location 后统一去重/下拉/直跳）、hover（按序合并各服务器非空文本 + `hoverSeq` 过期丢弃）、References（合并各服务器
+  结果，部分失败容忍）、补全（各服务器条目按 order 合并、按 label+kind 去重、首项来自 primary，`Completion.lspClients`
+  记录每项来源并让 `completionItem/resolve` 回到原服务器；选中索引改用 `Items[Sel].origin`）。`Completion` 的
+  `resolveSelectedCompletion` 在 live filter 下也正确回源。
+- **编辑所有权检查**：`primaryServerID`/`serverOwnsEdits(lang,id)`/`clientOwnsEdits(cl)`；`workspace/applyEdit` hook
+  对非 primary 服务器直接拒绝并写 warn 日志，primary 在 workspace edit UI 接入前记录未应用并返回 false。
+- **测试**：`internal/config/lsp_test.go`（顺序/primary/legacy 覆盖/规范化/夹取/overlay 与 SaveScoped 差分）、
+  `internal/app/p6_multi_lsp_test.go`（测试二进制自身 `-test.run=TestHelperAppLSPProcess` 充当双假服务器：诊断按
+  p→s 顺序合并、hover 双服务合并、补全合并去重与 origin 客户端归属、signature primary 优先、navigation 双结果
+  picker 与跳转、编辑所有权、retire 单服务器只清其诊断且指示仍 ready；延迟 primary 测试 grace 回退 + 晚到回复丢弃
+  （导航直跳 / signature 用 secondary 且不覆盖）；缺失第三个服务器不阻塞 primary）。既有语言/补全/导航/gopls 集成测试
+  回归通过（Windows TempDir 清理竞态用例单独重跑通过）。
 
 ### P7 调试器 DAP（T8）
 
@@ -1769,11 +1805,11 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 | T7-04 | 状态栏语言与 LSP 指示：点击语言切换；LSP 指示打开 Output | 完成（P6 第一批：`statusLangRect`/`statusLSPRect` 点击分别打开语言选择器与 Output `lsp` 通道；`LSP ` 就绪 / `LSP… ` 启动中 / `LSP ! ` 失败；与 T9-10 联动项待 P8） | P6 | 与 T9-10 联动 |
 | T7-05 | LSP 传输与生命周期：JSON-RPC 2.0 Content-Length/stdio、initialize/initialized/shutdown/exit、didOpen/didChange（全量）/didClose/didSave | 完成（P6 第一批：`StartWithOptions`/`Start`/`Close`、完整客户端能力广告、`Capabilities()`/`ServerInfo()` 解析、窗口/工作区服务器请求与通知分发；假 LSP 进程测试覆盖握手/shutdown/exit/重启/失败） | P6 | 假服务器握手/重启测试 |
 | T7-06 | LSP 方法全集：completion、completionItem/resolve + additionalTextEdits、signatureHelp、hover、definition、implementation、typeDefinition、references、rename（workspace edits）、formatting、rangeFormatting、codeAction、inlayHint、inlayHint/resolve、workspace/inlayHint/refresh、publishDiagnostics、pull diagnostics、workspace diagnostics | 完成（P6 第一批协议层：`protocol.go`/`methods.go` 全方法 + `WorkspaceEdit` 本地路径归一化，服务器 refresh/applyEdit/configuration 钩子，in-process 假服务器逐一覆盖；对应 UI 在 T7-08..T7-20） | P6 | 假 LSP 覆盖每个方法 |
-| T7-07 | 多服务器聚合：order/primary、合并补全/诊断/hover/导航/references/outline/code actions、providerGracePeriod、签名帮助按序回退、每服务器独立诊断与重启清理、编辑所有权检查 | 无 | P6 | 双假服务器聚合测试 |
+| T7-07 | 多服务器聚合：order/primary、合并补全/诊断/hover/导航/references/outline/code actions、providerGracePeriod、签名帮助按序回退、每服务器独立诊断与重启清理、编辑所有权检查 | 完成（P6 第三批：`lspServers`（order/primary/env/init options）+ `lspProviderGracePeriod` 默认 500ms；`LSPManager` 多实例/独立文档版本与状态栏 ready/failed；`queryLSPClients`/`querySignatureHelpOrdered` grace 丢弃晚到主服务器；合并补全（label+kind 去重、每项 origin 客户端、resolve 回源）/hover/导航/references；per-server 诊断分库、按 provider 顺序合并去重、retire/重启清理；`serverOwnsEdits` + `workspace/applyEdit` 非主服务器拒绝；双假服务器测试覆盖。outline/code actions 的聚合调用点随 T7-14/T7-20 接入同一 `clientsForTab`/`queryLSPClients`） | P6 | 双假服务器聚合测试 |
 | T7-08 | 补全 UX：autoSuggest、debounce 150ms、live filtering、文档/类型/函数详情、snippet 展开与撤销分组、resolve 500ms 回退、Ctrl+Space/Ctrl+U、路径补全 `./`/`../`/绝对路径（可关）、autocomplete 设置 | 完成（P6 第二批：`autocomplete` 设置块与 overlay、debounce 150ms/autoSuggest 开关、标识符/退格实时过滤与零匹配恢复、详情文档展示 + `completionItem/resolve` 500ms 超时回退、snippet 展开（`${n:…}`/`$n`/choice/转义）与单步撤销/首 tabstop 光标、`./`/`../`/绝对路径/盘符/`~/` 路径补全可关、Ctrl+Space/Ctrl+U） | P6 | snippet 撤销/路径补全测试 |
-| T7-09 | Signature Help：`(`/`,` 字符触发（无 triggers 默认）、多服务器按序回退、autocomplete.signatureHelp 开关与浮层 | 部分（P6 第二批：`(`/`,` 触发并即时同步文档、服务器 triggerCharacters 尊重/默认、`clientsForTab` 按序回退框架、2s 超时与过期丢弃、label/文档/参数/`n/N` 浮层、Alt+↑↓ 切换 overload 并夹取参数、Esc/`)`/`;` 关闭、`autocomplete.signatureHelp` 开关、signatureHelpFn 测试；多服务器真实聚合待 T7-07） | P6 | 假服务器签名切换测试 |
+| T7-09 | Signature Help：`(`/`,` 字符触发（无 triggers 默认）、多服务器按序回退、autocomplete.signatureHelp 开关与浮层 | 完成（P6 第二批 + 第三批：`(`/`,` 触发并即时同步全部服务器文档、服务器 triggerCharacters 尊重/默认、`clientsForTab` + `querySignatureHelpOrdered` 按序回退与 providerGracePeriod 晚到主服务器丢弃、2s 超时与过期丢弃、label/文档/参数/`n/N` 浮层、Alt+↑↓ 切换 overload 并夹取参数、Esc/`)`/`;` 关闭、`autocomplete.signatureHelp` 开关、signatureHelpFn 测试、双假服务器回退测试） | P6 | 假服务器签名切换测试 |
 | T7-10 | 诊断 UX：行内 squiggle 范围标记、Problems 面板分组计数、hover 内诊断、状态栏错误/警告计数、文件关闭清理、未打开文件 workspace diagnostics、多服务器合并 | 部分（gutter 符号/计数原型） | P6 | 多服务器诊断合并快照 |
-| T7-11 | 导航：F12 定义、Shift+F12/Ctrl+L I 实现、Ctrl+L T 类型定义、多结果下拉选择、grace period 等待主服务器、延迟回复丢弃 | 部分（P6 第二批：definition/implementation/typeDefinition 全部走 `DefinitionLocations`/`Implementation`/`TypeDefinition`，单结果直跳 line/col、多结果 `LocationPicker` 下拉（键盘+鼠标、相对路径+预览、去重）、`navSeq` 延迟回复丢弃、注册 `editor.goToImplementation`/`editor.goToTypeDefinition`；多服务器 grace period 待 T7-07） | P6 | 多目标下拉测试 |
+| T7-11 | 导航：F12 定义、Shift+F12/Ctrl+L I 实现、Ctrl+L T 类型定义、多结果下拉选择、grace period 等待主服务器、延迟回复丢弃 | 完成（P6 第二批 + 第三批：definition/implementation/typeDefinition 全部走 `DefinitionLocations`/`Implementation`/`TypeDefinition`，所有服务器结果按 order 合并去重，单结果直跳 line/col、多结果 `LocationPicker` 下拉（键盘+鼠标、相对路径+预览、去重）、`queryLSPClients` + providerGracePeriod 等待主服务器并丢弃晚到回复、`navSeq` 过期丢弃、注册 `editor.goToImplementation`/`editor.goToTypeDefinition`、双假服务器 grace 回退测试） | P6 | 多目标下拉测试 |
 | T7-12 | 引用：Ctrl+L R Find All References、References 面板、合并去重、10s 共享超时、部分失败保留成功结果 | 无 | P6 | 假服务器超时/失败测试 |
 | T7-13 | 重命名：F2 跨文件重命名、workspace edits 应用到未打开文件、saveOnRename、冲突/失败提示 | 无 | P6 | 多文件编辑夹具 |
 | T7-14 | Code Actions：Ctrl+. 交互选择、多服务器前缀、只发送自身诊断、source.organizeImports、source.fixAll、codeActionsOnSave、保存时动作、primary 所有权 | 无 | P6 | 假服务器 code action 测试 |
@@ -1863,7 +1899,7 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 | T11-09 | 对齐验收门禁：§12 全部编号勾选、自动化测试优先、手工冒烟脚本编号化、未勾选不得发 v1.0 | 无 | P10 | 验收看板/清单 |
 | T11-10 | 文档与社区：README、截图/GIF、插件作者指南与 API 参考、快捷键帮助、ttt 对照文档 | 部分 | P10 | 文档站/README 完整 |
 
-### 12.12 当前已完成资产对照（P0–P6 第二批）
+### 12.12 当前已完成资产对照（P0–P6 第三批）
 
 - `已有`：`core`/`editor` 文档模型、撤销、选区、智能括号配对、CRLF/BOM 原子保存（T1-01/T1-02 等基础）；
   `internal/search`（rg + Go 回退）与工作区实时 grep 浮层（T4-01 原型）；`editor` 查找替换原语；
@@ -1919,6 +1955,14 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   多结果 `LocationPicker` 键盘+鼠标下拉、优先路径与预览、去重、`navSeq` 过期丢弃）；附带输入卡顿修复（git baseline
   缓存、gutter diff 120ms 防抖、MetadataStamp 免 spawn git）。T7-07 多服务器聚合、T7-10 诊断 UX、T7-12..T7-22
   待后续批次；T7-09/T7-11 的多服务器部分待 T7-07 后收尾。
+- P6 第三批（T7-07 完成，T7-09/T7-11 收尾）：`config` `lspServers`/`lspProviderGracePeriod`（规范化、order/primary 排序、
+  legacy `lsp[lang]` 兼容与同 id 覆盖、工作区 overlay/差分）；`LSPManager` 多实例（`instances`/`startingKeys`/
+  `failedKeys`/client→key）、每标签每服务器文档版本、`retireServer` 清理重启、状态栏任一 ready 即 ready；per-server
+  诊断分库与 provider 序合并去重；`queryLSPClients` 并行聚合 + grace 丢弃晚到 primary、`querySignatureHelpOrdered`
+  按序回退；合并补全（order、label+kind 去重、每项 origin 客户端、resolve 回源、live filter 选中 origin 修正）、
+  合并 hover（`hoverSeq`）、合并导航、合并 references（容忍部分失败）；`serverOwnsEdits`/`clientOwnsEdits` 与
+  `workspace/applyEdit` 非主服务器拒绝；双假服务器（测试二进制 `TestHelperAppLSPProcess`）聚合与 grace 回退测试。
+  T7-10 诊断 UX、T7-12..T7-22 待后续批次。
 - 迁移提示：P2 起把 `internal/app` 中硬编码的 LazyVim/Neovim 式交互（leader/which-key/grep 浮层等）替换为
   §6.3 默认键位 + `ttt` 键位预设；已提交的查找替换原语与搜索服务分别在 T1-13/T4 中复用；P1 夹具插件持续作为回归基线。
 
