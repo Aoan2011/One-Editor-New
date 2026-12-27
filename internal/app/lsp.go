@@ -7,32 +7,76 @@ import (
 	"strings"
 	"time"
 
+	"github.com/one-editor-new/one-editor-new/internal/config"
 	"github.com/one-editor-new/one-editor-new/internal/lsp"
 )
 
-// LSPManager owns one language server client per language id, started lazily.
+// LSPManager owns the language server clients for each language id, started
+// lazily. clients/starting/failed are the primary (legacy) per-language maps;
+// instances and the *Keys maps track every configured server instance.
 type LSPManager struct {
 	clients  map[string]*lsp.Client
 	starting map[string]bool
 	failed   map[string]bool
+
+	instances    map[string]map[string]*lsp.Client // lang -> server id -> client
+	startingKeys map[string]bool                   // lang\x00id
+	failedKeys   map[string]bool
+	clientKey    map[*lsp.Client]string
+	clientLang   map[*lsp.Client]string
+	clientID     map[*lsp.Client]string
 }
 
 func (m *LSPManager) ensure() {
 	if m.clients == nil {
 		m.clients = map[string]*lsp.Client{}
+	}
+	if m.starting == nil {
 		m.starting = map[string]bool{}
+	}
+	if m.failed == nil {
 		m.failed = map[string]bool{}
+	}
+	if m.instances == nil {
+		m.instances = map[string]map[string]*lsp.Client{}
+	}
+	if m.startingKeys == nil {
+		m.startingKeys = map[string]bool{}
+	}
+	if m.failedKeys == nil {
+		m.failedKeys = map[string]bool{}
+	}
+	if m.clientKey == nil {
+		m.clientKey = map[*lsp.Client]string{}
+	}
+	if m.clientLang == nil {
+		m.clientLang = map[*lsp.Client]string{}
+	}
+	if m.clientID == nil {
+		m.clientID = map[*lsp.Client]string{}
 	}
 }
 
 // CloseLSP shuts down every language server.
 func (a *App) CloseLSP() {
-	for lang, cl := range a.lspMgr.clients {
-		if cl != nil {
-			cl.Close()
+	a.lspMgr.ensure()
+	closed := map[*lsp.Client]bool{}
+	for _, byID := range a.lspMgr.instances {
+		for _, cl := range byID {
+			if cl != nil && !closed[cl] {
+				cl.Close()
+				closed[cl] = true
+			}
 		}
-		delete(a.lspMgr.clients, lang)
 	}
+	for _, cl := range a.lspMgr.clients {
+		if cl != nil && !closed[cl] {
+			cl.Close()
+			closed[cl] = true
+		}
+	}
+	a.lspMgr = LSPManager{}
+	a.lspDiags = nil
 }
 
 // lspLanguageID maps our grammar language ids to LSP language identifiers.
@@ -51,112 +95,345 @@ func lspLanguageID(lang string) string {
 	}
 }
 
-func (a *App) clientFor(t *Tab) *lsp.Client {
-	a.lspMgr.ensure()
-	return a.lspMgr.clients[t.Lang]
-}
-
-// clientsForTab returns the alive servers for t in preference order. It is
-// the hook through which multi-server fallback (T7-07) is layered.
-func (a *App) clientsForTab(t *Tab) []*lsp.Client {
-	if t == nil {
+// clientsForLang returns the alive servers for lang in provider order.
+func (a *App) clientsForLang(lang string) []*lsp.Client {
+	if lang == "" {
 		return nil
 	}
 	a.lspMgr.ensure()
 	var out []*lsp.Client
-	if cl := a.lspMgr.clients[t.Lang]; cl != nil && cl.Alive() {
+	seen := map[*lsp.Client]bool{}
+	for _, spec := range a.cfg.ServersForLanguage(lang) {
+		byID := a.lspMgr.instances[lang]
+		if byID == nil {
+			continue
+		}
+		cl := byID[spec.ID]
+		if cl != nil && cl.Alive() && !seen[cl] {
+			seen[cl] = true
+			out = append(out, cl)
+		}
+	}
+	// Fallback for tests or legacy callers that populated clients directly.
+	if cl := a.lspMgr.clients[lang]; cl != nil && cl.Alive() && !seen[cl] {
 		out = append(out, cl)
 	}
 	return out
 }
 
-// lspOpen starts the configured server for t's language on first use and
-// announces the open document.
+// clientsForTab returns the alive servers for t in preference order.
+func (a *App) clientsForTab(t *Tab) []*lsp.Client {
+	if t == nil {
+		return nil
+	}
+	return a.clientsForLang(t.Lang)
+}
+
+// clientFor returns the first alive server for t (the primary when present).
+func (a *App) clientFor(t *Tab) *lsp.Client {
+	if t == nil {
+		return nil
+	}
+	if clients := a.clientsForTab(t); len(clients) > 0 {
+		return clients[0]
+	}
+	a.lspMgr.ensure()
+	return a.lspMgr.clients[t.Lang]
+}
+
+// clientForLang returns the first alive server for lang.
+func (a *App) clientForLang(lang string) *lsp.Client {
+	if clients := a.clientsForLang(lang); len(clients) > 0 {
+		return clients[0]
+	}
+	a.lspMgr.ensure()
+	return a.lspMgr.clients[lang]
+}
+
+// clientServerKey returns the lang\x00id key for a registered client.
+func (a *App) clientServerKey(cl *lsp.Client) string {
+	if cl == nil {
+		return ""
+	}
+	a.lspMgr.ensure()
+	if key := a.lspMgr.clientKey[cl]; key != "" {
+		return key
+	}
+	if lang := a.lspMgr.clientLang[cl]; lang != "" {
+		id := a.lspMgr.clientID[cl]
+		if id == "" {
+			id = lang
+		}
+		return lspServerKey(lang, id)
+	}
+	return ""
+}
+
+func (a *App) anyLSPStarting(lang string) bool {
+	a.lspMgr.ensure()
+	if a.lspMgr.starting[lang] {
+		return true
+	}
+	for _, spec := range a.cfg.ServersForLanguage(lang) {
+		if a.lspMgr.startingKeys[lspServerKey(lang, spec.ID)] {
+			return true
+		}
+	}
+	return false
+}
+
+// retireServer closes and forgets one server instance, clearing its
+// per-server diagnostics and state so the next lspOpen can restart it.
+func (a *App) retireServer(lang, id string) {
+	a.lspMgr.ensure()
+	key := lspServerKey(lang, id)
+	if byID := a.lspMgr.instances[lang]; byID != nil {
+		if cl := byID[id]; cl != nil {
+			cl.Close()
+			delete(a.lspMgr.clientKey, cl)
+			delete(a.lspMgr.clientLang, cl)
+			delete(a.lspMgr.clientID, cl)
+			delete(byID, id)
+			if a.lspMgr.clients[lang] == cl {
+				delete(a.lspMgr.clients, lang)
+			}
+		}
+		if len(byID) == 0 {
+			delete(a.lspMgr.instances, lang)
+		}
+	}
+	delete(a.lspMgr.startingKeys, key)
+	delete(a.lspMgr.failedKeys, key)
+	// Forget this instance's per-tab document versions so a replacement
+	// server receives didOpen instead of being skipped as up to date.
+	for _, t := range a.tabs {
+		if t != nil && t.lspVersions != nil {
+			delete(t.lspVersions, key)
+		}
+	}
+	a.clearServerDiagnostics(key)
+	if id == a.primaryServerID(lang) {
+		delete(a.lspMgr.failed, lang)
+		delete(a.lspMgr.starting, lang)
+	}
+}
+
+// lspOpen starts every configured server for t's language on first use and
+// announces the open document to each of them.
 func (a *App) lspOpen(t *Tab) {
-	if t == nil || t.Buf.Doc.Path == "" {
+	if t == nil || t.Buf == nil || t.Buf.Doc.Path == "" {
 		return
 	}
 	a.lspMgr.ensure()
 	lang := t.Lang
-	if cl := a.lspMgr.clients[lang]; cl != nil {
-		if cl.Alive() {
-			a.lspSendOpen(cl, t)
-		}
+	specs := a.cfg.ServersForLanguage(lang)
+	if len(specs) == 0 {
 		return
 	}
-	if a.lspMgr.starting[lang] || a.lspMgr.failed[lang] {
-		return
-	}
-	command, ok := a.cfg.LSP[lang]
-	if !ok || strings.TrimSpace(command) == "" {
-		return
-	}
-	parts := strings.Fields(command)
-	bin := parts[0]
-	if _, err := exec.LookPath(bin); err != nil {
-		a.logOutput(outputChannelLSP, "warn", "["+lang+"] "+bin+" not found: "+err.Error())
-		a.lspMgr.failed[lang] = true
-		return
-	}
-	a.lspMgr.starting[lang] = true
 	root := a.root
-	args := parts[1:]
-	go func() {
-		hooks := lsp.Hooks{
-			OnDiagnostics: func(path string, diags []lsp.Diagnostic) {
-				a.Post(func() { a.applyDiagnostics(path, diags) })
-			},
-			OnLog: func(line string) {
-				a.Post(func() { a.logOutput(outputChannelLSP, "info", "["+lang+"] "+line) })
-			},
+	for _, spec := range specs {
+		spec := spec
+		key := lspServerKey(lang, spec.ID)
+		if byID := a.lspMgr.instances[lang]; byID != nil {
+			if cl := byID[spec.ID]; cl != nil {
+				if cl.Alive() {
+					a.lspSendOpenKey(cl, key, t)
+					continue
+				}
+				// Dead instance: retire it (and its diagnostics) and restart.
+				a.retireServer(lang, spec.ID)
+			}
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-		cl, err := lsp.Start(ctx, bin, args, root, hooks)
-		cancel()
-		a.Post(func() {
-			delete(a.lspMgr.starting, lang)
-			if err != nil || cl == nil {
+		if a.lspMgr.startingKeys[key] || a.lspMgr.failedKeys[key] {
+			continue
+		}
+		parts := strings.Fields(spec.Command)
+		if len(parts) == 0 {
+			continue
+		}
+		bin := parts[0]
+		label := lspServerLabel(lang, spec.ID)
+		if _, err := exec.LookPath(bin); err != nil {
+			a.logOutput(outputChannelLSP, "warn", label+" "+bin+" not found: "+err.Error())
+			a.lspMgr.failedKeys[key] = true
+			if spec.Primary {
 				a.lspMgr.failed[lang] = true
-				if err != nil {
-					a.logOutput(outputChannelLSP, "error", "["+lang+"] failed to start "+bin+": "+err.Error())
-				}
-				return
 			}
-			a.lspMgr.clients[lang] = cl
-			a.logOutput(outputChannelLSP, "info", "["+lang+"] "+bin+" ready")
-			for _, tab := range a.tabs {
-				if tab.Lang == lang {
-					a.lspSendOpen(cl, tab)
-				}
+			continue
+		}
+		a.lspMgr.startingKeys[key] = true
+		if spec.Primary {
+			a.lspMgr.starting[lang] = true
+		}
+		args := append([]string(nil), parts[1:]...)
+		go func(spec config.LSPServerConfig, key, label string, bin string, args []string) {
+			ownsEdits := spec.Primary
+			serverID := spec.ID
+			hooks := lsp.Hooks{
+				OnDiagnostics: func(path string, diags []lsp.Diagnostic) {
+					a.Post(func() { a.applyServerDiagnostics(key, path, diags) })
+				},
+				OnLog: func(line string) {
+					a.Post(func() { a.logOutput(outputChannelLSP, "info", label+" "+line) })
+				},
+				OnApplyEdit: func(edit *lsp.WorkspaceEdit) bool {
+					if !ownsEdits {
+						a.Post(func() {
+							a.logOutput(outputChannelLSP, "warn", label+" ignored workspace/applyEdit from non-primary server")
+						})
+						return false
+					}
+					if edit == nil || edit.Empty() {
+						return true
+					}
+					a.Post(func() {
+						a.logOutput(outputChannelLSP, "warn", label+" workspace/applyEdit not applied: workspace edit UI is not wired yet")
+					})
+					return false
+				},
 			}
-		})
-	}()
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			cl, err := lsp.StartWithOptions(ctx, lsp.StartOptions{
+				Command:               bin,
+				Args:                  args,
+				Root:                  root,
+				Hooks:                 hooks,
+				Env:                   spec.Env,
+				InitializationOptions: spec.InitializationOptions,
+			})
+			cancel()
+			a.Post(func() {
+				a.lspMgr.ensure()
+				delete(a.lspMgr.startingKeys, key)
+				if ownsEdits {
+					delete(a.lspMgr.starting, lang)
+				}
+				if err != nil || cl == nil {
+					a.lspMgr.failedKeys[key] = true
+					if ownsEdits {
+						a.lspMgr.failed[lang] = true
+					}
+					if err != nil {
+						a.logOutput(outputChannelLSP, "error", label+" failed to start "+bin+": "+err.Error())
+					}
+					return
+				}
+				byID := a.lspMgr.instances[lang]
+				if byID == nil {
+					byID = map[string]*lsp.Client{}
+					a.lspMgr.instances[lang] = byID
+				}
+				byID[serverID] = cl
+				a.lspMgr.clientKey[cl] = key
+				a.lspMgr.clientLang[cl] = lang
+				a.lspMgr.clientID[cl] = serverID
+				if ownsEdits {
+					a.lspMgr.clients[lang] = cl
+				}
+				a.logOutput(outputChannelLSP, "info", label+" "+bin+" ready")
+				for _, tab := range a.tabs {
+					if tab != nil && tab.Lang == lang {
+						a.lspSendOpenKey(cl, key, tab)
+					}
+				}
+			})
+		}(spec, key, label, bin, args)
+	}
 }
 
-func (a *App) lspSendOpen(cl *lsp.Client, t *Tab) {
-	if t.Buf.Doc.Path == "" || t.lspVersion == t.Buf.Doc.Version && t.lspVersion >= 0 {
+// lspResetTabVersions forgets which document versions were sent so every
+// server gets a fresh didOpen after a language switch.
+func (a *App) lspResetTabVersions(t *Tab) {
+	if t == nil {
 		return
 	}
-	t.lspVersion = t.Buf.Doc.Version
+	t.lspVersions = nil
+	t.lspVersion = -1
+}
+
+// lspSendOpenKey announces one open document to one server if the server has
+// not seen the current version.
+func (a *App) lspSendOpenKey(cl *lsp.Client, key string, t *Tab) {
+	if cl == nil || t == nil || t.Buf == nil || t.Buf.Doc.Path == "" {
+		return
+	}
+	ver := t.Buf.Doc.Version
+	if t.lspVersions == nil {
+		t.lspVersions = map[string]int{}
+	}
+	if v, ok := t.lspVersions[key]; ok && v == ver {
+		return
+	}
+	t.lspVersions[key] = ver
+	if t.lspVersion < 0 {
+		t.lspVersion = ver
+	}
 	_ = cl.DidOpen(t.Buf.Doc.Path, lspLanguageID(t.Lang), t.Buf.Doc.Text())
 }
 
-// lspClose tells the server the document closed.
+// lspSendOpen is the legacy single-client helper used by tests.
+func (a *App) lspSendOpen(cl *lsp.Client, t *Tab) {
+	key := a.clientServerKey(cl)
+	if key == "" && t != nil {
+		key = lspServerKey(t.Lang, t.Lang)
+	}
+	a.lspSendOpenKey(cl, key, t)
+}
+
+// lspClose tells every server for the tab's language that the document closed.
 func (a *App) lspClose(t *Tab) {
-	if t == nil || t.Buf.Doc.Path == "" {
+	if t == nil || t.Buf == nil || t.Buf.Doc.Path == "" {
 		return
 	}
-	if cl := a.clientFor(t); cl != nil && cl.Alive() {
+	seen := map[*lsp.Client]bool{}
+	for _, cl := range a.clientsForTab(t) {
+		if cl == nil || !cl.Alive() || seen[cl] {
+			continue
+		}
+		seen[cl] = true
 		_ = cl.DidClose(t.Buf.Doc.Path)
 	}
+	// Reset versions so a reopened tab announces the document again.
+	for key := range t.lspVersions {
+		if strings.HasPrefix(key, t.Lang+"\x00") {
+			delete(t.lspVersions, key)
+		}
+	}
+	t.lspVersion = -1
 	if a.comp != nil {
 		a.comp = nil
 	}
 }
 
-// lspDidSave notifies the server about a save.
+// lspCloseLanguage closes the document on every server belonging to lang.
+func (a *App) lspCloseLanguage(t *Tab, lang string) {
+	if t == nil || t.Buf == nil || t.Buf.Doc.Path == "" || lang == "" {
+		return
+	}
+	for _, cl := range a.clientsForLang(lang) {
+		if cl != nil && cl.Alive() {
+			_ = cl.DidClose(t.Buf.Doc.Path)
+		}
+	}
+	for key := range t.lspVersions {
+		if strings.HasPrefix(key, lang+"\x00") {
+			delete(t.lspVersions, key)
+		}
+	}
+	t.lspVersion = -1
+}
+
+// lspDidSave notifies every server for the tab's language about a save.
 func (a *App) lspDidSave(t *Tab) {
-	if cl := a.clientFor(t); cl != nil && cl.Alive() && t.Buf.Doc.Path != "" {
+	if t == nil || t.Buf == nil || t.Buf.Doc.Path == "" {
+		return
+	}
+	seen := map[*lsp.Client]bool{}
+	for _, cl := range a.clientsForTab(t) {
+		if cl == nil || !cl.Alive() || seen[cl] {
+			continue
+		}
+		seen[cl] = true
 		_ = cl.DidSave(t.Buf.Doc.Path)
 	}
 }
@@ -164,11 +441,10 @@ func (a *App) lspDidSave(t *Tab) {
 // lspDidChange debounces a full-text sync and triggers completion after the
 // user types an identifier.
 func (a *App) lspDidChange(t *Tab) {
-	if t == nil || t.Buf.Doc.Path == "" {
+	if t == nil || t.Buf == nil || t.Buf.Doc.Path == "" {
 		return
 	}
-	cl := a.clientFor(t)
-	if cl == nil || !cl.Alive() {
+	if len(a.clientsForTab(t)) == 0 {
 		return
 	}
 	t.editSeq++
@@ -176,20 +452,39 @@ func (a *App) lspDidChange(t *Tab) {
 	delay := a.cfg.Autocomplete.Debounce()
 	go func() {
 		time.Sleep(delay)
-		a.Post(func() { a.lspFlushEdit(t, cl, seq) })
+		a.Post(func() { a.lspFlushEdit(t, seq) })
 	}()
 }
 
-func (a *App) lspFlushEdit(t *Tab, cl *lsp.Client, seq int) {
-	if t.editSeq != seq || !cl.Alive() || t.Buf.Doc.Path == "" {
+func (a *App) lspFlushEdit(t *Tab, seq int) {
+	if t == nil || t.Buf == nil || t.editSeq != seq || t.Buf.Doc.Path == "" {
+		return
+	}
+	clients := a.clientsForTab(t)
+	if len(clients) == 0 {
 		return
 	}
 	ver := t.Buf.Doc.Version
-	if ver == t.lspVersion {
+	if t.lspVersions == nil {
+		t.lspVersions = map[string]int{}
+	}
+	changed := false
+	for _, cl := range clients {
+		key := a.clientServerKey(cl)
+		if key == "" {
+			key = lspServerKey(t.Lang, t.Lang)
+		}
+		if v, ok := t.lspVersions[key]; ok && v == ver {
+			continue
+		}
+		t.lspVersions[key] = ver
+		_ = cl.DidChange(t.Buf.Doc.Path, t.Buf.Doc.Text(), ver)
+		changed = true
+	}
+	if !changed {
 		return
 	}
 	t.lspVersion = ver
-	_ = cl.DidChange(t.Buf.Doc.Path, t.Buf.Doc.Text(), ver)
 
 	cur := t.Buf.Cursor
 	line := []rune(t.Buf.Line(cur.Line))
@@ -210,6 +505,30 @@ func (a *App) lspFlushEdit(t *Tab, cl *lsp.Client, seq int) {
 	}
 }
 
+// syncTabForSignature sends any pending document version to every server
+// immediately before a signatureHelp request, bypassing the edit debounce.
+func (a *App) syncTabForSignature(t *Tab) {
+	if t == nil || t.Buf == nil || t.Buf.Doc.Path == "" {
+		return
+	}
+	if t.lspVersions == nil {
+		t.lspVersions = map[string]int{}
+	}
+	ver := t.Buf.Doc.Version
+	for _, cl := range a.clientsForTab(t) {
+		key := a.clientServerKey(cl)
+		if key == "" {
+			key = lspServerKey(t.Lang, t.Lang)
+		}
+		if v, ok := t.lspVersions[key]; ok && v == ver {
+			continue
+		}
+		t.lspVersions[key] = ver
+		_ = cl.DidChange(t.Buf.Doc.Path, t.Buf.Doc.Text(), ver)
+	}
+	t.lspVersion = ver
+}
+
 // triggerCompletion is the explicit completion request (Ctrl+Space).
 func (a *App) triggerCompletion() {
 	t := a.ActiveTab()
@@ -220,11 +539,21 @@ func (a *App) triggerCompletion() {
 	a.requestCompletion(t, true)
 }
 
+// completionSource pairs one completion item with the server that produced it
+// so completionItem/resolve goes back to the right server.
+type completionSource struct {
+	client *lsp.Client
+	item   lsp.CompletionItem
+}
+
 func (a *App) requestCompletion(t *Tab, manual bool) {
-	cl := a.clientFor(t)
-	if cl == nil || !cl.Alive() || t.Buf.Doc.Path == "" {
+	if t == nil || t.Buf == nil || t.Buf.Doc.Path == "" {
+		return
+	}
+	clients := a.clientsForTab(t)
+	if len(clients) == 0 {
 		if manual {
-			if a.lspMgr.starting[t.Lang] {
+			if a.anyLSPStarting(t.Lang) {
 				a.toast("Language server is still starting…", toastInfo)
 			} else {
 				a.toast("No language server for "+t.Lang, toastInfo)
@@ -237,18 +566,42 @@ func (a *App) requestCompletion(t *Tab, manual bool) {
 	ver := t.Buf.Doc.Version
 	seq := t.editSeq
 	path := t.Buf.Doc.Path
+	timeout := 2 * time.Second
+	grace := a.lspProviderGracePeriod()
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		items, err := cl.Completion(ctx, path, cur.Line, cur.Col, lineText)
-		cancel()
-		if err != nil || len(items) == 0 {
+		results := queryLSPClients(clients, timeout, grace, func(ctx context.Context, cl *lsp.Client) ([]lsp.CompletionItem, error) {
+			return cl.Completion(ctx, path, cur.Line, cur.Col, lineText)
+		})
+		type itemKey struct {
+			label string
+			kind  int
+		}
+		seen := map[itemKey]bool{}
+		var sources []completionSource
+		for i, r := range results {
+			if r.Dropped || r.Err != nil {
+				continue
+			}
+			for _, it := range r.Val {
+				key := itemKey{label: it.Label, kind: it.Kind}
+				if it.Label == "" {
+					key.label = it.InsertText
+				}
+				if seen[key] {
+					continue
+				}
+				seen[key] = true
+				sources = append(sources, completionSource{client: clients[i], item: it})
+			}
+		}
+		if len(sources) == 0 {
 			return
 		}
 		a.Post(func() {
 			if a.ActiveTab() != t || t.Buf.Doc.Version != ver || t.editSeq != seq {
 				return
 			}
-			a.showCompletion(t, cl, items)
+			a.showCompletionSources(t, sources)
 		})
 	}()
 }
@@ -280,32 +633,51 @@ func kindBadge(kind int) (string, string) {
 }
 
 func (a *App) showCompletion(t *Tab, cl *lsp.Client, items []lsp.CompletionItem) {
-	if len(items) > 60 {
-		items = items[:60]
-	}
-	kept := append([]lsp.CompletionItem(nil), items...)
-	out := make([]CompletionItem, 0, len(items))
+	sources := make([]completionSource, len(items))
 	for i, it := range items {
-		glyph, color := kindBadge(it.Kind)
+		sources[i] = completionSource{client: cl, item: it}
+	}
+	a.showCompletionSources(t, sources)
+}
+
+func (a *App) showCompletionSources(t *Tab, sources []completionSource) {
+	if len(sources) > 60 {
+		sources = sources[:60]
+	}
+	kept := make([]lsp.CompletionItem, len(sources))
+	clients := make([]*lsp.Client, len(sources))
+	out := make([]CompletionItem, 0, len(sources))
+	for i, src := range sources {
+		kept[i] = src.item
+		clients[i] = src.client
+		glyph, color := kindBadge(src.item.Kind)
 		out = append(out, CompletionItem{
-			Label:            it.Label,
-			FilterText:       it.FilterText,
+			Label:            src.item.Label,
+			FilterText:       src.item.FilterText,
 			KindGlyph:        glyph,
 			KindColor:        color,
-			Detail:           it.Detail,
-			InsertText:       it.InsertText,
-			InsertTextFormat: it.InsertTextFormat,
-			Doc:              it.Documentation,
+			Detail:           src.item.Detail,
+			InsertText:       src.item.InsertText,
+			InsertTextFormat: src.item.InsertTextFormat,
+			Doc:              src.item.Documentation,
 			origin:           i,
 		})
 	}
+	var primary *lsp.Client
+	for _, cl := range clients {
+		if cl != nil {
+			primary = cl
+			break
+		}
+	}
 	comp := &Completion{
-		Items:     out,
-		all:       out,
-		lspItems:  kept,
-		tab:       t,
-		client:    cl,
-		resolving: map[int]bool{},
+		Items:      out,
+		all:        out,
+		lspItems:   kept,
+		lspClients: clients,
+		tab:        t,
+		client:     primary,
+		resolving:  map[int]bool{},
 	}
 	comp.updateAnchor(t, a)
 	a.comp = comp
@@ -313,13 +685,17 @@ func (a *App) showCompletion(t *Tab, cl *lsp.Client, items []lsp.CompletionItem)
 	a.resolveSelectedCompletion(comp)
 }
 
-// resolveSelectedCompletion asks the server for documentation/detail of the
-// selected item (500ms fallback, stale responses ignored).
+// resolveSelectedCompletion asks the originating server for documentation and
+// detail of the selected item (500ms fallback, stale responses ignored).
 func (a *App) resolveSelectedCompletion(comp *Completion) {
-	if comp == nil || comp.pathMode || comp.client == nil || comp.resolving == nil {
+	if comp == nil || comp.pathMode || comp.resolving == nil || len(comp.Items) == 0 {
 		return
 	}
-	idx := comp.Sel
+	vis := comp.Sel
+	if vis < 0 || vis >= len(comp.Items) {
+		return
+	}
+	idx := comp.Items[vis].origin
 	if idx < 0 || idx >= len(comp.lspItems) {
 		return
 	}
@@ -327,8 +703,14 @@ func (a *App) resolveSelectedCompletion(comp *Completion) {
 	if base.Documentation != "" || len(base.Data) == 0 || comp.resolving[idx] {
 		return
 	}
-	comp.resolving[idx] = true
 	cl := comp.client
+	if idx < len(comp.lspClients) && comp.lspClients[idx] != nil {
+		cl = comp.lspClients[idx]
+	}
+	if cl == nil {
+		return
+	}
+	comp.resolving[idx] = true
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 		resolved, err := cl.ResolveCompletion(ctx, base)
@@ -366,7 +748,8 @@ func (a *App) resolveSelectedCompletion(comp *Completion) {
 	}()
 }
 
-// applyDiagnostics stores pushed diagnostics for the matching open tab.
+// applyDiagnostics stores pushed diagnostics for the matching open tab
+// (single-server legacy helper; multi-server hooks use applyServerDiagnostics).
 func (a *App) applyDiagnostics(path string, diags []lsp.Diagnostic) {
 	clean := filepath.Clean(path)
 	for _, t := range a.tabs {
@@ -384,14 +767,15 @@ func (a *App) applyDiagnostics(path string, diags []lsp.Diagnostic) {
 	}
 }
 
-// requestHover asks the server for documentation at the caret.
+// requestHover asks every server for documentation at the caret and merges
+// the non-empty answers in provider order.
 func (a *App) requestHover() {
 	t := a.ActiveTab()
-	if t == nil {
+	if t == nil || t.Buf == nil {
 		return
 	}
-	cl := a.clientFor(t)
-	if cl == nil || !cl.Alive() || t.Buf.Doc.Path == "" {
+	clients := a.clientsForTab(t)
+	if len(clients) == 0 || t.Buf.Doc.Path == "" {
 		a.toast("No language server for "+t.Lang, toastInfo)
 		return
 	}
@@ -404,17 +788,36 @@ func (a *App) requestHover() {
 	path := t.Buf.Doc.Path
 	x := a.geom.editorX + a.geom.gutterW + cur.Col - t.Left
 	y := a.geom.editorY + cur.Line - t.Top
+	a.hoverSeq++
+	seq := a.hoverSeq
+	timeout := 2 * time.Second
+	grace := a.lspProviderGracePeriod()
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		text, err := cl.Hover(ctx, path, cur.Line, col, lineText)
-		cancel()
-		if err != nil {
+		results := queryLSPClients(clients, timeout, grace, func(ctx context.Context, cl *lsp.Client) (string, error) {
+			return cl.Hover(ctx, path, cur.Line, col, lineText)
+		})
+		var parts []string
+		anyOK := false
+		for _, r := range results {
+			if r.Dropped {
+				continue
+			}
+			if r.Err != nil {
+				continue
+			}
+			anyOK = true
+			if s := strings.TrimSpace(r.Val); s != "" {
+				parts = append(parts, s)
+			}
+		}
+		if !anyOK {
 			return
 		}
 		a.Post(func() {
-			if a.ActiveTab() != t {
+			if a.ActiveTab() != t || a.hoverSeq != seq {
 				return
 			}
+			text := strings.Join(parts, "\n\n")
 			lines := hoverLines(text, 62, 10)
 			if len(lines) == 0 {
 				a.toast("No hover information", toastInfo)

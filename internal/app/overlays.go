@@ -645,13 +645,14 @@ type Completion struct {
 	Scroll int
 	X, Y   int // anchor cell (cursor position), popup opens below
 
-	all       []CompletionItem // unfiltered items for live filtering
-	lspItems  []lsp.CompletionItem
-	tab       *Tab
-	client    *lsp.Client
-	pathMode  bool
-	pathToken string
-	resolving map[int]bool
+	all        []CompletionItem // unfiltered items for live filtering
+	lspItems   []lsp.CompletionItem
+	lspClients []*lsp.Client // server that produced lspItems[i]
+	tab        *Tab
+	client     *lsp.Client
+	pathMode   bool
+	pathToken  string
+	resolving  map[int]bool
 }
 
 // setItems replaces the visible list, resetting selection and scroll.

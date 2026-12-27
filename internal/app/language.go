@@ -4,7 +4,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/one-editor-new/one-editor-new/internal/lsp"
 	"github.com/one-editor-new/one-editor-new/internal/syntax"
 )
 
@@ -82,7 +81,7 @@ func (a *App) refreshAllTabLanguages() {
 		oldLang := t.Lang
 		a.applyTabLanguage(t)
 		if t.Lang != oldLang {
-			t.lspVersion = -1
+			a.lspResetTabVersions(t)
 		}
 	}
 	for _, g := range a.groups {
@@ -176,12 +175,10 @@ func (a *App) setTabLanguageMode(t *Tab, lang string) {
 	oldLang := t.Lang
 	t.LangManual = lang
 	a.applyTabLanguage(t)
+	// Move the document from the old language servers to the new ones.
 	if t.Lang != oldLang && t.Buf.Doc.Path != "" {
-		// Move the document from the old language server to the new one.
-		if cl := a.clientForLang(oldLang); cl != nil && cl.Alive() {
-			_ = cl.DidClose(t.Buf.Doc.Path)
-		}
-		t.lspVersion = -1
+		a.lspCloseLanguage(t, oldLang)
+		a.lspResetTabVersions(t)
 		a.lspOpen(t)
 	}
 	name := "Plain Text"
@@ -197,28 +194,48 @@ func (a *App) setTabLanguageMode(t *Tab, lang string) {
 	a.toast("Language mode: "+name, toastInfo)
 }
 
-// clientForLang returns the language server client for lang, if any.
-func (a *App) clientForLang(lang string) *lsp.Client {
-	if a.lspMgr.clients == nil {
-		return nil
-	}
-	return a.lspMgr.clients[lang]
-}
-
 // lspIndicatorState reports the status bar LSP state for lang: "" when no
 // server is configured, otherwise "ready", "starting" or "failed".
 func (a *App) lspIndicatorState(lang string) string {
 	a.lspMgr.ensure()
-	if cl := a.lspMgr.clients[lang]; cl != nil && cl.Alive() {
-		return "ready"
-	}
-	if a.lspMgr.starting[lang] {
-		return "starting"
-	}
-	if strings.TrimSpace(a.cfg.LSP[lang]) == "" {
+	specs := a.cfg.ServersForLanguage(lang)
+	if len(specs) == 0 {
+		// Legacy direct-map state (used by tests and older code paths).
+		if cl := a.lspMgr.clients[lang]; cl != nil && cl.Alive() {
+			return "ready"
+		}
+		if a.lspMgr.starting[lang] {
+			return "starting"
+		}
+		if a.lspMgr.failed[lang] {
+			return "failed"
+		}
 		return ""
 	}
-	if a.lspMgr.failed[lang] {
+	alive := false
+	starting := false
+	failed := 0
+	for _, spec := range specs {
+		key := lspServerKey(lang, spec.ID)
+		if byID := a.lspMgr.instances[lang]; byID != nil {
+			if cl := byID[spec.ID]; cl != nil && cl.Alive() {
+				alive = true
+			}
+		}
+		if a.lspMgr.startingKeys[key] {
+			starting = true
+		}
+		if a.lspMgr.failedKeys[key] {
+			failed++
+		}
+	}
+	if alive {
+		return "ready"
+	}
+	if starting {
+		return "starting"
+	}
+	if a.lspMgr.failed[lang] || failed >= len(specs) {
 		return "failed"
 	}
 	return "starting"

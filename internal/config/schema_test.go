@@ -9,18 +9,20 @@ import (
 
 func TestSchemaCoversEverySettingsJSONField(t *testing.T) {
 	excluded := map[string]bool{
-		"lsp":               true, // structured map, edited through its own UI
-		"languageOverrides": true, // structured per-language map
-		"terminal":          true, // structured terminal settings block
-		"keyboard":          true, // structured keyboard settings block
-		"panel":             true, // structured panel settings block
-		"links":             true, // structured links settings block
-		"applications":      true, // structured applications list
-		"editor":            true, // structured editor diff/git/merge block
-		"explorer":          true, // structured explorer block
-		"git":               true, // structured git block
-		"scm":               true, // structured source-control provider block
-		"autocomplete":      true, // structured autocomplete settings block
+		"lsp":                    true, // structured map, edited through its own UI
+		"lspServers":             true, // structured language-server list
+		"lspProviderGracePeriod": true,
+		"languageOverrides":      true, // structured per-language map
+		"terminal":               true, // structured terminal settings block
+		"keyboard":               true, // structured keyboard settings block
+		"panel":                  true, // structured panel settings block
+		"links":                  true, // structured links settings block
+		"applications":           true, // structured applications list
+		"editor":                 true, // structured editor diff/git/merge block
+		"explorer":               true, // structured explorer block
+		"git":                    true, // structured git block
+		"scm":                    true, // structured source-control provider block
+		"autocomplete":           true, // structured autocomplete settings block
 	}
 	// Schema keys that edit fields inside structured blocks rather than
 	// top-level Settings fields.

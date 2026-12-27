@@ -49,8 +49,8 @@ func (a *App) requestReferences() {
 		a.applyReferences(seq, refs, err)
 		return
 	}
-	cl := a.clientFor(t)
-	if cl == nil || !cl.Alive() {
+	clients := a.clientsForTab(t)
+	if len(clients) == 0 {
 		a.toast("No language server for "+t.Lang, toastInfo)
 		return
 	}
@@ -58,9 +58,29 @@ func (a *App) requestReferences() {
 	lineText := t.Buf.Line(cur.Line)
 	path := t.Buf.Doc.Path
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		locs, err := cl.References(ctx, path, cur.Line, cur.Col, lineText)
-		cancel()
+		results := queryLSPClients(clients, 5*time.Second, a.lspProviderGracePeriod(), func(ctx context.Context, cl *lsp.Client) ([]lsp.Location, error) {
+			return cl.References(ctx, path, cur.Line, cur.Col, lineText)
+		})
+		var locs []lsp.Location
+		var firstErr error
+		anySuccess := false
+		for _, r := range results {
+			if r.Dropped {
+				continue
+			}
+			if r.Err != nil {
+				if firstErr == nil {
+					firstErr = r.Err
+				}
+				continue
+			}
+			anySuccess = true
+			locs = append(locs, r.Val...)
+		}
+		err := firstErr
+		if anySuccess {
+			err = nil
+		}
 		var refs []referenceEntry
 		for _, loc := range locs {
 			refs = append(refs, referenceEntry{

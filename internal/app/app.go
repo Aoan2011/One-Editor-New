@@ -114,7 +114,10 @@ type Tab struct {
 	// merge view.
 	Merge *mergeState
 
-	lspVersion   int
+	lspVersion int
+	// lspVersions tracks the last document version sent to each server
+	// instance keyed by server key (lang + "\x00" + server id).
+	lspVersions  map[string]int
 	editSeq      int
 	suppressAuto bool
 }
@@ -248,9 +251,11 @@ type App struct {
 	toastTill time.Time
 
 	// Completion / hover / signature help from LSP.
-	comp   *Completion
-	hover  *Hover
-	lspMgr LSPManager
+	comp     *Completion
+	hover    *Hover
+	hoverSeq int
+	lspDiags map[string]map[string][]Diagnostic // clean path -> server key -> diagnostics
+	lspMgr   LSPManager
 
 	// Signature help (T7-09).
 	sigHelp         *SignatureHelp
@@ -1094,6 +1099,11 @@ func (a *App) invalidateGitBaselines() {
 func (a *App) scheduleGitDiff(t *Tab) {
 	if t == nil || t.Buf == nil || t.Term != nil {
 		return
+	}
+	// Invalidate editable diff caches immediately; the gutter diff itself is
+	// recomputed after the debounce window.
+	if t.Diff != nil {
+		t.Diff.valid = false
 	}
 	if a.gitDiffPending == nil {
 		a.gitDiffPending = map[*Tab]bool{}

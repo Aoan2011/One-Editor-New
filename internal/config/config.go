@@ -20,6 +20,11 @@ type Settings struct {
 	ExplorerWidth int    `json:"explorerWidth"`
 	// LSP maps a language id to the server command line, e.g. "go": "gopls".
 	LSP map[string]string `json:"lsp,omitempty"`
+	// LSPServers adds/overrides language servers with explicit provider order,
+	// primary edit ownership and optional per-server env/init options.
+	LSPServers []LSPServerConfig `json:"lspServers,omitempty"`
+	// LSPProviderGracePeriod delays secondary provider fallback (ms).
+	LSPProviderGracePeriod int `json:"lspProviderGracePeriod,omitempty"`
 
 	// KeymapPreset selects the default keybinding table: "vscode" or "ttt".
 	KeymapPreset string `json:"keymapPreset"`
@@ -247,6 +252,7 @@ func Default() Settings {
 			"jsx":        "typescript-language-server --stdio",
 			"python":     "pyright-langserver --stdio",
 		},
+		LSPProviderGracePeriod: DefaultLSPProviderGracePeriod,
 	}
 }
 
@@ -316,6 +322,13 @@ func (s *Settings) normalize() {
 	}
 	if s.LSP == nil {
 		s.LSP = Default().LSP
+	}
+	s.LSPServers = normalizeLSPServers(s.LSPServers)
+	if s.LSPProviderGracePeriod < 0 {
+		s.LSPProviderGracePeriod = 0
+	}
+	if s.LSPProviderGracePeriod > MaxLSPProviderGracePeriod {
+		s.LSPProviderGracePeriod = MaxLSPProviderGracePeriod
 	}
 	if s.KeymapPreset == "" {
 		s.KeymapPreset = "vscode"

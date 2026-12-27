@@ -36,15 +36,11 @@ func (a *App) handleSignatureTrigger(t *Tab, trigger string) {
 		return
 	}
 	if a.signatureHelpFn == nil {
-		cl := a.clientFor(t)
-		if cl == nil || !cl.Alive() || t.Buf.Doc.Path == "" {
+		clients := a.clientsForTab(t)
+		if len(clients) == 0 || t.Buf.Doc.Path == "" {
 			return
 		}
-		ver := t.Buf.Doc.Version
-		if t.lspVersion != ver {
-			t.lspVersion = ver
-			_ = cl.DidChange(t.Buf.Doc.Path, t.Buf.Doc.Text(), ver)
-		}
+		a.syncTabForSignature(t)
 	}
 	a.triggerSignatureHelp(t, trigger)
 }
@@ -110,20 +106,104 @@ func (a *App) triggerSignatureHelp(t *Tab, trigger string) {
 		return
 	}
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		var help *lsp.SignatureHelp
-		for _, cl := range clients {
-			res, err := cl.SignatureHelp(ctx, path, cur.Line, cur.Col, lineText, trigger)
-			if err == nil && res != nil && len(res.Signatures) > 0 {
-				help = res
-				break
-			}
-		}
+		help, err := querySignatureHelpOrdered(clients, 2*time.Second, a.lspProviderGracePeriod(), func(ctx context.Context, cl *lsp.Client) (*lsp.SignatureHelp, error) {
+			return cl.SignatureHelp(ctx, path, cur.Line, cur.Col, lineText, trigger)
+		})
 		a.Post(func() {
-			a.applySignatureHelp(seq, t, editSeq, ver, x, y, help, nil)
+			a.applySignatureHelp(seq, t, editSeq, ver, x, y, help, err)
 		})
 	}()
+}
+
+// querySignatureHelpOrdered tries servers in provider order and returns the
+// first non-empty signature help. With multiple servers, if the primary misses
+// the grace period its late reply is dropped so a secondary can answer.
+func querySignatureHelpOrdered(clients []*lsp.Client, timeout, grace time.Duration, fn func(context.Context, *lsp.Client) (*lsp.SignatureHelp, error)) (*lsp.SignatureHelp, error) {
+	if len(clients) == 0 {
+		return nil, nil
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	type msg struct {
+		idx  int
+		help *lsp.SignatureHelp
+		err  error
+	}
+	ch := make(chan msg, len(clients))
+	for i, cl := range clients {
+		go func(idx int, c *lsp.Client) {
+			h, err := fn(ctx, c)
+			ch <- msg{idx: idx, help: h, err: err}
+		}(i, cl)
+	}
+	res := make([]msg, len(clients))
+	done := make([]bool, len(clients))
+	valid := func(m msg) bool {
+		return m.err == nil && m.help != nil && len(m.help.Signatures) > 0
+	}
+	var graceC <-chan time.Time
+	var timer *time.Timer
+	if len(clients) > 1 && grace > 0 {
+		timer = time.NewTimer(grace)
+		defer timer.Stop()
+		graceC = timer.C
+	}
+	for {
+		allDone := true
+		for i := range clients {
+			if !done[i] {
+				allDone = false
+				break
+			}
+			if valid(res[i]) {
+				return res[i].help, nil
+			}
+		}
+		if allDone {
+			for i := range res {
+				if res[i].err != nil {
+					return nil, res[i].err
+				}
+			}
+			return nil, nil
+		}
+		select {
+		case m := <-ch:
+			if done[m.idx] {
+				continue
+			}
+			done[m.idx] = true
+			res[m.idx] = m
+			if m.idx == 0 && timer != nil {
+				if !timer.Stop() {
+					select {
+					case <-timer.C:
+					default:
+					}
+				}
+				graceC = nil
+			}
+		case <-graceC:
+			graceC = nil
+			if !done[0] {
+				done[0] = true
+				res[0] = msg{idx: 0, err: context.DeadlineExceeded}
+			}
+		case <-ctx.Done():
+			for i := range clients {
+				if !done[i] {
+					done[i] = true
+					res[i] = msg{idx: i, err: ctx.Err()}
+				}
+			}
+			for i := range res {
+				if valid(res[i]) {
+					return res[i].help, nil
+				}
+			}
+			return nil, ctx.Err()
+		}
+	}
 }
 
 // applySignatureHelp installs a signature response on the UI goroutine. Stale

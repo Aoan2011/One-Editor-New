@@ -88,22 +88,35 @@ func (a *App) navigateTo(kind string) {
 	a.navSeq++
 	seq := a.navSeq
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		var locs []lsp.Location
-		var err error
-		for _, cl := range clients {
+		results := queryLSPClients(clients, 2*time.Second, a.lspProviderGracePeriod(), func(ctx context.Context, cl *lsp.Client) ([]lsp.Location, error) {
 			switch kind {
 			case navImplementation:
-				locs, err = cl.Implementation(ctx, path, cur.Line, cur.Col, lineText)
+				return cl.Implementation(ctx, path, cur.Line, cur.Col, lineText)
 			case navTypeDefinition:
-				locs, err = cl.TypeDefinition(ctx, path, cur.Line, cur.Col, lineText)
+				return cl.TypeDefinition(ctx, path, cur.Line, cur.Col, lineText)
 			default:
-				locs, err = cl.DefinitionLocations(ctx, path, cur.Line, cur.Col, lineText)
+				return cl.DefinitionLocations(ctx, path, cur.Line, cur.Col, lineText)
 			}
-			if err == nil && len(locs) > 0 {
-				break
+		})
+		var locs []lsp.Location
+		var firstErr error
+		anySuccess := false
+		for _, r := range results {
+			if r.Dropped {
+				continue
 			}
+			if r.Err != nil {
+				if firstErr == nil {
+					firstErr = r.Err
+				}
+				continue
+			}
+			anySuccess = true
+			locs = append(locs, r.Val...)
+		}
+		err := firstErr
+		if anySuccess {
+			err = nil
 		}
 		a.Post(func() { a.applyNavigation(seq, t, kind, locs, err) })
 	}()

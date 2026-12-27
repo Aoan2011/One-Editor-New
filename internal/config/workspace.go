@@ -39,6 +39,8 @@ type workspaceOverlay struct {
 	ShowExplorer            *bool                         `json:"showExplorer,omitempty"`
 	ExplorerWidth           *int                          `json:"explorerWidth,omitempty"`
 	LSP                     map[string]string             `json:"lsp,omitempty"`
+	LSPServers              *[]LSPServerConfig            `json:"lspServers,omitempty"`
+	LSPProviderGracePeriod  *int                          `json:"lspProviderGracePeriod,omitempty"`
 	KeymapPreset            *string                       `json:"keymapPreset,omitempty"`
 	WordWrap                *bool                         `json:"wordWrap,omitempty"`
 	WordWrapColumn          *int                          `json:"wordWrapColumn,omitempty"`
@@ -218,6 +220,14 @@ func applyOverlay(base Settings, ov *workspaceOverlay) Settings {
 		s.LSP = merged
 	} else if base.LSP != nil {
 		s.LSP = cloneStringMap(base.LSP)
+	}
+	if ov.LSPProviderGracePeriod != nil {
+		s.LSPProviderGracePeriod = *ov.LSPProviderGracePeriod
+	}
+	if ov.LSPServers != nil {
+		s.LSPServers = cloneLSPServers(*ov.LSPServers)
+	} else if base.LSPServers != nil {
+		s.LSPServers = cloneLSPServers(base.LSPServers)
 	}
 	if ov.KeymapPreset != nil {
 		s.KeymapPreset = *ov.KeymapPreset
@@ -571,6 +581,8 @@ type workspaceSave struct {
 	ShowExplorer            *bool                    `json:"showExplorer,omitempty"`
 	ExplorerWidth           *int                     `json:"explorerWidth,omitempty"`
 	LSP                     map[string]string        `json:"lsp,omitempty"`
+	LSPServers              *[]LSPServerConfig       `json:"lspServers,omitempty"`
+	LSPProviderGracePeriod  *int                     `json:"lspProviderGracePeriod,omitempty"`
 	KeymapPreset            *string                  `json:"keymapPreset,omitempty"`
 	WordWrap                *bool                    `json:"wordWrap,omitempty"`
 	WordWrapColumn          *int                     `json:"wordWrapColumn,omitempty"`
@@ -820,6 +832,19 @@ func languageOverridesDiff(v, base map[string]WrapOverride) map[string]*WrapOver
 	return out
 }
 
+// lspServersDiff writes the full server list when it differs from base, using
+// an explicit empty array to clear a user-level list from a workspace.
+func lspServersDiff(v, base []LSPServerConfig) *[]LSPServerConfig {
+	if reflect.DeepEqual(v, base) {
+		return nil
+	}
+	out := cloneLSPServers(v)
+	if out == nil {
+		out = []LSPServerConfig{}
+	}
+	return &out
+}
+
 func diffWorkspace(s, base Settings) workspaceSave {
 	return workspaceSave{
 		Theme:                   stringDiff(s.Theme, base.Theme),
@@ -828,6 +853,8 @@ func diffWorkspace(s, base Settings) workspaceSave {
 		ShowExplorer:            boolDiff(s.ShowExplorer, base.ShowExplorer),
 		ExplorerWidth:           intDiff(s.ExplorerWidth, base.ExplorerWidth),
 		LSP:                     lspDiff(s.LSP, base.LSP),
+		LSPServers:              lspServersDiff(s.LSPServers, base.LSPServers),
+		LSPProviderGracePeriod:  intDiff(s.LSPProviderGracePeriod, base.LSPProviderGracePeriod),
 		KeymapPreset:            stringDiff(s.KeymapPreset, base.KeymapPreset),
 		WordWrap:                boolDiff(s.WordWrap, base.WordWrap),
 		WordWrapColumn:          intDiff(s.WordWrapColumn, base.WordWrapColumn),
