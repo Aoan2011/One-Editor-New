@@ -1117,14 +1117,6 @@ func (a *App) showGitHelp() {
 	a.openPalette("Source Control Help", "git-help", items)
 }
 
-// openMergeConflict opens a conflicted file (the merge editor replaces this
-// in the conflict batch; for now it opens the file with its markers).
-func (a *App) openMergeConflict(full string) {
-	if err := a.OpenPath(full); err != nil {
-		a.toast("Cannot open "+full+": "+err.Error(), toastError)
-	}
-}
-
 // handleChangesMouse handles clicks inside the Source Control sidebar.
 func (a *App) handleChangesMouse(mx, my int, btn tcell.ButtonMask) {
 	rows := a.changeModel()

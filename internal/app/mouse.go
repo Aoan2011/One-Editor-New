@@ -175,6 +175,19 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 			s.top = clampInt(s.top+delta/3, 0, max(0, len(s.display)-1))
 			return
 		}
+		if t != nil && t.Merge != nil {
+			a.focus = focusEditor
+			m := t.Merge
+			if m.view == mergeViewText {
+				m.textTop = max(0, m.textTop+delta/3)
+			} else if m.focus == 2 {
+				m.resultBuf.MoveVertical(delta/3, false)
+				a.mergeCursorMoved(m)
+			} else {
+				m.srcTop = max(0, m.srcTop+delta/3)
+			}
+			return
+		}
 		if t != nil {
 			a.scrollTab(t, delta)
 		}
@@ -406,6 +419,15 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 			t.freeScroll = true
 		}
 		return
+	}
+	// Merge editor handles its own panes, buttons and checkboxes.
+	if t != nil && t.Merge != nil {
+		view := Rect{X: a.geom.editorX, Y: a.geom.editorY, W: a.geom.editorW, H: a.geom.editorH}
+		if view.Contains(mx, my) {
+			a.focus = focusEditor
+			a.handleMergeMouse(t, mx, my, btn)
+			return
+		}
 	}
 	// Diff views handle their own rows, panes, gaps and controls.
 	if t != nil && t.Diff != nil {

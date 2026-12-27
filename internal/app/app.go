@@ -96,6 +96,9 @@ type Tab struct {
 	Term *termTab
 	// Diff tabs (P5): non-nil for (diff)/(staged)/commit/Current Changes views.
 	Diff *diffState
+	// Merge editor (P5): non-nil while a conflicted file is open in a visual
+	// merge view.
+	Merge *mergeState
 
 	lspVersion   int
 	editSeq      int
@@ -615,6 +618,14 @@ func (a *App) positionCursor() {
 		}
 		return
 	}
+	if t.Merge != nil {
+		if t.Merge.cursorValid {
+			a.scr.ShowCursor(t.Merge.cursorX, t.Merge.cursorY)
+		} else {
+			a.scr.ShowCursor(-1, -1)
+		}
+		return
+	}
 	x, y := a.bufferScreenPos(t, t.Buf.Cursor)
 	if x < a.geom.editorX+a.geom.gutterW || x >= a.geom.editorX+a.geom.editorW || y < a.geom.editorY || y >= a.geom.editorY+a.geom.editorH {
 		a.scr.ShowCursor(-1, -1)
@@ -799,6 +810,10 @@ func (a *App) closeActiveTab() {
 func (a *App) SaveActive() {
 	t := a.ActiveTab()
 	if t == nil {
+		return
+	}
+	if t.Merge != nil {
+		a.mergeSave(t)
 		return
 	}
 	if t.Buf.Doc.Path == "" {

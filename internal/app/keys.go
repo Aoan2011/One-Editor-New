@@ -153,6 +153,19 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 	if a.termForwardArmed {
 		a.termForwardArmed = false
 	}
+	// F6 cycles merge panes first; past the last pane the normal focus-cycle
+	// command takes over.
+	if a.focus == focusEditor && ev.Key() == tcell.KeyF6 {
+		if t := a.ActiveTab(); t != nil && t.Merge != nil {
+			dir := 1
+			if ev.Modifiers()&tcell.ModShift != 0 {
+				dir = -1
+			}
+			if a.mergeStepFocus(t, dir) {
+				return
+			}
+		}
+	}
 	if chord, ok := a.chordForEvent(ev); ok && a.handleChord(chord) {
 		return
 	}
@@ -263,6 +276,14 @@ func (a *App) readClipboard() string {
 
 func (a *App) copySelection() {
 	t := a.ActiveTab()
+	if t != nil && t.Merge != nil && a.focus == focusEditor {
+		b := t.Merge.resultBuf
+		if b != nil && b.HasSelection() {
+			a.setClipboard(b.SelectedText())
+			a.toast("Copied "+itoa(len([]rune(a.clipboard)))+" chars", toastInfo)
+			return
+		}
+	}
 	if t == nil || a.focus != focusEditor || !t.Buf.HasSelection() {
 		a.toast("Nothing selected — drag or Shift+arrows to select", toastInfo)
 		return
@@ -273,6 +294,16 @@ func (a *App) copySelection() {
 
 func (a *App) cutSelection() {
 	t := a.ActiveTab()
+	if t != nil && t.Merge != nil && a.focus == focusEditor {
+		m := t.Merge
+		if b := m.resultBuf; b != nil && b.HasSelection() {
+			a.mergePush(t, m)
+			a.setClipboard(b.CutSelection())
+			a.flushMergeResultEdits(t, m)
+			a.toast("Cut "+itoa(len([]rune(a.clipboard)))+" chars", toastInfo)
+			return
+		}
+	}
 	if t == nil || a.focus != focusEditor || !t.Buf.HasSelection() {
 		a.toast("Nothing selected — drag or Shift+arrows to select", toastInfo)
 		return
@@ -289,6 +320,12 @@ func (a *App) pasteClipboard() {
 	}
 	text := a.readClipboard()
 	if text == "" {
+		return
+	}
+	if t.Merge != nil && t.Merge.resultBuf != nil {
+		a.mergePush(t, t.Merge)
+		t.Merge.resultBuf.InsertText(text)
+		a.flushMergeResultEdits(t, t.Merge)
 		return
 	}
 	t.Buf.InsertText(text)
@@ -308,6 +345,10 @@ func (a *App) afterEdit(t *Tab) {
 func (a *App) handleEditorKey(ev *tcell.EventKey) {
 	t := a.ActiveTab()
 	if t == nil {
+		return
+	}
+	if t.Merge != nil {
+		a.handleMergeKey(ev, t)
 		return
 	}
 	b := t.Buf

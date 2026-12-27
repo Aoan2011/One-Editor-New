@@ -43,6 +43,10 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect, focused bool) {
 		a.drawDiffEditor(c, t, r, focused)
 		return
 	}
+	if t.Merge != nil {
+		a.drawMergeEditor(c, t, r, focused)
+		return
+	}
 	b := t.Buf
 	total := b.LineCount()
 	numW := 0
