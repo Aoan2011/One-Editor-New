@@ -13,7 +13,7 @@ import (
 )
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: oen [flags] [folder | file[:line[:col]] | - ...]")
+	fmt.Fprintln(os.Stderr, "usage: oen [flags] [folder | file[:line[:col]] | <github-pr-url> | - ...]")
 	fmt.Fprintln(os.Stderr, "flags:")
 	fmt.Fprintln(os.Stderr, "  --workspace <file>   open a multi-root workspace file (.oen)")
 	fmt.Fprintln(os.Stderr, "  --welcome            ignore the saved session and show the welcome page")
@@ -105,6 +105,10 @@ func main() {
 		if err := a.OpenFileAt(f.Path, f.Line, f.Col); err != nil {
 			fmt.Fprintln(os.Stderr, "oen:", err)
 		}
+	}
+	if spec.PRURL != "" {
+		// Loads the pull request asynchronously into the Source Control view.
+		a.OpenPRURL(spec.PRURL)
 	}
 	// Stdin: "-" or piped input with no positional arguments becomes an
 	// unsaved untitled buffer.

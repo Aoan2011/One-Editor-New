@@ -18,8 +18,10 @@ import (
 	"github.com/one-editor-new/one-editor-new/internal/editor"
 	"github.com/one-editor-new/one-editor-new/internal/fileicons"
 	"github.com/one-editor-new/one-editor-new/internal/git"
+	"github.com/one-editor-new/one-editor-new/internal/github"
 	"github.com/one-editor-new/one-editor-new/internal/keymap"
 	"github.com/one-editor-new/one-editor-new/internal/plugin"
+	"github.com/one-editor-new/one-editor-new/internal/scm"
 	"github.com/one-editor-new/one-editor-new/internal/search"
 	"github.com/one-editor-new/one-editor-new/internal/syntax"
 	"github.com/one-editor-new/one-editor-new/internal/term"
@@ -211,6 +213,12 @@ type App struct {
 	blameText       string
 	blameLoadingKey string
 	blameSeq        int
+
+	// GitHub integration (P5 T6-14/T6-15): API client (nil = default client),
+	// loaded pull request reviews shown in the Changes panel.
+	ghClient  *github.Client
+	prReviews []*prReview
+	nextPRID  int
 
 	// Overlays.
 	palette   *Palette
@@ -999,7 +1007,7 @@ func (a *App) refreshGit() {
 
 func (a *App) refreshGitWith(resetHistory bool) {
 	roots := a.workspaceRoots()
-	if len(roots) == 0 || a.root == "" || !git.Available() {
+	if len(roots) == 0 || a.root == "" || !scm.AnyAvailable(a.cfg.SCM.Providers) {
 		return
 	}
 	if a.gitByRoot == nil {
@@ -1009,7 +1017,7 @@ func (a *App) refreshGitWith(resetHistory bool) {
 		a.gitStamps = map[string]string{}
 	}
 	for _, root := range roots {
-		st := a.loadRootGitState(root, a.gitByRoot[root], resetHistory)
+		st := a.loadRootGitState(root, a.detectSCM(root), a.gitByRoot[root], resetHistory)
 		a.gitByRoot[root] = st
 		a.gitStamps[root] = st.stamp
 	}
@@ -1071,17 +1079,19 @@ func (a *App) rootGit(root string) *rootGitState {
 // refreshGitAsync runs the git commands off the UI goroutine.
 func (a *App) refreshGitAsync() {
 	roots := a.workspaceRoots()
-	if len(roots) == 0 || a.root == "" || !git.Available() {
+	if len(roots) == 0 || a.root == "" || !scm.AnyAvailable(a.cfg.SCM.Providers) {
 		return
 	}
 	prevs := make(map[string]*rootGitState, len(roots))
+	provs := make(map[string]scm.Provider, len(roots))
 	for _, root := range roots {
 		prevs[root] = a.gitByRoot[root]
+		provs[root] = a.detectSCM(root)
 	}
 	go func() {
 		states := make(map[string]*rootGitState, len(roots))
 		for _, root := range roots {
-			states[root] = a.loadRootGitState(root, prevs[root], false)
+			states[root] = a.loadRootGitState(root, provs[root], prevs[root], false)
 		}
 		a.Post(func() {
 			if a.gitByRoot == nil {
@@ -1093,7 +1103,7 @@ func (a *App) refreshGitAsync() {
 			changed := false
 			for root, st := range states {
 				prev := a.gitByRoot[root]
-				if prev == nil || prev.isGit != st.isGit || prev.branch != st.branch || prev.head != st.head ||
+				if prev == nil || prev.isGit != st.isGit || prev.providerName != st.providerName || prev.branch != st.branch || prev.head != st.head ||
 					!sameChanges(prev.changes, st.changes) || len(prev.commits) != len(st.commits) {
 					changed = true
 				}
@@ -1162,6 +1172,10 @@ func (a *App) updateGitDiff(t *Tab) {
 	if n := len(lines); n > 1 && lines[n-1] == "" {
 		lines = lines[:n-1]
 	}
+	prov := a.rootSCM(root)
+	if prov == nil {
+		prov = scm.Git()
+	}
 	var entry *git.Change
 	if st != nil {
 		for i := range st.changes {
@@ -1177,11 +1191,11 @@ func (a *App) updateGitDiff(t *Tab) {
 		// New untracked file: every line is an addition.
 		baseline = nil
 	case entry != nil && entry.Unmerged:
-		baseline, _ = git.Show(root, relSlash)
+		baseline, _ = prov.Show(root, relSlash)
 	default:
-		if b, ok := git.ShowIndex(root, relSlash); ok {
+		if b, ok := prov.ShowIndex(root, relSlash); ok {
 			baseline = b
-		} else if b, ok := git.Show(root, relSlash); ok {
+		} else if b, ok := prov.Show(root, relSlash); ok {
 			baseline = b
 		} else {
 			baseline = nil
@@ -1205,12 +1219,16 @@ func (a *App) gitPollInterval() time.Duration {
 // at git.pollInterval while Changes or a Current Changes view is visible.
 func (a *App) gitTick() {
 	roots := a.workspaceRoots()
-	if len(roots) == 0 || a.root == "" || !git.Available() {
+	if len(roots) == 0 || a.root == "" || !scm.AnyAvailable(a.cfg.SCM.Providers) {
 		return
 	}
 	metaChanged := false
 	for _, root := range roots {
-		stamp := git.MetadataStamp(root)
+		prov := a.rootSCM(root)
+		if prov == nil {
+			continue
+		}
+		stamp := prov.MetadataStamp(root)
 		if a.gitStamps[root] != stamp {
 			metaChanged = true
 			break

@@ -178,6 +178,13 @@ func findWithRG(bin, root, query string, caseSensitive, wholeWord bool, max int)
 		}
 		return nil, false
 	}
+	if len(matches) == 0 {
+		// Real ripgrep exits with status 1 when nothing matches, so a clean
+		// exit with no output means the rg binary was wrapped or misbehaved
+		// (some sandbox shims do this); let the Go walker decide instead of
+		// trusting an empty result.
+		return nil, false
+	}
 	return matches, true
 }
 

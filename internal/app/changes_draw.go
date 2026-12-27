@@ -142,8 +142,12 @@ func (a *App) drawChangesPane(c *ui.Canvas, r Rect) {
 			cx += 2
 			msg := a.commitMsgs[row.root]
 			maxW := max(0, r.X+r.W-cx-1)
+			placeholder := "Message (Enter to commit)"
+			if a.providerIsJj(rootsAt(a, row.root)) {
+				placeholder = "Message (Enter to jj commit)"
+			}
 			if msg == "" && !focused {
-				c.Put(cx, y, maxW, ui.Fit("Message (Enter to commit)", maxW), rowMuted)
+				c.Put(cx, y, maxW, ui.Fit(placeholder, maxW), rowMuted)
 			} else {
 				shown := msg
 				if focused {
@@ -175,9 +179,15 @@ func (a *App) drawChangesPane(c *ui.Canvas, r Rect) {
 			label += " (" + itoa(row.count) + ")"
 			btnX := r.X + r.W - 3
 			if row.section == "changes" {
-				addButton(r.X+r.W-3, 2, "+", "sectionStage", false)
-				addButton(r.X+r.W-5, 2, "✕", "sectionDiscard", false)
-				btnX = r.X + r.W - 6
+				if a.providerIsJj(rootsAt(a, row.root)) {
+					// Jujutsu has no staging area: only Restore All is offered.
+					addButton(r.X+r.W-3, 2, "✕", "sectionDiscard", false)
+					btnX = r.X + r.W - 4
+				} else {
+					addButton(r.X+r.W-3, 2, "+", "sectionStage", false)
+					addButton(r.X+r.W-5, 2, "✕", "sectionDiscard", false)
+					btnX = r.X + r.W - 6
+				}
 			} else {
 				addButton(r.X+r.W-3, 2, "−", "sectionUnstage", true)
 			}
@@ -200,14 +210,20 @@ func (a *App) drawChangesPane(c *ui.Canvas, r Rect) {
 				dirGlyph = fileicons.DirOpen
 			}
 			cx += drawStyledGlyph(c, cx, y, dirGlyph.Glyph, a.iconStyle(dirGlyph.Color).Background(rowBg))
-			glyph := "+"
-			action := "folderStage"
-			if row.staged {
-				glyph, action = "−", "folderUnstage"
+			isJj := a.providerIsJj(rootsAt(a, row.root))
+			if !isJj {
+				glyph := "+"
+				action := "folderStage"
+				if row.staged {
+					glyph, action = "−", "folderUnstage"
+				}
+				addButton(r.X+r.W-3, 2, glyph, action, row.staged)
 			}
-			addButton(r.X+r.W-3, 2, glyph, action, row.staged)
 			cnt := " " + itoa(row.count)
 			btnX := r.X + r.W - 4
+			if isJj {
+				btnX = r.X + r.W - 3
+			}
 			c.PutRight(y, btnX, cnt, rowMuted)
 			labelW := max(0, btnX-ui.Width(cnt)-cx)
 			c.Put(cx, y, labelW, ui.Fit(row.label, labelW), textSt)
@@ -217,13 +233,15 @@ func (a *App) drawChangesPane(c *ui.Canvas, r Rect) {
 			ic := fileicons.ForFile(row.path)
 			cx += drawStyledGlyph(c, cx, y, ic.Glyph, a.iconStyle(ic.Color).Background(rowBg))
 			cx++
-			// Right side: action button and status badge.
-			glyph := "+"
-			action := "fileStage"
-			if row.staged {
-				glyph, action = "−", "fileUnstage"
+			// Right side: action button (git only) and status badge.
+			if !a.providerIsJj(rootsAt(a, row.root)) {
+				glyph := "+"
+				action := "fileStage"
+				if row.staged {
+					glyph, action = "−", "fileUnstage"
+				}
+				addButton(r.X+r.W-3, 2, glyph, action, row.staged)
 			}
-			addButton(r.X+r.W-3, 2, glyph, action, row.staged)
 			c.Set(r.X+r.W-4, y, string(row.code), changeBadgeStyle(a, row.code).Background(rowBg).Bold(true))
 			label := row.path
 			if a.cfg.Git.FileView == "tree" {
@@ -243,23 +261,59 @@ func (a *App) drawChangesPane(c *ui.Canvas, r Rect) {
 		case changeCommit:
 			cx := r.X + 2
 			hash := row.commit.Short
+			if row.commit.ChangeID != "" {
+				hash = row.commit.ChangeID
+			}
 			if len(hash) > 7 {
 				hash = hash[:7]
 			}
 			c.Put(cx, y, len(hash), hash, a.th.GitRenamed.Background(rowBg))
 			cx += len(hash) + 1
+			subject := row.commit.Subject
+			if row.commit.Bookmarks != "" {
+				subject = row.commit.Bookmarks + " · " + subject
+			}
 			maxW := max(0, r.X+r.W-2-cx)
-			c.Put(cx, y, maxW, ui.Fit(row.commit.Subject, maxW), textSt)
+			c.Put(cx, y, maxW, ui.Fit(subject, maxW), textSt)
 
 		case changeLoadOlder:
 			c.Put(r.X+2, y, max(0, r.W-4), ui.Fit("Load older commits…", max(0, r.W-4)), rowMuted)
 
 		case changeNoChanges:
 			c.Put(r.X+2, y, max(0, r.W-4), "No changes", rowMuted)
+
+		case changePRHeader:
+			cx := r.X + 2
+			c.Set(cx, y, "◈", a.th.GitRenamed.Background(rowBg))
+			cx += 2
+			maxW := max(0, r.X+r.W-5-cx)
+			c.Put(cx, y, maxW, ui.Fit(row.label, maxW), textSt.Bold(true))
+			addButton(r.X+r.W-3, 2, "✕", "prClose", false)
+
+		case changePRMeta:
+			maxW := max(0, r.W-6)
+			c.Put(r.X+4, y, maxW, ui.Fit(row.label, maxW), rowMuted)
+
+		case changePRFile:
+			cx := r.X + 4
+			ic := fileicons.ForFile(row.path)
+			cx += drawStyledGlyph(c, cx, y, ic.Glyph, a.iconStyle(ic.Color).Background(rowBg))
+			cx++
+			c.Set(r.X+r.W-4, y, string(row.code), changeBadgeStyle(a, row.code).Background(rowBg).Bold(true))
+			label := row.path
+			if i := strings.LastIndexByte(label, '/'); i >= 0 && ui.Width(label) > max(0, r.X+r.W-6-cx) {
+				label = label[i+1:]
+			}
+			maxW := max(0, r.X+r.W-6-cx)
+			c.Put(cx, y, maxW, ui.Fit(label, maxW), textSt)
 		}
 	}
 	// Footer hint.
 	if r.H >= 2 {
-		c.PutRight(r.Y+r.H-1, r.X+r.W-2, " Space stage · c commit · ? help ", muted)
+		hint := " Space stage · c commit · ? help "
+		if a.anyJjRoot() {
+			hint = " c commit · d restore · z undo · ? help "
+		}
+		c.PutRight(r.Y+r.H-1, r.X+r.W-2, hint, muted)
 	}
 }

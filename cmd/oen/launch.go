@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/one-editor-new/one-editor-new/internal/config"
+	"github.com/one-editor-new/one-editor-new/internal/github"
 )
 
 // folderArg is one workspace folder given on the command line.
@@ -32,6 +33,7 @@ type launchSpec struct {
 	Folders       []folderArg
 	Files         []fileArg
 	WorkspaceFile string
+	PRURL         string // GitHub pull request URL to review (T6-14)
 	Welcome       bool
 	Stdin         bool
 	Version       bool
@@ -133,6 +135,10 @@ func parseLaunch(args []string, cwd string, stat func(string) (os.FileInfo, erro
 	for _, arg := range fs.Args() {
 		if arg == "-" {
 			spec.Stdin = true
+			continue
+		}
+		if github.IsPRURL(arg) {
+			spec.PRURL = arg
 			continue
 		}
 		raw, line, col := splitLocation(arg, existsAbs)

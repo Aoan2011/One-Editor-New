@@ -8,22 +8,70 @@ import (
 
 	"github.com/one-editor-new/one-editor-new/internal/config"
 	"github.com/one-editor-new/one-editor-new/internal/git"
+	"github.com/one-editor-new/one-editor-new/internal/scm"
 	"github.com/one-editor-new/one-editor-new/internal/search"
 )
 
-// rootGitState is the cached git state of one workspace folder.
+// rootGitState is the cached source-control state of one workspace folder.
 type rootGitState struct {
 	branch  string
 	head    string
 	isGit   bool
 	entries map[string]git.Entry
 	changes []git.Change
+	// provider is the SCM backend (git or jj) that produced this state.
+	provider     scm.Provider
+	providerName string
 	// Commit history paging (T6-06): commits holds the loaded pages,
 	// historyDone is true once a page returned fewer than a full page.
 	commits       []git.Commit
 	historyLoaded int
 	historyDone   bool
 	stamp         string
+}
+
+// detectSCM resolves the source-control provider for a workspace folder using
+// the scm.providers setting.
+func (a *App) detectSCM(root string) scm.Provider {
+	return scm.Detect(root, a.cfg.SCM.Providers)
+}
+
+// rootSCM returns the provider for root. It prefers the cached provider of
+// the root's state and falls back to detection (or git for legacy states
+// created without a provider).
+func (a *App) rootSCM(root string) scm.Provider {
+	if st := a.rootGit(root); st != nil {
+		if st.provider != nil {
+			return st.provider
+		}
+		if st.isGit {
+			return scm.Git()
+		}
+		return nil
+	}
+	return a.detectSCM(root)
+}
+
+// providerIsJj reports whether the root's provider is Jujutsu.
+func (a *App) providerIsJj(root string) bool {
+	if root == "" {
+		return false
+	}
+	if st := a.rootGit(root); st != nil && st.providerName != "" {
+		return st.providerName == "jj"
+	}
+	p := a.rootSCM(root)
+	return p != nil && p.Name() == "jj"
+}
+
+// anyJjRoot reports whether any workspace folder uses the Jujutsu provider.
+func (a *App) anyJjRoot() bool {
+	for _, root := range a.workspaceRoots() {
+		if a.providerIsJj(root) {
+			return true
+		}
+	}
+	return false
 }
 
 // workspaceRoots returns the workspace folders in display order. It always

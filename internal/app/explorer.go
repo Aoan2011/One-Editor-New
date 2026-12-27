@@ -215,7 +215,10 @@ func (a *App) refreshTree() {
 			files, dirs = filterNestedPaths(files, dirs, nested)
 		}
 		if a.hideGitIgnored {
-			ign := git.Ignored(root)
+			ign := map[string]bool{}
+			if prov := a.rootSCM(root); prov != nil {
+				ign = prov.Ignored(root)
+			}
 			a.ignoredByRoot[root] = ign
 			files, dirs = filterIgnoredPaths(files, dirs, ign)
 		}

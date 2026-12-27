@@ -41,13 +41,19 @@ func (a *App) blameFor(t *Tab) string {
 	if a.blameKey == key {
 		return a.blameText
 	}
+	// Resolve the provider on the UI goroutine (st.provider is set by
+	// loadRootGitState); the worker only calls the stateless provider.
+	prov := a.rootSCM(root)
+	if prov == nil {
+		return ""
+	}
 	a.blameKey = key
 	a.blameText = ""
 	a.blameLoadingKey = key
 	a.blameSeq++
 	seq := a.blameSeq
 	go func() {
-		b, ok := git.Blame(root, relSlash, line)
+		b, ok := prov.Blame(root, relSlash, line)
 		a.Post(func() {
 			if seq != a.blameSeq || a.blameKey != key {
 				return

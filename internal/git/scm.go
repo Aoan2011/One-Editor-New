@@ -251,15 +251,18 @@ func CreateCommit(dir, message string) (string, error) {
 	return strings.TrimSpace(out), nil
 }
 
-// Commit describes one entry of `git log`.
+// Commit describes one entry of `git log`. ChangeID and Bookmarks are only
+// populated by the Jujutsu provider (change id and working copy bookmarks).
 type Commit struct {
-	Hash    string
-	Short   string
-	Author  string
-	Email   string
-	Date    time.Time
-	Subject string
-	Body    string
+	Hash      string
+	Short     string
+	Author    string
+	Email     string
+	Date      time.Time
+	Subject   string
+	Body      string
+	ChangeID  string
+	Bookmarks string
 }
 
 // Log returns up to limit commits starting at skip (newest first).

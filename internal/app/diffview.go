@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/one-editor-new/one-editor-new/internal/core"
 	"github.com/one-editor-new/one-editor-new/internal/editor"
 	"github.com/one-editor-new/one-editor-new/internal/git"
+	"github.com/one-editor-new/one-editor-new/internal/scm"
 	"github.com/one-editor-new/one-editor-new/internal/syntax"
 )
 
@@ -21,6 +23,7 @@ const (
 	diffStaged                         // HEAD vs working tree ("(staged)")
 	diffCommit                         // parent vs commit
 	diffCurrentChanges                 // all uncommitted changes across the repository
+	diffPR                             // GitHub pull request files (base → head)
 )
 
 // diffFile is one file's comparison inside a diff tab.
@@ -147,6 +150,10 @@ type diffState struct {
 	// Commit details source.
 	commit     git.Commit
 	commitHash string
+
+	// Pull request diff source (GitHub review, T6-14).
+	prID     int
+	prNumber int
 }
 
 // scrollMark is one git change mark drawn on the editor scrollbar.
@@ -250,6 +257,11 @@ func (a *App) refreshDiffData(t *Tab) {
 		}
 	}
 
+	prov := a.rootSCM(root)
+	if prov == nil {
+		prov = scm.Git()
+	}
+
 	switch s.kind {
 	case diffWorktree, diffStaged:
 		rel := filepath.ToSlash(s.path)
@@ -257,18 +269,18 @@ func (a *App) refreshDiffData(t *Tab) {
 		f.editable = s.editable
 		applyUI(f)
 		if s.kind == diffStaged {
-			if lines, ok := git.ShowRef(root, "HEAD", rel); ok {
+			if lines, ok := prov.ShowRef(root, "HEAD", rel); ok {
 				f.base = lines
 			}
 		} else {
-			if lines, ok := git.ShowIndex(root, rel); ok {
+			if lines, ok := prov.ShowIndex(root, rel); ok {
 				f.base = lines
 			}
 		}
 		if f.editable {
 			f.cur = bufferDiffLines(t)
 		} else {
-			if lines, ok := git.ShowIndex(root, rel); ok {
+			if lines, ok := prov.ShowIndex(root, rel); ok {
 				f.cur = lines
 			}
 		}
@@ -281,7 +293,7 @@ func (a *App) refreshDiffData(t *Tab) {
 			sha = s.commit.Hash
 		}
 		var files []*diffFile
-		for _, cf := range git.CommitFiles(root, sha) {
+		for _, cf := range prov.CommitFiles(root, sha) {
 			f := a.diffFileForPath(cf.Path)
 			f.oldPath = cf.OldPath
 			f.status = cf.Status
@@ -291,10 +303,10 @@ func (a *App) refreshDiffData(t *Tab) {
 				baseRel = cf.OldPath
 			}
 			var oldData, newData []byte
-			if parent := git.FirstParent(root, sha); parent != "" {
-				oldData, _ = git.FileAt(root, parent, baseRel)
+			if parent := prov.FirstParent(root, sha); parent != "" {
+				oldData, _ = prov.FileAt(root, parent, baseRel)
 			}
-			newData, newOK := git.FileAt(root, sha, cf.Path)
+			newData, newOK := prov.FileAt(root, sha, cf.Path)
 			if containsNUL(oldData) || containsNUL(newData) {
 				f.binary = true
 			} else {
@@ -310,13 +322,13 @@ func (a *App) refreshDiffData(t *Tab) {
 
 	case diffCurrentChanges:
 		var files []*diffFile
-		for _, c := range git.Changes(root) {
+		for _, c := range prov.Changes(root) {
 			f := a.diffFileForPath(c.Path)
 			f.status = changeRowCode(c)
 			applyUI(f)
 			if c.Untracked {
 				f.base = nil
-			} else if lines, ok := git.ShowRef(root, "HEAD", c.Path); ok {
+			} else if lines, ok := prov.ShowRef(root, "HEAD", c.Path); ok {
 				f.base = lines
 			}
 			full := filepath.Join(root, filepath.FromSlash(c.Path))
@@ -333,6 +345,11 @@ func (a *App) refreshDiffData(t *Tab) {
 			files = append(files, f)
 		}
 		s.files = files
+
+	case diffPR:
+		// PR diff files are filled asynchronously from the GitHub API by
+		// loadPRDiffContents; nothing to recompute from the local repository.
+		return
 	}
 	s.valid = false
 }
@@ -425,7 +442,7 @@ func (a *App) ensureDiff(t *Tab) *diffState {
 	s.gutterHighlight = a.cfg.Editor.DiffGutterHighlightOn()
 	s.colorNumbers = a.cfg.Editor.DiffColorGutterNumbers
 	s.emphasize = a.cfg.Editor.DiffEmphasizeCollapsedRows
-	s.multi = len(s.files) > 1 || s.kind == diffCommit || s.kind == diffCurrentChanges || s.meta != ""
+	s.multi = len(s.files) > 1 || s.kind == diffCommit || s.kind == diffCurrentChanges || s.kind == diffPR || s.meta != ""
 
 	s.display = s.display[:0]
 	s.controls = s.controls[:0]
@@ -665,6 +682,10 @@ func (a *App) openDiffTabForChange(root int, rel string, staged bool) {
 	if staged {
 		kind = diffStaged
 	}
+	if staged && !a.stagingSupported(root) {
+		a.toast("Jujutsu has no staging area — open the worktree diff instead", toastInfo)
+		return
+	}
 	// Reuse a matching diff tab.
 	for _, g := range a.groups {
 		for _, tab := range g.Tabs {
@@ -701,8 +722,12 @@ func (a *App) openDiffTabForChange(root int, rel string, staged bool) {
 		return
 	}
 	// Staged diff gets its own tab so (diff) and (staged) can coexist.
+	prov := a.rootSCM(roots[root])
+	if prov == nil {
+		prov = scm.Git()
+	}
 	var buf *editor.Buffer
-	if lines, ok := git.ShowIndex(roots[root], rel); ok {
+	if lines, ok := prov.ShowIndex(roots[root], rel); ok {
 		doc := core.NewDoc(full, append([]string(nil), lines...))
 		buf = editor.NewBuffer(doc)
 	} else if _, err := os.Stat(full); err == nil {
@@ -724,11 +749,15 @@ func (a *App) openDiffTabForChange(root int, rel string, staged bool) {
 // openCurrentChanges opens the aggregated Current Changes tab for the active
 // repository.
 func (a *App) openCurrentChanges() {
-	if !git.Available() {
-		a.toast("Git is not available", toastWarn)
+	if !scm.AnyAvailable(a.cfg.SCM.Providers) {
+		a.toast("Source control is not available", toastWarn)
 		return
 	}
 	root := a.activeGitRoot()
+	if a.rootSCM(rootsAt(a, root)) == nil {
+		a.toast("No source control repository in this workspace", toastWarn)
+		return
+	}
 	for _, g := range a.groups {
 		for _, tab := range g.Tabs {
 			if tab != nil && tab.Diff != nil && tab.Diff.kind == diffCurrentChanges && tab.Diff.root == root {
@@ -763,6 +792,16 @@ func (a *App) openCommitDetailsView(root int, c git.Commit) {
 		// date is kept in the Commit itself; meta adds author and subject.
 	}
 	meta := c.Short + "  " + c.Author + " · " + c.Subject
+	if c.ChangeID != "" {
+		meta = c.ChangeID
+		if c.Bookmarks != "" {
+			meta += " (" + c.Bookmarks + ")"
+		}
+		if c.Author != "" {
+			meta += "  " + c.Author
+		}
+		meta += " · " + c.Subject
+	}
 	st := &diffState{
 		kind:       diffCommit,
 		root:       root,
@@ -1046,6 +1085,11 @@ func diffTabTitle(t *Tab) string {
 		return "Commit " + short
 	case diffCurrentChanges:
 		return "Current Changes"
+	case diffPR:
+		if s.prNumber > 0 {
+			return fmt.Sprintf("PR #%d", s.prNumber)
+		}
+		return "PR Diff"
 	}
 	return "diff"
 }

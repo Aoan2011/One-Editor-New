@@ -10,7 +10,7 @@ import (
 
 	"github.com/one-editor-new/one-editor-new/internal/core"
 	"github.com/one-editor-new/one-editor-new/internal/editor"
-	"github.com/one-editor-new/one-editor-new/internal/git"
+	"github.com/one-editor-new/one-editor-new/internal/scm"
 )
 
 const (
@@ -548,8 +548,8 @@ func (a *App) flushMergeResultEdits(t *Tab, m *mergeState) bool {
 
 // openMergeConflict opens a conflicted file in the visual merge editor.
 func (a *App) openMergeConflict(full string) {
-	if !git.Available() {
-		a.toast("Git is not available", toastWarn)
+	if !scm.AnyAvailable(a.cfg.SCM.Providers) {
+		a.toast("Source control is not available", toastWarn)
 		return
 	}
 	abs, err := filepath.Abs(full)
@@ -866,7 +866,17 @@ func (a *App) mergeFinish(t *Tab) {
 		return
 	}
 	t.Buf.Doc.Dirty = false
-	stageErr := git.Stage(roots[m.root], m.rel)
+	prov := a.rootSCM(roots[m.root])
+	if prov == nil {
+		prov = scm.Git()
+	}
+	if !prov.SupportsStaging() {
+		t.Merge = nil
+		a.refreshGitWith(true)
+		a.toast("Merge finished — result saved", toastInfo)
+		return
+	}
+	stageErr := prov.Stage(roots[m.root], m.rel)
 	t.Merge = nil
 	a.refreshGitWith(true)
 	if stageErr != nil {

@@ -11,6 +11,7 @@ import (
 	"github.com/gdamore/tcell/v3"
 
 	"github.com/one-editor-new/one-editor-new/internal/git"
+	"github.com/one-editor-new/one-editor-new/internal/scm"
 )
 
 const historyPageSize = 10
@@ -28,6 +29,10 @@ const (
 	changeCommit
 	changeLoadOlder
 	changeNoChanges
+	// GitHub pull request review rows (T6-14).
+	changePRHeader
+	changePRMeta
+	changePRFile
 )
 
 // changeRow is one selectable line in the Changes panel. The model is rebuilt
@@ -46,6 +51,7 @@ type changeRow struct {
 	count     int
 	commit    git.Commit
 	label     string
+	prIndex   int
 }
 
 // changeButton is a clickable inline button recorded while drawing a row.
@@ -146,23 +152,78 @@ func (a *App) changeModel() []changeRow {
 			continue
 		}
 		label := st.branch
+		if st.providerName == "jj" {
+			label = "jj · " + label
+		}
 		if multi {
-			label = a.rootName(ri) + "  " + st.branch
+			label = a.rootName(ri) + "  " + label
 		}
 		rows = append(rows, changeRow{kind: changeRepo, root: ri, label: label})
 		if a.changeCollapsed[changeRepoCollapsedKey(ri)] {
 			continue
 		}
 		rows = append(rows, changeRow{kind: changeCommitBox, root: ri})
+		for pi, rev := range a.prReviews {
+			if rev.rootIdx != ri {
+				continue
+			}
+			label := fmt.Sprintf("PR #%d", rev.number)
+			switch {
+			case rev.loading:
+				label += " · Loading…"
+			case rev.errText != "":
+				label += " · Failed"
+			default:
+				label += " · " + rev.pr.Title
+			}
+			rows = append(rows, changeRow{kind: changePRHeader, root: ri, prIndex: pi, label: label})
+			meta := ""
+			switch {
+			case rev.loading:
+				meta = "Fetching from GitHub…"
+			case rev.errText != "":
+				meta = rev.errText
+			default:
+				meta = rev.pr.StatusLabel()
+				if rev.pr.Author != "" {
+					meta += " · " + rev.pr.Author
+				}
+				if rev.pr.HeadRef != "" || rev.pr.BaseRef != "" {
+					meta += " · " + rev.pr.HeadRef + " → " + rev.pr.BaseRef
+				}
+				meta += fmt.Sprintf(" · +%d −%d · %d files", rev.pr.Additions, rev.pr.Deletions, len(rev.files))
+			}
+			rows = append(rows, changeRow{kind: changePRMeta, root: ri, prIndex: pi, label: meta})
+			if !rev.loading && rev.errText == "" {
+				for _, pf := range rev.files {
+					rows = append(rows, changeRow{
+						kind:    changePRFile,
+						root:    ri,
+						section: "pr",
+						path:    pf.Filename,
+						prIndex: pi,
+						code:    pf.ChangeCode(),
+						label:   pf.Filename,
+					})
+				}
+			}
+		}
 		staged := a.changeSectionChanges(ri, "staged")
 		unstaged := a.changeSectionChanges(ri, "changes")
+		if st.provider != nil && !st.provider.SupportsStaging() {
+			staged = nil
+		}
 		if len(staged) == 0 && len(unstaged) == 0 {
 			rows = append(rows, changeRow{kind: changeNoChanges, root: ri})
 		}
-		for _, sec := range []struct {
+		sections := []struct {
 			name  string
 			items []git.Change
-		}{{"staged", staged}, {"changes", unstaged}} {
+		}{{"staged", staged}, {"changes", unstaged}}
+		if st.provider != nil && !st.provider.SupportsStaging() {
+			sections = sections[1:]
+		}
+		for _, sec := range sections {
 			if len(staged) == 0 && len(unstaged) == 0 {
 				break
 			}
@@ -330,17 +391,26 @@ func (a *App) gitRootForRow(r changeRow) int {
 
 // --- loading / history ---
 
-// loadRootGitState computes the git snapshot of one workspace folder. It runs
-// off the UI goroutine from refreshGitAsync, so it only reads its arguments
-// and a.prev snapshots passed in.
-func (a *App) loadRootGitState(root string, prev *rootGitState, resetHistory bool) *rootGitState {
-	branch := git.Branch(root)
-	st := &rootGitState{branch: branch, isGit: branch != ""}
+// loadRootGitState computes the source-control snapshot of one workspace
+// folder using prov (git or jj). It runs off the UI goroutine from
+// refreshGitAsync, so it only reads its arguments and a.prev snapshots passed
+// in.
+func (a *App) loadRootGitState(root string, prov scm.Provider, prev *rootGitState, resetHistory bool) *rootGitState {
+	if prov == nil {
+		return &rootGitState{entries: map[string]git.Entry{}, providerName: "none"}
+	}
+	branch := prov.Branch(root)
+	isRepo := branch != ""
+	if prov.Name() == "jj" {
+		// Detection only returns the jj provider for colocated repositories.
+		isRepo = true
+	}
+	st := &rootGitState{branch: branch, isGit: isRepo, provider: prov, providerName: prov.Name()}
 	if !st.isGit {
 		st.entries = map[string]git.Entry{}
 		return st
 	}
-	changes := git.Changes(root)
+	changes := prov.Changes(root)
 	st.changes = changes
 	entries := make(map[string]git.Entry, len(changes))
 	for _, c := range changes {
@@ -351,14 +421,14 @@ func (a *App) loadRootGitState(root string, prev *rootGitState, resetHistory boo
 		}
 	}
 	st.entries = entries
-	st.head = git.Head(root)
-	st.stamp = git.MetadataStamp(root)
-	if prev != nil && prev.isGit && prev.head == st.head && !resetHistory && len(prev.commits) > 0 {
+	st.head = prov.Head(root)
+	st.stamp = prov.MetadataStamp(root)
+	if prev != nil && prev.isGit && prev.providerName == st.providerName && prev.head == st.head && !resetHistory && len(prev.commits) > 0 {
 		st.commits = append([]git.Commit(nil), prev.commits...)
 		st.historyLoaded = prev.historyLoaded
 		st.historyDone = prev.historyDone
 	} else if st.head != "" {
-		page := git.Log(root, historyPageSize, 0)
+		page := prov.Log(root, historyPageSize, 0)
 		st.commits = page
 		st.historyLoaded = len(page)
 		st.historyDone = len(page) < historyPageSize
@@ -390,7 +460,11 @@ func (a *App) loadOlderCommits(root int) bool {
 	if st == nil || !st.isGit || st.historyDone {
 		return false
 	}
-	page := git.Log(roots[root], historyPageSize, len(st.commits))
+	prov := st.provider
+	if prov == nil {
+		prov = scm.Git()
+	}
+	page := prov.Log(roots[root], historyPageSize, len(st.commits))
 	if len(page) == 0 {
 		st.historyDone = true
 		return false
@@ -455,6 +529,10 @@ func (a *App) stagePathsWithConfirm(root int, paths []string, unstage bool) {
 		return
 	}
 	dir := roots[root]
+	if !a.stagingSupported(root) {
+		a.toast("Jujutsu has no staging area — all changes are committed together (press c)", toastInfo)
+		return
+	}
 	if !unstage {
 		var marked []string
 		changes := a.rowChangeMap(root, "changes")
@@ -485,16 +563,37 @@ func isYes(in string) bool {
 	return false
 }
 
+// stagingSupported reports whether the root's provider has a staging area.
+func (a *App) stagingSupported(root int) bool {
+	roots := a.workspaceRoots()
+	if root < 0 || root >= len(roots) {
+		return false
+	}
+	prov := a.rootSCM(roots[root])
+	if prov == nil {
+		return true
+	}
+	return prov.SupportsStaging()
+}
+
 func (a *App) doStagePaths(root int, paths []string, unstage bool) {
 	roots := a.workspaceRoots()
 	if root < 0 || root >= len(roots) {
 		return
 	}
+	prov := a.rootSCM(roots[root])
+	if prov == nil {
+		prov = scm.Git()
+	}
+	if !prov.SupportsStaging() {
+		a.toast("Jujutsu has no staging area — all changes are committed together (press c)", toastInfo)
+		return
+	}
 	var err error
 	if unstage {
-		err = git.Unstage(roots[root], paths...)
+		err = prov.Unstage(roots[root], paths...)
 	} else {
-		err = git.Stage(roots[root], paths...)
+		err = prov.Stage(roots[root], paths...)
 	}
 	if err != nil {
 		a.toast("Git failed: "+err.Error(), toastError)
@@ -556,14 +655,25 @@ func (a *App) discardPaths(root int, paths []string) {
 		a.toast("Nothing to discard (conflicted files are skipped)", toastInfo)
 		return
 	}
+	prov := a.rootSCM(dir)
+	if prov == nil {
+		prov = scm.Git()
+	}
+	isJJ := prov.Name() == "jj"
 	var failed []string
 	for _, c := range targets {
-		if err := git.DiscardPath(dir, c.Path, c.Untracked); err != nil {
+		if err := prov.DiscardPath(dir, c.Path, c.Untracked); err != nil {
 			failed = append(failed, c.Path)
 		}
 	}
 	if len(failed) > 0 {
-		a.toast(fmt.Sprintf("Discard failed for %d file(s): %s", len(failed), failed[0]), toastError)
+		if isJJ {
+			a.toast(fmt.Sprintf("Restore failed for %d file(s): %s", len(failed), failed[0]), toastError)
+		} else {
+			a.toast(fmt.Sprintf("Discard failed for %d file(s): %s", len(failed), failed[0]), toastError)
+		}
+	} else if isJJ {
+		a.toast(fmt.Sprintf("Restored %d file(s) — jj undo can revert", len(targets)), toastInfo)
 	} else {
 		a.toast(fmt.Sprintf("Discarded %d file(s)", len(targets)), toastInfo)
 	}
@@ -613,6 +723,15 @@ func (a *App) discardRow(r changeRow) {
 	if r.kind != changeFile {
 		what = fmt.Sprintf("%d files", len(paths))
 	}
+	if a.providerIsJj(rootsAt(a, r.root)) {
+		a.openInput("Restore "+what+" from the parent revision? jj undo can revert this. Type y to confirm", "", func(in string) {
+			if !isYes(in) {
+				return
+			}
+			a.discardPaths(r.root, paths)
+		})
+		return
+	}
 	a.openInput("Discard changes to "+what+"? This cannot be undone. Type y to confirm", "", func(in string) {
 		if !isYes(in) {
 			return
@@ -632,6 +751,15 @@ func (a *App) discardAllAction(root int) {
 	}
 	if len(keep) == 0 {
 		a.toast("Nothing to discard (conflicted files are skipped)", toastInfo)
+		return
+	}
+	if a.providerIsJj(rootsAt(a, root)) {
+		a.openInput(fmt.Sprintf("Restore all %d change(s) in %s from the parent revision? jj undo can revert this. Type y to confirm", len(keep), a.rootName(root)), "", func(in string) {
+			if !isYes(in) {
+				return
+			}
+			a.discardPaths(root, keep)
+		})
 		return
 	}
 	a.openInput(fmt.Sprintf("Discard all %d unstaged change(s) in %s? Type y to confirm", len(keep), a.rootName(root)), "", func(in string) {
@@ -823,11 +951,21 @@ func (a *App) commitChanges(root int) {
 		a.toast("Commit message required", toastWarn)
 		return
 	}
-	if n := len(a.changeSectionChanges(root, "staged")); n == 0 {
-		a.toast("No staged changes to commit", toastWarn)
+	dir := roots[root]
+	prov := a.rootSCM(dir)
+	if prov == nil {
+		prov = scm.Git()
+	}
+	if prov.SupportsStaging() {
+		if n := len(a.changeSectionChanges(root, "staged")); n == 0 {
+			a.toast("No staged changes to commit", toastWarn)
+			return
+		}
+	} else if n := len(a.changeSectionChanges(root, "changes")); n == 0 {
+		a.toast("No changes to commit", toastWarn)
 		return
 	}
-	if _, err := git.CreateCommit(roots[root], msg); err != nil {
+	if _, err := prov.CreateCommit(dir, msg); err != nil {
 		a.toast("Commit failed: "+err.Error(), toastError)
 		return
 	}
@@ -836,7 +974,7 @@ func (a *App) commitChanges(root int) {
 	a.commitHistIdx[root] = -1
 	a.commitHistOrig[root] = ""
 	a.refreshGitWith(true)
-	short := git.ShortHead(roots[root])
+	short := prov.ShortHead(dir)
 	line := msg
 	if i := strings.IndexByte(line, '\n'); i >= 0 {
 		line = line[:i]
@@ -894,6 +1032,14 @@ func (a *App) activateChangeRow(r changeRow) {
 		}
 	case changeHistoryHeader:
 		// No-op (history section is always expanded).
+	case changePRHeader, changePRMeta:
+		if rev := a.prReviewForRow(r); rev != nil {
+			a.openPRDiff(rev, "")
+		}
+	case changePRFile:
+		if rev := a.prReviewForRow(r); rev != nil {
+			a.openPRDiff(rev, r.path)
+		}
 	}
 }
 
@@ -981,6 +1127,10 @@ func (a *App) handleChangesKey(ev *tcell.EventKey) {
 		case 'o':
 			a.activateChangeRow(r)
 		case ' ', 's':
+			if a.providerIsJj(rootsAt(a, r.root)) && (r.kind == changeFile || r.kind == changeFolder || r.kind == changeSection) {
+				a.toast("Jujutsu has no staging area — all changes are committed together (press c)", toastInfo)
+				return
+			}
 			switch r.kind {
 			case changeFile, changeFolder, changeSection:
 				a.stageRow(r)
@@ -990,9 +1140,19 @@ func (a *App) handleChangesKey(ev *tcell.EventKey) {
 				a.activateChangeRow(r)
 			}
 		case 'a':
-			a.stageAllAction(a.gitRootForRow(r), false)
+			if !a.rejectGitOnly(a.gitRootForRow(r), "Stage all") {
+				a.stageAllAction(a.gitRootForRow(r), false)
+			}
 		case 'u':
+			if a.providerIsJj(rootsAt(a, r.root)) {
+				a.toast("Jujutsu has no staging area — nothing to unstage", toastInfo)
+				return
+			}
 			a.stageAllAction(a.gitRootForRow(r), true)
+		case 'z':
+			if a.providerIsJj(rootsAt(a, r.root)) {
+				a.jjUndoAction(a.gitRootForRow(r))
+			}
 		case 'd':
 			a.discardRow(r)
 		case 'D':
@@ -1002,9 +1162,13 @@ func (a *App) handleChangesKey(ev *tcell.EventKey) {
 		case 'r':
 			a.gitRefreshAction()
 		case 'p':
-			a.gitPullAction(a.gitRootForRow(r))
+			if !a.rejectGitOnly(a.gitRootForRow(r), "Pull") {
+				a.gitPullAction(a.gitRootForRow(r))
+			}
 		case 'P':
-			a.gitPushAction(a.gitRootForRow(r))
+			if !a.rejectGitOnly(a.gitRootForRow(r), "Push") {
+				a.gitPushAction(a.gitRootForRow(r))
+			}
 		case '?':
 			a.showGitHelp()
 		}
@@ -1033,26 +1197,61 @@ func capitalize(s string) string {
 	return strings.ToUpper(s[:1]) + s[1:]
 }
 
+func (a *App) rejectGitOnly(root int, what string) bool {
+	if !a.providerIsJj(rootsAt(a, root)) {
+		return false
+	}
+	a.toast(what+" is not available with Jujutsu (Git-only operation)", toastInfo)
+	return true
+}
+
+// jjUndoAction reverts the last jj operation for the active root.
+func (a *App) jjUndoAction(root int) {
+	dir := rootsAt(a, root)
+	if dir == "" {
+		return
+	}
+	prov := a.rootSCM(dir)
+	u, ok := prov.(scm.Undoer)
+	if !ok {
+		a.toast("Undo is only available with Jujutsu", toastInfo)
+		return
+	}
+	if err := u.Undo(dir); err != nil {
+		a.toast("jj undo failed: "+err.Error(), toastError)
+		return
+	}
+	a.toast("Undid last jj operation", toastInfo)
+	a.afterGitMutation(root, nil)
+}
+
 func (a *App) runRemoteOp(root int, op string) {
 	roots := a.workspaceRoots()
 	if root < 0 || root >= len(roots) {
+		return
+	}
+	if a.rejectGitOnly(root, capitalize(op)) {
 		return
 	}
 	dir := roots[root]
 	prog := map[string]string{"pull": "Pulling…", "push": "Pushing…", "sync": "Syncing…"}[op]
 	done := map[string]string{"pull": "Pulled", "push": "Pushed", "sync": "Synced"}[op]
 	a.toast(prog, toastInfo)
+	prov := a.rootSCM(dir)
+	if prov == nil {
+		prov = scm.Git()
+	}
 	go func() {
 		var res git.RemoteOpResult
 		switch op {
 		case "pull":
-			res = git.Pull(dir)
+			res = prov.Pull(dir)
 		case "push":
-			res = git.Push(dir)
+			res = prov.Push(dir)
 		case "sync":
-			res = git.Pull(dir)
+			res = prov.Pull(dir)
 			if res.OK {
-				res = git.Push(dir)
+				res = prov.Push(dir)
 			}
 		}
 		a.Post(func() {
@@ -1090,12 +1289,19 @@ func (a *App) newBranchPrompt() {
 	if root < 0 || root >= len(roots) {
 		return
 	}
+	if a.rejectGitOnly(root, "New Branch") {
+		return
+	}
 	a.openInput("New branch name", "", func(in string) {
 		name := strings.TrimSpace(in)
 		if name == "" {
 			return
 		}
-		if err := git.CreateBranch(roots[root], name); err != nil {
+		prov := a.rootSCM(roots[root])
+		if prov == nil {
+			prov = scm.Git()
+		}
+		if err := prov.CreateBranch(roots[root], name); err != nil {
 			a.toast("Create branch failed: "+err.Error(), toastError)
 			return
 		}
@@ -1105,6 +1311,18 @@ func (a *App) newBranchPrompt() {
 }
 
 func (a *App) showGitHelp() {
+	isJj := a.providerIsJj(rootsAt(a, a.activeGitRoot()))
+	if isJj {
+		items := []PaletteItem{
+			{Label: "c", Detail: "Focus the inline commit message box (jj commit commits all changes)", Run: func() {}},
+			{Label: "d / D", Detail: "Restore selected changes / all changes from the parent revision (jj restore)", Run: func() {}},
+			{Label: "z", Detail: "Undo the last jj operation (jj undo)", Run: func() {}},
+			{Label: "Enter / o", Detail: "Open diff, merge editor or commit details", Run: func() {}},
+			{Label: "r", Detail: "Refresh status and history", Run: func() {}},
+		}
+		a.openPalette("Source Control Help (Jujutsu)", "git-help", items)
+		return
+	}
 	items := []PaletteItem{
 		{Label: "Space / s", Detail: "Stage or unstage the selected file, folder or section", Run: func() {}},
 		{Label: "a / u", Detail: "Stage all unstaged / unstage all staged files", Run: func() {}},
@@ -1151,6 +1369,12 @@ func (a *App) handleChangesMouse(mx, my int, btn tcell.ButtonMask) {
 				a.discardAllAction(b.root)
 			case "repoMenu":
 				a.openRepoMenu(b.root, mx, my)
+			case "prClose":
+				if b.row >= 0 && b.row < len(rows) {
+					if rev := a.prReviewForRow(rows[b.row]); rev != nil {
+						a.closePRReview(rev)
+					}
+				}
 			}
 			return
 		}
@@ -1182,7 +1406,8 @@ func (a *App) handleChangesMouse(mx, my int, btn tcell.ButtonMask) {
 			if btn&tcell.Button1 != 0 {
 				a.openChangeTarget(row)
 			}
-		case changeRepo, changeSection, changeFolder, changeCommit, changeLoadOlder:
+		case changeRepo, changeSection, changeFolder, changeCommit, changeLoadOlder,
+			changePRHeader, changePRMeta, changePRFile:
 			if !dbl && row.kind == changeFolder {
 				a.activateChangeRow(row)
 			} else {
@@ -1194,13 +1419,28 @@ func (a *App) handleChangesMouse(mx, my int, btn tcell.ButtonMask) {
 }
 
 func (a *App) openRepoMenu(root int, x, y int) {
-	items := []menuItem{
-		{Label: "Pull", Run: func() { a.gitPullAction(root) }},
-		{Label: "Push", Run: func() { a.gitPushAction(root) }},
-		{Label: "Sync", Run: func() { a.gitSyncAction(root) }},
-		{Label: "New Branch…", Run: a.newBranchPrompt},
-		{Separator: true},
-		{Label: "Refresh", Run: a.gitRefreshAction},
+	var items []menuItem
+	if a.providerIsJj(rootsAt(a, root)) {
+		items = []menuItem{
+			{Label: "Undo Last Operation (jj undo)", Run: func() { a.jjUndoAction(root) }},
+			{Separator: true},
+			{Label: "Refresh", Run: a.gitRefreshAction},
+			{Separator: true},
+			{Label: "Open Pull Request…", Run: a.githubOpenPRPrompt},
+			{Label: "Copy Permalink", Run: a.githubCopyPermalink},
+		}
+	} else {
+		items = []menuItem{
+			{Label: "Pull", Run: func() { a.gitPullAction(root) }},
+			{Label: "Push", Run: func() { a.gitPushAction(root) }},
+			{Label: "Sync", Run: func() { a.gitSyncAction(root) }},
+			{Label: "New Branch…", Run: a.newBranchPrompt},
+			{Separator: true},
+			{Label: "Refresh", Run: a.gitRefreshAction},
+			{Separator: true},
+			{Label: "Open Pull Request…", Run: a.githubOpenPRPrompt},
+			{Label: "Copy Permalink", Run: a.githubCopyPermalink},
+		}
 	}
 	if a.menu != nil {
 		return
@@ -1222,6 +1462,8 @@ func (a *App) openChangeRowMenu(row changeRow, x, y int) {
 	case changeSection:
 		if row.section == "staged" {
 			items = append(items, menuItem{Label: "Unstage All", Run: func() { a.stageAllAction(row.root, true) }})
+		} else if a.providerIsJj(rootsAt(a, row.root)) {
+			items = append(items, menuItem{Label: "Restore All Changes (jj restore)", Run: func() { a.discardAllAction(row.root) }})
 		} else {
 			items = append(items,
 				menuItem{Label: "Stage All", Run: func() { a.stageAllAction(row.root, false) }},
@@ -1233,6 +1475,8 @@ func (a *App) openChangeRowMenu(row changeRow, x, y int) {
 			items = append(items, menuItem{Label: "Unstage Folder", Run: func() {
 				a.stagePathsWithConfirm(row.root, a.rowTargetPaths(row), true)
 			}})
+		} else if a.providerIsJj(rootsAt(a, row.root)) {
+			items = append(items, menuItem{Label: "Restore Folder (jj restore)", Run: func() { a.discardRow(row) }})
 		} else {
 			items = append(items,
 				menuItem{Label: "Stage Folder", Run: func() { a.stagePathsWithConfirm(row.root, a.rowTargetPaths(row), false) }},
@@ -1242,6 +1486,8 @@ func (a *App) openChangeRowMenu(row changeRow, x, y int) {
 	case changeFile:
 		if row.staged {
 			items = append(items, menuItem{Label: "Unstage File", Run: func() { a.stagePathsWithConfirm(row.root, []string{row.path}, true) }})
+		} else if a.providerIsJj(rootsAt(a, row.root)) {
+			items = append(items, menuItem{Label: "Restore File (jj restore)", Run: func() { a.discardRow(row) }})
 		} else {
 			items = append(items, menuItem{Label: "Stage File", Run: func() { a.stagePathsWithConfirm(row.root, []string{row.path}, false) }})
 			items = append(items, menuItem{Label: "Discard Changes", Run: func() { a.discardRow(row) }})
@@ -1260,6 +1506,21 @@ func (a *App) openChangeRowMenu(row changeRow, x, y int) {
 		items = append(items, menuItem{Label: "Open Commit Details", Run: func() { a.openCommitDetailsView(row.root, row.commit) }})
 	case changeLoadOlder:
 		items = append(items, menuItem{Label: "Load Older Commits", Run: func() { a.loadOlderCommits(row.root) }})
+	case changePRHeader, changePRMeta:
+		if rev := a.prReviewForRow(row); rev != nil {
+			items = append(items,
+				menuItem{Label: "Open PR Diff", Run: func() { a.openPRDiff(rev, "") }},
+				menuItem{Label: "Close PR Review", Run: func() { a.closePRReview(rev) }},
+				menuItem{Label: "Copy PR URL", Run: func() { a.setClipboard(prWebURL(rev)) }},
+			)
+		}
+	case changePRFile:
+		if rev := a.prReviewForRow(row); rev != nil {
+			items = append(items,
+				menuItem{Label: "Open PR Diff", Run: func() { a.openPRDiff(rev, row.path) }},
+				menuItem{Label: "Copy Path", Run: func() { a.setClipboard(row.path) }},
+			)
+		}
 	}
 	if len(items) == 0 || a.menu != nil {
 		return
@@ -1292,13 +1553,28 @@ func (a *App) focusCommitForActiveRoot() {
 // New Branch, Refresh) for the active repository.
 func (a *App) openGitTitleMenu() {
 	root := a.activeGitRoot()
-	items := []menuItem{
-		{Label: "Pull", Run: func() { a.gitPullAction(root) }},
-		{Label: "Push", Run: func() { a.gitPushAction(root) }},
-		{Label: "Sync", Run: func() { a.gitSyncAction(root) }},
-		{Label: "New Branch…", Run: a.newBranchPrompt},
-		{Separator: true},
-		{Label: "Refresh", Run: a.gitRefreshAction},
+	var items []menuItem
+	if a.providerIsJj(rootsAt(a, root)) {
+		items = []menuItem{
+			{Label: "Undo Last Operation (jj undo)", Run: func() { a.jjUndoAction(root) }},
+			{Separator: true},
+			{Label: "Refresh", Run: a.gitRefreshAction},
+			{Separator: true},
+			{Label: "Open Pull Request…", Run: a.githubOpenPRPrompt},
+			{Label: "Copy Permalink", Run: a.githubCopyPermalink},
+		}
+	} else {
+		items = []menuItem{
+			{Label: "Pull", Run: func() { a.gitPullAction(root) }},
+			{Label: "Push", Run: func() { a.gitPushAction(root) }},
+			{Label: "Sync", Run: func() { a.gitSyncAction(root) }},
+			{Label: "New Branch…", Run: a.newBranchPrompt},
+			{Separator: true},
+			{Label: "Refresh", Run: a.gitRefreshAction},
+			{Separator: true},
+			{Label: "Open Pull Request…", Run: a.githubOpenPRPrompt},
+			{Label: "Copy Permalink", Run: a.githubCopyPermalink},
+		}
 	}
 	x, y := 16, 2
 	if r := a.geom.sidebar; r.W > 0 {

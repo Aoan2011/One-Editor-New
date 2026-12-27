@@ -114,6 +114,39 @@ func TestParseLaunchWorkspaceFileWelcomeStdinAndFlags(t *testing.T) {
 	}
 }
 
+func TestParseLaunchPRURL(t *testing.T) {
+	base := t.TempDir()
+	proj := filepath.Join(base, "proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	spec, err := parseLaunch([]string{"proj", "https://github.com/o/r/pull/42/files"}, base, os.Lstat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.PRURL != "https://github.com/o/r/pull/42/files" {
+		t.Fatalf("PRURL = %q", spec.PRURL)
+	}
+	if len(spec.Files) != 0 {
+		t.Fatalf("PR URL must not become a file argument: %+v", spec.Files)
+	}
+	if len(spec.Folders) != 1 || spec.Folders[0].Path != proj {
+		t.Fatalf("folders = %+v", spec.Folders)
+	}
+	if spec.Positional != 2 {
+		t.Fatalf("positional = %d, want 2", spec.Positional)
+	}
+	// A PR URL alone leaves the window in folder mode (cwd) rather than
+	// single-file mode.
+	spec, err = parseLaunch([]string{"github.com/o/r/pull/7"}, base, os.Lstat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec.PRURL != "github.com/o/r/pull/7" || len(spec.Files) != 0 || len(spec.Folders) != 0 {
+		t.Fatalf("PR-only spec = %+v", spec)
+	}
+}
+
 func TestSplitLocationWindowsDriveAndLiteralExisting(t *testing.T) {
 	exists := func(p string) bool { return p == `C:\repo\main.go` || p == "weird:12" }
 	path, line, col := splitLocation(`C:\repo\main.go:10:4`, exists)
