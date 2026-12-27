@@ -76,6 +76,13 @@ type Tab struct {
 	Diags      []Diagnostic
 	GitDiff    git.LineDiff
 	HasGit     bool
+	// gitBaseline caches the index/HEAD content the gutter diff compares
+	// against so typing does not spawn git on every edit. gitBaselineKey holds
+	// the root + relative path it was loaded for; gitBaselineOK also caches an
+	// intentionally empty baseline (untracked files).
+	gitBaseline    []string
+	gitBaselineKey string
+	gitBaselineOK  bool
 	// Pinned tabs stay open in Close Others.
 	Pinned bool
 	// placeholder marks an untouched untitled document created by a split;
@@ -213,6 +220,10 @@ type App struct {
 	changeButtons   []changeButton
 	gitStamps       map[string]string
 	gitPollAt       time.Time
+	// Debounced gutter diff refresh: edits mark tabs pending and one timer in
+	// tick() recomputes them after a short pause instead of per keystroke.
+	gitDiffPending map[*Tab]bool
+	gitDiffDue     time.Time
 
 	// Inline git blame for the status bar (current line, loaded async).
 	blameKey        string
@@ -581,7 +592,7 @@ func (a *App) Run() error {
 }
 
 func (a *App) needsTimer() bool {
-	return a.toastText != "" || a.comp != nil || a.hover != nil || a.palette != nil || a.findBar != nil || a.tabAutoPending || a.searchView.debouncePending
+	return a.toastText != "" || a.comp != nil || a.hover != nil || a.palette != nil || a.findBar != nil || a.tabAutoPending || a.searchView.debouncePending || len(a.gitDiffPending) > 0
 }
 
 // tick expires transient state and asks the LSP layer for pending work.
@@ -601,6 +612,7 @@ func (a *App) tick() {
 	}
 	a.tickTabAutoHide(now)
 	a.tickSidebarSearch(now)
+	a.flushPendingGitDiff(now)
 }
 
 func (a *App) draw() {
@@ -1034,7 +1046,62 @@ func (a *App) refreshGitWith(resetHistory bool) {
 	now := a.now()
 	a.gitRefreshAt = now
 	a.gitPollAt = now
+	a.invalidateGitBaselines()
 	for _, t := range a.tabs {
+		a.updateGitDiff(t)
+	}
+}
+
+// invalidateGitBaselines drops every tab's cached index/HEAD baseline so the
+// next updateGitDiff reloads it from the provider. Call it after any git state
+// refresh (staging, commits, external metadata changes, remote operations).
+func (a *App) invalidateGitBaselines() {
+	seen := map[*Tab]bool{}
+	drop := func(t *Tab) {
+		if t == nil || seen[t] {
+			return
+		}
+		seen[t] = true
+		t.gitBaseline = nil
+		t.gitBaselineKey = ""
+		t.gitBaselineOK = false
+	}
+	for _, g := range a.groups {
+		for _, t := range g.Tabs {
+			drop(t)
+		}
+	}
+	for _, t := range a.tabs {
+		drop(t)
+	}
+}
+
+// scheduleGitDiff marks t for a debounced gutter diff refresh. Typing calls
+// this instead of updateGitDiff so no git work runs on the keystroke path.
+func (a *App) scheduleGitDiff(t *Tab) {
+	if t == nil || t.Buf == nil || t.Term != nil {
+		return
+	}
+	if a.gitDiffPending == nil {
+		a.gitDiffPending = map[*Tab]bool{}
+	}
+	a.gitDiffPending[t] = true
+	a.gitDiffDue = a.now().Add(120 * time.Millisecond)
+}
+
+// flushPendingGitDiff recomputes the gutter diffs of tabs edited since the last
+// pause once the debounce window has elapsed.
+func (a *App) flushPendingGitDiff(now time.Time) {
+	if len(a.gitDiffPending) == 0 {
+		return
+	}
+	if now.Before(a.gitDiffDue) {
+		return
+	}
+	pending := a.gitDiffPending
+	a.gitDiffPending = nil
+	a.gitDiffDue = time.Time{}
+	for t := range pending {
 		a.updateGitDiff(t)
 	}
 }
@@ -1127,6 +1194,7 @@ func (a *App) refreshGitAsync() {
 			a.gitRefreshAt = a.now()
 			a.applyActiveGitState()
 			if changed {
+				a.invalidateGitBaselines()
 				for _, t := range a.tabs {
 					a.updateGitDiff(t)
 				}
@@ -1157,10 +1225,16 @@ func (a *App) updateGitDiff(t *Tab) {
 	t.HasGit = false
 	t.GitDiff = git.LineDiff{}
 	if t.Buf.Doc.Path == "" {
+		t.gitBaseline = nil
+		t.gitBaselineKey = ""
+		t.gitBaselineOK = false
 		return
 	}
 	idx, rel, ok := a.rootForPath(t.Buf.Doc.Path)
 	if !ok || rel == "." || rel == "" {
+		t.gitBaseline = nil
+		t.gitBaselineKey = ""
+		t.gitBaselineOK = false
 		return
 	}
 	roots := a.workspaceRoots()
@@ -1174,6 +1248,9 @@ func (a *App) updateGitDiff(t *Tab) {
 		isGit = true
 	}
 	if !isGit {
+		t.gitBaseline = nil
+		t.gitBaselineKey = ""
+		t.gitBaselineOK = false
 		return
 	}
 	relSlash := filepath.ToSlash(rel)
@@ -1181,34 +1258,42 @@ func (a *App) updateGitDiff(t *Tab) {
 	if n := len(lines); n > 1 && lines[n-1] == "" {
 		lines = lines[:n-1]
 	}
-	prov := a.rootSCM(root)
-	if prov == nil {
-		prov = scm.Git()
-	}
-	var entry *git.Change
-	if st != nil {
-		for i := range st.changes {
-			if st.changes[i].Path == relSlash {
-				entry = &st.changes[i]
-				break
+	var baseline []string
+	baselineKey := root + "\x00" + relSlash
+	if t.gitBaselineOK && t.gitBaselineKey == baselineKey {
+		baseline = t.gitBaseline
+	} else {
+		prov := a.rootSCM(root)
+		if prov == nil {
+			prov = scm.Git()
+		}
+		var entry *git.Change
+		if st != nil {
+			for i := range st.changes {
+				if st.changes[i].Path == relSlash {
+					entry = &st.changes[i]
+					break
+				}
 			}
 		}
-	}
-	var baseline []string
-	switch {
-	case entry != nil && entry.Untracked:
-		// New untracked file: every line is an addition.
-		baseline = nil
-	case entry != nil && entry.Unmerged:
-		baseline, _ = prov.Show(root, relSlash)
-	default:
-		if b, ok := prov.ShowIndex(root, relSlash); ok {
-			baseline = b
-		} else if b, ok := prov.Show(root, relSlash); ok {
-			baseline = b
-		} else {
+		switch {
+		case entry != nil && entry.Untracked:
+			// New untracked file: every line is an addition.
 			baseline = nil
+		case entry != nil && entry.Unmerged:
+			baseline, _ = prov.Show(root, relSlash)
+		default:
+			if b, ok := prov.ShowIndex(root, relSlash); ok {
+				baseline = b
+			} else if b, ok := prov.Show(root, relSlash); ok {
+				baseline = b
+			} else {
+				baseline = nil
+			}
 		}
+		t.gitBaseline = baseline
+		t.gitBaselineKey = baselineKey
+		t.gitBaselineOK = true
 	}
 	t.GitDiff = git.DiffLines(baseline, lines)
 	t.HasGit = true

@@ -636,16 +636,14 @@ func RelativeTime(t, now time.Time) string {
 }
 
 // MetadataStamp summarizes the repository metadata files that change on
-// index/HEAD/ref updates. It is used by the polling fallback watcher.
+// index/HEAD/ref updates. It is used by the polling fallback watcher, which
+// runs on the UI loop every second, so the git directory is resolved by
+// walking the filesystem instead of spawning git.
 func MetadataStamp(dir string) string {
 	if dir == "" {
 		return ""
 	}
-	gitDirOut, err := run(dir, "rev-parse", "--absolute-git-dir")
-	if err != nil {
-		return ""
-	}
-	gitDir := strings.TrimSpace(gitDirOut)
+	gitDir := resolveGitDir(dir)
 	if gitDir == "" {
 		return ""
 	}
@@ -674,4 +672,43 @@ func MetadataStamp(dir string) string {
 		})
 	}
 	return sb.String()
+}
+
+// resolveGitDir finds the .git directory for dir without running git: it walks
+// up looking for a .git directory or a worktree/submodule .git file. Only
+// unusual layouts (for example GIT_DIR pointing elsewhere) fall back to git.
+func resolveGitDir(dir string) string {
+	cur, err := filepath.Abs(dir)
+	if err != nil {
+		cur = dir
+	}
+	for {
+		dotGit := filepath.Join(cur, ".git")
+		if fi, err := os.Stat(dotGit); err == nil {
+			if fi.IsDir() {
+				return dotGit
+			}
+			if data, err := os.ReadFile(dotGit); err == nil {
+				line := strings.TrimSpace(string(data))
+				if strings.HasPrefix(line, "gitdir:") {
+					p := strings.TrimSpace(strings.TrimPrefix(line, "gitdir:"))
+					if p != "" {
+						if !filepath.IsAbs(p) {
+							p = filepath.Join(cur, p)
+						}
+						return filepath.Clean(p)
+					}
+				}
+			}
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	if out, err := run(dir, "rev-parse", "--absolute-git-dir"); err == nil {
+		return strings.TrimSpace(out)
+	}
+	return ""
 }

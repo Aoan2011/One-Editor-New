@@ -337,7 +337,8 @@ func (a *App) afterEdit(t *Tab) {
 	a.hover = nil
 	t.freeScroll = false
 	if t != nil && t.Term == nil {
-		a.updateGitDiff(t)
+		// Gutter marks refresh after a short pause, off the keystroke path.
+		a.scheduleGitDiff(t)
 	}
 	a.lspDidChange(t)
 }

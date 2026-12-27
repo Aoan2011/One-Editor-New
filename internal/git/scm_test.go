@@ -193,6 +193,28 @@ func TestBlameMetadataStampAndAuthDetection(t *testing.T) {
 	}
 }
 
+func TestMetadataStampResolvesGitDirWithoutSpawningGit(t *testing.T) {
+	if !Available() {
+		t.Skip("git not installed")
+	}
+	dir := t.TempDir()
+	gitCmd(t, dir, "init", "-q", "-b", "main")
+	sub := filepath.Join(dir, "nested", "dir")
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	rootStamp := MetadataStamp(dir)
+	subStamp := MetadataStamp(sub)
+	if rootStamp == "" || rootStamp != subStamp {
+		t.Fatalf("stamps differ: root=%q sub=%q", rootStamp, subStamp)
+	}
+	// With no git on PATH the fast filesystem walk still resolves .git.
+	t.Setenv("PATH", "")
+	if got := MetadataStamp(dir); got != rootStamp {
+		t.Fatalf("stamp without git on PATH = %q, want %q", got, rootStamp)
+	}
+}
+
 func TestDiffTextCollapseSplitAndHunks(t *testing.T) {
 	old := []string{"one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"}
 	cur := []string{"one", "two", "three", "FOUR", "five", "six", "seven", "eight", "nine", "ten", "eleven"}
