@@ -9,6 +9,9 @@ import (
 func (a *App) handleMouse(mev *tcell.EventMouse) {
 	mx, my := mev.Position()
 	btn := mev.Buttons()
+	if btn != tcell.ButtonNone {
+		a.mouseHover = nil
+	}
 	if a.pendingApproval() != nil {
 		return
 	}
@@ -126,6 +129,11 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 		a.openLSPOutput()
 		return
 	}
+	if btn&tcell.Button1 != 0 && a.geom.statusDiagRect.Contains(mx, my) {
+		a.showPanelTab(panelProblems)
+		a.focus = focusPanel
+		return
+	}
 	if a.findBar != nil {
 		if btn&tcell.Button1 != 0 && !a.geom.findRect.Contains(mx, my) {
 			a.closeFindBar()
@@ -153,6 +161,11 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 		a.dragging = false
 		a.updateLinkHover(t, mx, my, mev.Modifiers())
 		a.updateTabBarHover(mx, my)
+		if mev.Modifiers()&(tcell.ModCtrl|tcell.ModAlt|tcell.ModMeta) != 0 {
+			a.mouseHover = nil
+		} else {
+			a.scheduleMouseHover(t, mx, my)
+		}
 		return
 	}
 	if btn&tcell.WheelUp != 0 || btn&tcell.WheelDown != 0 {

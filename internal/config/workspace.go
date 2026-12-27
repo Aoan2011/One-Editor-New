@@ -41,6 +41,8 @@ type workspaceOverlay struct {
 	LSP                     map[string]string             `json:"lsp,omitempty"`
 	LSPServers              *[]LSPServerConfig            `json:"lspServers,omitempty"`
 	LSPProviderGracePeriod  *int                          `json:"lspProviderGracePeriod,omitempty"`
+	LSPHover                *bool                         `json:"lspHover,omitempty"`
+	LSPHoverDelay           *int                          `json:"lspHoverDelay,omitempty"`
 	KeymapPreset            *string                       `json:"keymapPreset,omitempty"`
 	WordWrap                *bool                         `json:"wordWrap,omitempty"`
 	WordWrapColumn          *int                          `json:"wordWrapColumn,omitempty"`
@@ -223,6 +225,12 @@ func applyOverlay(base Settings, ov *workspaceOverlay) Settings {
 	}
 	if ov.LSPProviderGracePeriod != nil {
 		s.LSPProviderGracePeriod = *ov.LSPProviderGracePeriod
+	}
+	if ov.LSPHover != nil {
+		s.LSPHover = cloneBoolPtr(ov.LSPHover)
+	}
+	if ov.LSPHoverDelay != nil {
+		s.LSPHoverDelay = *ov.LSPHoverDelay
 	}
 	if ov.LSPServers != nil {
 		s.LSPServers = cloneLSPServers(*ov.LSPServers)
@@ -583,6 +591,8 @@ type workspaceSave struct {
 	LSP                     map[string]string        `json:"lsp,omitempty"`
 	LSPServers              *[]LSPServerConfig       `json:"lspServers,omitempty"`
 	LSPProviderGracePeriod  *int                     `json:"lspProviderGracePeriod,omitempty"`
+	LSPHover                *bool                    `json:"lspHover,omitempty"`
+	LSPHoverDelay           *int                     `json:"lspHoverDelay,omitempty"`
 	KeymapPreset            *string                  `json:"keymapPreset,omitempty"`
 	WordWrap                *bool                    `json:"wordWrap,omitempty"`
 	WordWrapColumn          *int                     `json:"wordWrapColumn,omitempty"`
@@ -855,6 +865,8 @@ func diffWorkspace(s, base Settings) workspaceSave {
 		LSP:                     lspDiff(s.LSP, base.LSP),
 		LSPServers:              lspServersDiff(s.LSPServers, base.LSPServers),
 		LSPProviderGracePeriod:  intDiff(s.LSPProviderGracePeriod, base.LSPProviderGracePeriod),
+		LSPHover:                ptrBoolDiff(s.LSPHover, base.LSPHover),
+		LSPHoverDelay:           intDiff(s.LSPHoverDelay, base.LSPHoverDelay),
 		KeymapPreset:            stringDiff(s.KeymapPreset, base.KeymapPreset),
 		WordWrap:                boolDiff(s.WordWrap, base.WordWrap),
 		WordWrapColumn:          intDiff(s.WordWrapColumn, base.WordWrapColumn),

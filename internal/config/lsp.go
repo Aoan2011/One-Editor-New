@@ -12,6 +12,13 @@ const DefaultLSPProviderGracePeriod = 500
 // MaxLSPProviderGracePeriod bounds lspProviderGracePeriod.
 const MaxLSPProviderGracePeriod = 10000
 
+// DefaultLSPHoverDelay is how long (in milliseconds) the pointer rests over a
+// symbol before a mouse hover request is sent.
+const DefaultLSPHoverDelay = 300
+
+// MaxLSPHoverDelay bounds lspHoverDelay.
+const MaxLSPHoverDelay = 5000
+
 // LSPServerConfig describes one additional language server process. The
 // legacy lsp map still maps a language id to a single command; entries here
 // add secondary servers or override the primary server for one or more
@@ -235,6 +242,21 @@ func (s Settings) LSPGracePeriod() int {
 	}
 	if v > MaxLSPProviderGracePeriod {
 		return MaxLSPProviderGracePeriod
+	}
+	return v
+}
+
+// LSPHoverOn reports whether hover popups are enabled (default on).
+func (s Settings) LSPHoverOn() bool { return s.LSPHover == nil || *s.LSPHover }
+
+// LSPHoverDelayMs returns the normalized mouse hover delay in ms.
+func (s Settings) LSPHoverDelayMs() int {
+	v := s.LSPHoverDelay
+	if v < 0 {
+		return 0
+	}
+	if v > MaxLSPHoverDelay {
+		return MaxLSPHoverDelay
 	}
 	return v
 }

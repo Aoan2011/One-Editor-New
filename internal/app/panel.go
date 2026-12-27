@@ -1,6 +1,7 @@
 package app
 
 import (
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -155,11 +156,12 @@ func (a *App) panelIndexForID(id string) int {
 
 // problemEntry is one diagnostic aggregated across open tabs.
 type problemEntry struct {
-	Tab    *Tab
-	Path   string
-	Diag   Diagnostic
-	Order  int
-	LineNo int
+	Tab     *Tab
+	Path    string
+	AbsPath string
+	Diag    Diagnostic
+	Order   int
+	LineNo  int
 }
 
 // referenceEntry is one Find All References result shown in the References
@@ -177,23 +179,56 @@ func (a *App) problemEntries() []problemEntry {
 	var out []problemEntry
 	active := a.ActiveTab()
 	seen := map[*Tab]bool{}
+	openPaths := map[string]bool{}
+	collect := func(t *Tab) {
+		if t == nil || seen[t] || t.Buf == nil {
+			return
+		}
+		seen[t] = true
+		clean := ""
+		if t.Buf.Doc.Path != "" {
+			clean = filepath.Clean(t.Buf.Doc.Path)
+			openPaths[clean] = true
+		}
+		rel := a.tabRel(t)
+		if rel == "" {
+			rel = tabName(t)
+		}
+		for _, d := range t.Diags {
+			order := 1
+			if t == active {
+				order = 0
+			}
+			out = append(out, problemEntry{Tab: t, Path: rel, AbsPath: clean, Diag: d, Order: order, LineNo: d.Line})
+		}
+	}
 	for _, g := range a.groups {
 		for _, t := range g.Tabs {
-			if seen[t] {
-				continue
-			}
-			seen[t] = true
-			rel := a.tabRel(t)
-			if rel == "" {
-				rel = tabName(t)
-			}
-			for _, d := range t.Diags {
-				order := 1
-				if t == active {
-					order = 0
-				}
-				out = append(out, problemEntry{Tab: t, Path: rel, Diag: d, Order: order, LineNo: d.Line})
-			}
+			collect(t)
+		}
+	}
+	for _, t := range a.tabs {
+		collect(t)
+	}
+	// Workspace diagnostics can report unopened files; include those in the
+	// Problems panel until the file is closed/cleared.
+	var orphanPaths []string
+	for clean, byServer := range a.lspDiags {
+		if openPaths[clean] || len(byServer) == 0 {
+			continue
+		}
+		orphanPaths = append(orphanPaths, clean)
+	}
+	sort.Strings(orphanPaths)
+	for _, clean := range orphanPaths {
+		lang, _ := a.resolveLanguage(clean, "")
+		merged := a.mergeDiagnosticsForPath(lang, a.lspDiags[clean])
+		rel := a.shortRefPath(clean)
+		if rel == "" {
+			rel = filepath.Base(clean)
+		}
+		for _, d := range merged {
+			out = append(out, problemEntry{Path: rel, AbsPath: clean, Diag: d, Order: 1, LineNo: d.Line})
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -392,6 +427,16 @@ func (a *App) showPanelTab(tab int) {
 // editor.
 func (a *App) activateProblem(e problemEntry) {
 	t := e.Tab
+	if t == nil {
+		if e.AbsPath == "" {
+			return
+		}
+		if err := a.OpenPath(e.AbsPath); err != nil {
+			a.toast("Cannot open "+e.Path+": "+err.Error(), toastError)
+			return
+		}
+		t = a.ActiveTab()
+	}
 	if t == nil {
 		return
 	}
@@ -654,7 +699,11 @@ func (a *App) handlePanelMouse(mx, my int, btn tcell.ButtonMask, mods tcell.ModM
 			idx := a.panelScroll + i
 			count := len(a.references)
 			if kind == panelProblems {
-				count = len(a.problemEntries())
+				list := a.problemEntries()
+				count = len(list)
+				if i < len(a.geom.panelProblemItems) {
+					idx = a.geom.panelProblemItems[i]
+				}
 			}
 			if idx >= count {
 				return
@@ -683,6 +732,7 @@ func (a *App) drawBottomPanel(c *ui.Canvas, r Rect) {
 	a.geom.panelRect = r
 	a.geom.panelTabRects = a.geom.panelTabRects[:0]
 	a.geom.panelRowRects = a.geom.panelRowRects[:0]
+	a.geom.panelProblemItems = a.geom.panelProblemItems[:0]
 	a.geom.panelOutputRows = 0
 	if r.W <= 0 || r.H <= 0 {
 		return
@@ -747,6 +797,52 @@ func (a *App) drawBottomPanel(c *ui.Canvas, r Rect) {
 	}
 }
 
+// problemWindowStart returns the first diagnostic index whose grouped display
+// rows keep selected visible in height rows, starting from start.
+func problemWindowStart(list []problemEntry, start, selected, height int) int {
+	if height < 1 {
+		height = 1
+	}
+	if start < 0 {
+		start = 0
+	}
+	if selected < 0 || len(list) == 0 {
+		return start
+	}
+	if selected < start {
+		start = selected
+	}
+	if start > len(list)-1 {
+		start = len(list) - 1
+	}
+	for {
+		y := 0
+		prev := ""
+		drawn := false
+		for idx := start; idx < len(list) && y < height; idx++ {
+			key := problemGroupKey(list[idx])
+			if key != prev {
+				if y >= height {
+					break
+				}
+				y++
+				prev = key
+			}
+			if y >= height {
+				break
+			}
+			if idx == selected {
+				drawn = true
+			}
+			y++
+		}
+		if drawn || start == 0 {
+			return start
+		}
+		start--
+	}
+}
+
 func (a *App) drawProblemsPanel(c *ui.Canvas, r Rect, list []problemEntry) {
 	th := a.th
 	bg := th.Mantle
@@ -754,17 +850,42 @@ func (a *App) drawProblemsPanel(c *ui.Canvas, r Rect, list []problemEntry) {
 		c.Put(r.X+2, r.Y, r.W-4, "No problems detected.", th.SidebarMuted.Background(bg))
 		return
 	}
-	visible := r.H
-	a.clampPanel(visible)
-	for i := 0; i < visible; i++ {
-		idx := a.panelScroll + i
-		if idx >= len(list) {
-			break
+	start := problemWindowStart(list, a.panelScroll, a.panelSel, r.H)
+	a.panelScroll = start
+	y := r.Y
+	prevKey := ""
+	for idx := start; idx < len(list) && y < r.Y+r.H; idx++ {
+		pe := list[idx]
+		key := problemGroupKey(pe)
+		if key != prevKey {
+			errs, warns, infos, hints := problemGroupCounts(list, key)
+			var parts []string
+			if errs > 0 {
+				parts = append(parts, itoa(errs)+" error"+pluralS(errs))
+			}
+			if warns > 0 {
+				parts = append(parts, itoa(warns)+" warning"+pluralS(warns))
+			}
+			if infos > 0 {
+				parts = append(parts, itoa(infos)+" info")
+			}
+			if hints > 0 {
+				parts = append(parts, itoa(hints)+" hint")
+			}
+			header := "▾ " + pe.Path
+			if len(parts) > 0 {
+				header += "  (" + strings.Join(parts, ", ") + ")"
+			}
+			c.Put(r.X+2, y, r.W-4, ui.Fit(header, r.W-4), th.SidebarText.Bold(true).Background(bg))
+			y++
+			prevKey = key
+			if y >= r.Y+r.H {
+				break
+			}
 		}
-		y := r.Y + i
 		row := Rect{X: r.X, Y: y, W: r.W, H: 1}
 		a.geom.panelRowRects = append(a.geom.panelRowRects, row)
-		pe := list[idx]
+		a.geom.panelProblemItems = append(a.geom.panelProblemItems, idx)
 		selected := idx == a.panelSel
 		rowStyle := th.SidebarText.Background(bg)
 		muted := th.SidebarMuted.Background(bg)
@@ -779,18 +900,28 @@ func (a *App) drawProblemsPanel(c *ui.Canvas, r Rect, list []problemEntry) {
 		}
 		sign, st := diagSign(pe.Diag.Severity, th)
 		rowBg := rowStyle.GetBackground()
-		cx := r.X + 2
+		cx := r.X + 4
 		c.Set(cx, y, sign, st.Background(rowBg))
 		cx += 2
 		loc := pe.Path + ":" + itoa(pe.Diag.Line+1) + ":" + itoa(pe.Diag.Col+1)
 		msg := strings.TrimSpace(pe.Diag.Message)
-		if src := strings.TrimSpace(pe.Diag.Source); src != "" && !strings.Contains(msg, src) {
-			_ = src
-		}
 		line := loc + "  " + msg
+		if pe.Tab == nil {
+			// Workspace diagnostics for unopened files are tagged so the list
+			// can be distinguished from open editors.
+			line += "  (workspace)"
+		}
 		c.Put(cx, y, r.X+r.W-cx-1, ui.Fit(line, r.X+r.W-cx-1), rowStyle)
 		_ = muted
+		y++
 	}
+}
+
+func pluralS(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
 }
 
 // drawReferencesPanel paints the References tab: one row per result with

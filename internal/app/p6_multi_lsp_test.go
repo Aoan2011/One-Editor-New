@@ -30,6 +30,8 @@ func TestHelperAppLSPProcess(t *testing.T) {
 	target := os.Getenv("OEN_APP_LSP_HELPER_TARGET")
 	delayMs, _ := strconv.Atoi(os.Getenv("OEN_APP_LSP_HELPER_DELAY_MS"))
 	delay := time.Duration(delayMs) * time.Millisecond
+	wsDiagnostics := os.Getenv("OEN_APP_LSP_HELPER_WS") == "1"
+	failRefs := os.Getenv("OEN_APP_LSP_HELPER_FAIL_REFS") == "1"
 	r := bufio.NewReader(os.Stdin)
 	write := func(v any) {
 		data, err := json.Marshal(v)
@@ -80,18 +82,22 @@ func TestHelperAppLSPProcess(t *testing.T) {
 		}
 		switch method {
 		case "initialize":
+			caps := map[string]any{
+				"textDocumentSync":       1,
+				"completionProvider":     map[string]any{"triggerCharacters": []string{"."}},
+				"hoverProvider":          true,
+				"definitionProvider":     true,
+				"implementationProvider": true,
+				"typeDefinitionProvider": true,
+				"referencesProvider":     true,
+				"signatureHelpProvider":  map[string]any{"triggerCharacters": []string{"(", ","}},
+			}
+			if wsDiagnostics {
+				caps["diagnosticProvider"] = map[string]any{"workspaceDiagnostics": true, "interFileDependencies": false}
+			}
 			respond(id, map[string]any{
-				"capabilities": map[string]any{
-					"textDocumentSync":       1,
-					"completionProvider":     map[string]any{"triggerCharacters": []string{"."}},
-					"hoverProvider":          true,
-					"definitionProvider":     true,
-					"implementationProvider": true,
-					"typeDefinitionProvider": true,
-					"referencesProvider":     true,
-					"signatureHelpProvider":  map[string]any{"triggerCharacters": []string{"(", ","}},
-				},
-				"serverInfo": map[string]any{"name": name},
+				"capabilities": caps,
+				"serverInfo":   map[string]any{"name": name},
 			})
 		case "initialized", "$/cancelRequest":
 			// notifications
@@ -163,6 +169,10 @@ func TestHelperAppLSPProcess(t *testing.T) {
 			if delay > 0 {
 				time.Sleep(delay)
 			}
+			if failRefs {
+				write(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32603, "message": "helper refs failed"}})
+				break
+			}
 			respond(id, []any{map[string]any{
 				"uri": lsp.PathToURI(targetPath),
 				"range": map[string]any{
@@ -170,6 +180,27 @@ func TestHelperAppLSPProcess(t *testing.T) {
 					"end":   map[string]any{"line": 2, "character": 5},
 				},
 			}})
+		case "workspace/diagnostic":
+			if !wsDiagnostics {
+				respond(id, map[string]any{"items": []any{}})
+				break
+			}
+			respond(id, map[string]any{"items": []any{map[string]any{
+				"uri":      lsp.PathToURI(filepath.Join(root, "orphan.go")),
+				"kind":     "full",
+				"resultId": "ws-1",
+				"items": []any{map[string]any{
+					"range": map[string]any{
+						"start": map[string]any{"line": 0, "character": 0},
+						"end":   map[string]any{"line": 0, "character": 4},
+					},
+					"severity": 1,
+					"source":   name,
+					"message":  "workspace issue",
+				}},
+			}}})
+		case "textDocument/diagnostic":
+			respond(id, map[string]any{"kind": "full", "resultId": "d1", "items": []any{}})
 		case "textDocument/signatureHelp":
 			if delay > 0 {
 				time.Sleep(delay)

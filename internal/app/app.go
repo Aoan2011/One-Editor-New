@@ -251,11 +251,14 @@ type App struct {
 	toastTill time.Time
 
 	// Completion / hover / signature help from LSP.
-	comp     *Completion
-	hover    *Hover
-	hoverSeq int
-	lspDiags map[string]map[string][]Diagnostic // clean path -> server key -> diagnostics
-	lspMgr   LSPManager
+	comp       *Completion
+	hover      *Hover
+	hoverSeq   int
+	mouseHover *mouseHoverState
+	lspDiags   map[string]map[string][]Diagnostic // clean path -> server key -> diagnostics
+	lspMgr     LSPManager
+	// Previous workspace/diagnostic result ids per server key and clean path.
+	lspWorkspacePrev map[string]map[string]string
 
 	// Signature help (T7-09).
 	sigHelp         *SignatureHelp
@@ -354,6 +357,7 @@ type App struct {
 	references       []referenceEntry
 	referenceSeq     int
 	findReferencesFn func(t *Tab) ([]referenceEntry, error)
+	referenceTimeout time.Duration // zero uses the 10s default
 
 	// Integrated terminal sessions shown in the Terminal panel tab.
 	termTabs       []*termTab
@@ -443,6 +447,7 @@ type geometry struct {
 	statusIndentRect   Rect
 	statusLangRect     Rect
 	statusLSPRect      Rect
+	statusDiagRect     Rect
 	editorScrollRect   Rect
 	editorScrollMarks  []scrollMark
 	editorX, editorY   int
@@ -461,6 +466,7 @@ type geometry struct {
 	panelRect          Rect
 	panelTabRects      []Rect
 	panelRowRects      []Rect
+	panelProblemItems  []int
 	panelOutputRows    int
 	searchChipRects    []Rect
 	searchInputRects   []Rect
@@ -610,7 +616,7 @@ func (a *App) Run() error {
 }
 
 func (a *App) needsTimer() bool {
-	return a.toastText != "" || a.comp != nil || a.hover != nil || a.sigHelp != nil || a.locPicker != nil || a.palette != nil || a.findBar != nil || a.tabAutoPending || a.searchView.debouncePending || len(a.gitDiffPending) > 0
+	return a.toastText != "" || a.comp != nil || a.hover != nil || a.mouseHover != nil || a.sigHelp != nil || a.locPicker != nil || a.palette != nil || a.findBar != nil || a.tabAutoPending || a.searchView.debouncePending || len(a.gitDiffPending) > 0
 }
 
 // tick expires transient state and asks the LSP layer for pending work.
@@ -631,6 +637,7 @@ func (a *App) tick() {
 	a.tickTabAutoHide(now)
 	a.tickSidebarSearch(now)
 	a.flushPendingGitDiff(now)
+	a.tickMouseHover(now)
 }
 
 func (a *App) draw() {

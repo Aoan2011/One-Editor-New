@@ -195,33 +195,42 @@ func (a *App) rebuildDiagnosticsForPath(clean string) {
 			t.Diags = nil
 			continue
 		}
-		keys := a.orderedDiagnosticKeys(t.Lang)
-		known := make(map[string]bool, len(keys))
-		for _, k := range keys {
-			known[k] = true
-		}
-		var extra []string
-		for k := range byServer {
-			if !known[k] {
-				extra = append(extra, k)
-			}
-		}
-		sort.Strings(extra)
-		keys = append(keys, extra...)
-		var merged []Diagnostic
-		seen := map[string]bool{}
-		for _, k := range keys {
-			for _, d := range byServer[k] {
-				dedupe := fmt.Sprintf("%d:%d:%d:%d:%d:%s:%s", d.Severity, d.Line, d.Col, d.EndLine, d.EndCol, d.Source, d.Message)
-				if seen[dedupe] {
-					continue
-				}
-				seen[dedupe] = true
-				merged = append(merged, d)
-			}
-		}
-		t.Diags = merged
+		t.Diags = a.mergeDiagnosticsForPath(t.Lang, byServer)
 	}
+}
+
+// mergeDiagnosticsForPath merges one path's per-server diagnostics in provider
+// order for lang, dropping exact duplicates.
+func (a *App) mergeDiagnosticsForPath(lang string, byServer map[string][]Diagnostic) []Diagnostic {
+	if len(byServer) == 0 {
+		return nil
+	}
+	keys := a.orderedDiagnosticKeys(lang)
+	known := make(map[string]bool, len(keys))
+	for _, k := range keys {
+		known[k] = true
+	}
+	var extra []string
+	for k := range byServer {
+		if !known[k] {
+			extra = append(extra, k)
+		}
+	}
+	sort.Strings(extra)
+	keys = append(keys, extra...)
+	var merged []Diagnostic
+	seen := map[string]bool{}
+	for _, k := range keys {
+		for _, d := range byServer[k] {
+			dedupe := fmt.Sprintf("%d:%d:%d:%d:%d:%s:%s", d.Severity, d.Line, d.Col, d.EndLine, d.EndCol, d.Source, d.Message)
+			if seen[dedupe] {
+				continue
+			}
+			seen[dedupe] = true
+			merged = append(merged, d)
+		}
+	}
+	return merged
 }
 
 // clearServerDiagnostics removes every diagnostic published by one server

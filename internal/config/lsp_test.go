@@ -135,3 +135,58 @@ func TestWorkspaceOverlayAndSaveLSPServers(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestLSPHoverSettingsDefaultsClampAndOverlay(t *testing.T) {
+	s := Default()
+	if !s.LSPHoverOn() || s.LSPHoverDelayMs() != DefaultLSPHoverDelay {
+		t.Fatalf("defaults hover=%v delay=%d", s.LSPHoverOn(), s.LSPHoverDelayMs())
+	}
+	off := false
+	s.LSPHover = &off
+	s.LSPHoverDelay = -10
+	s.normalize()
+	if s.LSPHoverOn() || s.LSPHoverDelayMs() != 0 {
+		t.Fatalf("negative delay/hover off = %v %d", s.LSPHoverOn(), s.LSPHoverDelayMs())
+	}
+	s.LSPHoverDelay = MaxLSPHoverDelay + 100
+	s.normalize()
+	if s.LSPHoverDelayMs() != MaxLSPHoverDelay {
+		t.Fatalf("clamped hover delay = %d", s.LSPHoverDelayMs())
+	}
+
+	dir := t.TempDir()
+	t.Setenv("OEN_CONFIG_DIR", dir)
+	root := t.TempDir()
+	base := Default()
+	w := base
+	w.LSPHover = &off
+	w.LSPHoverDelay = 750
+	if err := SaveScoped(root, w); err != nil {
+		t.Fatalf("SaveScoped: %v", err)
+	}
+	data, err := os.ReadFile(WorkspacePath(root))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatalf("overlay JSON: %v\n%s", err, data)
+	}
+	if _, ok := raw["lspHover"]; !ok {
+		t.Fatalf("overlay missing lspHover: %s", data)
+	}
+	if _, ok := raw["lspHoverDelay"]; !ok {
+		t.Fatalf("overlay missing lspHoverDelay: %s", data)
+	}
+	got, status := LoadScopedStatus(root)
+	if status.Corrupt || status.Error != "" {
+		t.Fatalf("LoadScopedStatus = %+v", status)
+	}
+	if got.LSPHoverOn() || got.LSPHoverDelayMs() != 750 {
+		t.Fatalf("round trip hover off=%v delay=%d", got.LSPHoverOn(), got.LSPHoverDelayMs())
+	}
+	if base.LSPHoverOn() != true || base.LSPHoverDelayMs() != DefaultLSPHoverDelay {
+		t.Fatalf("base defaults mutated: %+v", base)
+	}
+	_ = os.Remove(filepath.Join(dir, "settings.json"))
+}

@@ -558,6 +558,7 @@ func (a *App) drawStatusline(c *ui.Canvas) {
 	a.geom.statusIndentRect = Rect{}
 	a.geom.statusLangRect = Rect{}
 	a.geom.statusLSPRect = Rect{}
+	a.geom.statusDiagRect = Rect{}
 	y := c.H - 1
 	c.Fill(0, y, c.W, 1, th.StatusBar)
 	x := 0
@@ -667,6 +668,7 @@ func (a *App) drawStatusline(c *ui.Canvas) {
 			place(" ↻ Reload ", th.StatusDiagWarn)
 		}
 		errs, warns := a.diagCounts(t)
+		diagRight := rx
 		if warns > 0 {
 			rx--
 			place(glyphDiagWarn+" "+itoa(warns)+" ", th.StatusDiagWarn)
@@ -674,6 +676,9 @@ func (a *App) drawStatusline(c *ui.Canvas) {
 		if errs > 0 {
 			rx--
 			place(glyphDiagError+" "+itoa(errs)+" ", th.StatusDiagError)
+		}
+		if rx < diagRight {
+			a.geom.statusDiagRect = Rect{X: rx + 1, Y: y, W: diagRight - rx - 1, H: 1}
 		}
 	}
 }

@@ -152,6 +152,7 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect, focused bool) {
 	if wrap != nil {
 		left = 0
 	}
+	diagSpans := diagnosticSpansByLine(t)
 
 	nextLine := t.Top
 	for visRow := 0; visRow < r.H; visRow++ {
@@ -291,6 +292,10 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect, focused bool) {
 			}
 		}
 		lineMatches, curMatch, hasCurMatch := a.lineMatchesFor(lineIdx)
+		var diagLine []diagnosticSpan
+		if diagSpans != nil {
+			diagLine = diagSpans[lineIdx]
+		}
 		var depthAt map[int]int
 		if len(bracketHits) > lineIdx && len(bracketHits[lineIdx]) > 0 {
 			depthAt = make(map[int]int, len(bracketHits[lineIdx]))
@@ -391,6 +396,13 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect, focused bool) {
 			}
 			if ri >= linkL && ri < linkR {
 				st = st.Underline(true)
+			}
+			if sev, ok := diagnosticSeverityAt(diagLine, ri); ok {
+				ds := diagnosticStyle(th, sev)
+				st = st.Foreground(ds.GetForeground()).Underline(true)
+				if selected {
+					st = st.Background(selBg)
+				}
 			}
 			sx := textX + vcol - left
 			if sx >= textX+textW {

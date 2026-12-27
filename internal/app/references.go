@@ -57,8 +57,12 @@ func (a *App) requestReferences() {
 	cur := t.Buf.Cursor
 	lineText := t.Buf.Line(cur.Line)
 	path := t.Buf.Doc.Path
+	timeout := a.referenceTimeout
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
 	go func() {
-		results := queryLSPClients(clients, 5*time.Second, a.lspProviderGracePeriod(), func(ctx context.Context, cl *lsp.Client) ([]lsp.Location, error) {
+		results := queryLSPClients(clients, timeout, a.lspProviderGracePeriod(), func(ctx context.Context, cl *lsp.Client) ([]lsp.Location, error) {
 			return cl.References(ctx, path, cur.Line, cur.Col, lineText)
 		})
 		var locs []lsp.Location
@@ -80,6 +84,8 @@ func (a *App) requestReferences() {
 		err := firstErr
 		if anySuccess {
 			err = nil
+		} else if err == nil {
+			err = context.DeadlineExceeded
 		}
 		var refs []referenceEntry
 		for _, loc := range locs {
@@ -104,6 +110,7 @@ func (a *App) applyReferences(seq int, refs []referenceEntry, err error) {
 		return
 	}
 	out := make([]referenceEntry, 0, len(refs))
+	seen := map[string]bool{}
 	for _, ref := range refs {
 		if ref.Path == "" {
 			continue
@@ -111,6 +118,11 @@ func (a *App) applyReferences(seq int, refs []referenceEntry, err error) {
 		if abs, err := filepath.Abs(ref.Path); err == nil {
 			ref.Path = abs
 		}
+		key := filepath.Clean(ref.Path) + ":" + itoa(ref.Line) + ":" + itoa(ref.Col)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
 		if ref.Preview == "" {
 			ref.Preview = referencePreview(ref.Path, ref.Line)
 		}

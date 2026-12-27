@@ -291,6 +291,11 @@ func (a *App) lspOpen(t *Tab) {
 					})
 					return false
 				},
+				OnRefresh: func(kind string) {
+					if kind == "diagnostic" {
+						a.Post(func() { a.requestWorkspaceDiagnosticsForLang(lang) })
+					}
+				},
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			cl, err := lsp.StartWithOptions(ctx, lsp.StartOptions{
@@ -335,6 +340,9 @@ func (a *App) lspOpen(t *Tab) {
 					if tab != nil && tab.Lang == lang {
 						a.lspSendOpenKey(cl, key, tab)
 					}
+				}
+				if cl.Capabilities().DiagnosticWorkspace() {
+					a.requestWorkspaceDiagnostics(key, cl)
 				}
 			})
 		}(spec, key, label, bin, args)
@@ -382,7 +390,11 @@ func (a *App) lspSendOpen(cl *lsp.Client, t *Tab) {
 
 // lspClose tells every server for the tab's language that the document closed.
 func (a *App) lspClose(t *Tab) {
-	if t == nil || t.Buf == nil || t.Buf.Doc.Path == "" {
+	if t == nil || t.Buf == nil {
+		return
+	}
+	if t.Buf.Doc.Path == "" {
+		t.Diags = nil
 		return
 	}
 	seen := map[*lsp.Client]bool{}
@@ -403,6 +415,7 @@ func (a *App) lspClose(t *Tab) {
 	if a.comp != nil {
 		a.comp = nil
 	}
+	a.clearClosedTabDiagnostics(t)
 }
 
 // lspCloseLanguage closes the document on every server belonging to lang.
@@ -767,16 +780,15 @@ func (a *App) applyDiagnostics(path string, diags []lsp.Diagnostic) {
 	}
 }
 
-// requestHover asks every server for documentation at the caret and merges
-// the non-empty answers in provider order.
+// requestHover asks for diagnostics and documentation at the caret, placing
+// diagnostics before LSP responses in the popup.
 func (a *App) requestHover() {
 	t := a.ActiveTab()
 	if t == nil || t.Buf == nil {
 		return
 	}
-	clients := a.clientsForTab(t)
-	if len(clients) == 0 || t.Buf.Doc.Path == "" {
-		a.toast("No language server for "+t.Lang, toastInfo)
+	if !a.cfg.LSPHoverOn() {
+		a.hover = nil
 		return
 	}
 	cur := t.Buf.Cursor
@@ -785,24 +797,56 @@ func (a *App) requestHover() {
 	if runes := []rune(lineText); col >= len(runes) {
 		col = max(0, len(runes)-1)
 	}
-	path := t.Buf.Doc.Path
 	x := a.geom.editorX + a.geom.gutterW + cur.Col - t.Left
 	y := a.geom.editorY + cur.Line - t.Top
+	a.requestHoverAt(t, cur.Line, col, x, y)
+}
+
+// requestHoverAt requests hover content for a buffer position and anchors the
+// popup at screen coordinates x,y. Diagnostics take priority over server docs;
+// server answers are appended in provider order.
+func (a *App) requestHoverAt(t *Tab, line, col, x, y int) {
+	if t == nil || t.Buf == nil {
+		return
+	}
+	a.mouseHover = nil
+	local := a.hoverDiagnosticsAt(t, line, col)
+	if t.Buf.Doc.Path == "" {
+		if len(local) == 0 {
+			a.toast("No language server for "+t.Lang, toastInfo)
+			return
+		}
+		a.hover = &Hover{Lines: hoverLines(strings.Join(local, "\n"), 62, 10), X: x, Y: y}
+		a.comp = nil
+		return
+	}
+	clients := a.clientsForTab(t)
+	if len(clients) == 0 {
+		if len(local) == 0 {
+			a.toast("No language server for "+t.Lang, toastInfo)
+			return
+		}
+		a.hover = &Hover{Lines: hoverLines(strings.Join(local, "\n"), 62, 10), X: x, Y: y}
+		a.comp = nil
+		return
+	}
+	lineText := t.Buf.Line(line)
+	if runes := []rune(lineText); col >= len(runes) {
+		col = max(0, len(runes)-1)
+	}
+	path := t.Buf.Doc.Path
 	a.hoverSeq++
 	seq := a.hoverSeq
 	timeout := 2 * time.Second
 	grace := a.lspProviderGracePeriod()
 	go func() {
 		results := queryLSPClients(clients, timeout, grace, func(ctx context.Context, cl *lsp.Client) (string, error) {
-			return cl.Hover(ctx, path, cur.Line, col, lineText)
+			return cl.Hover(ctx, path, line, col, lineText)
 		})
 		var parts []string
 		anyOK := false
 		for _, r := range results {
-			if r.Dropped {
-				continue
-			}
-			if r.Err != nil {
+			if r.Dropped || r.Err != nil {
 				continue
 			}
 			anyOK = true
@@ -810,14 +854,25 @@ func (a *App) requestHover() {
 				parts = append(parts, s)
 			}
 		}
-		if !anyOK {
-			return
-		}
 		a.Post(func() {
 			if a.ActiveTab() != t || a.hoverSeq != seq {
 				return
 			}
+			diagLines := a.hoverDiagnosticsAt(t, line, col)
 			text := strings.Join(parts, "\n\n")
+			if len(diagLines) > 0 {
+				if text != "" {
+					text = strings.Join(diagLines, "\n") + "\n\n" + text
+				} else {
+					text = strings.Join(diagLines, "\n")
+				}
+			}
+			if text == "" {
+				if !anyOK && len(diagLines) == 0 {
+					a.toast("No hover information", toastInfo)
+				}
+				return
+			}
 			lines := hoverLines(text, 62, 10)
 			if len(lines) == 0 {
 				a.toast("No hover information", toastInfo)
@@ -829,7 +884,9 @@ func (a *App) requestHover() {
 	}()
 }
 
-// hoverLines turns markdown hover text into wrapped plain lines.
+// hoverLines turns markdown hover text into wrapped plain lines, stripping
+// common markdown markers (headings, emphasis, inline code, links, bullets and
+// fences) while preserving readable content.
 func hoverLines(text string, width, maxLines int) []string {
 	var kept []string
 	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
@@ -837,7 +894,51 @@ func hoverLines(text string, width, maxLines int) []string {
 		if strings.HasPrefix(trimmed, "```") {
 			continue
 		}
+		if trimmed == "---" || trimmed == "***" || trimmed == "___" {
+			kept = append(kept, strings.Repeat("─", max(4, min(width, 24))))
+			continue
+		}
+		if strings.HasPrefix(trimmed, "#") {
+			trimmed = strings.TrimSpace(strings.TrimLeft(trimmed, "#"))
+			line = trimmed
+		} else if strings.HasPrefix(trimmed, "> ") {
+			line = "│ " + strings.TrimSpace(strings.TrimPrefix(trimmed, "> "))
+		} else if strings.HasPrefix(trimmed, "- ") || strings.HasPrefix(trimmed, "* ") || strings.HasPrefix(trimmed, "+ ") {
+			line = "• " + strings.TrimSpace(trimmed[2:])
+		}
+		line = stripHoverMarkdown(line)
 		kept = append(kept, line)
 	}
 	return wrapText(strings.Join(kept, "\n"), width, maxLines)
+}
+
+// stripHoverMarkdown removes inline markdown markers from one hover line.
+func stripHoverMarkdown(s string) string {
+	for {
+		start := strings.Index(s, "[")
+		if start < 0 {
+			break
+		}
+		mid := strings.Index(s[start:], "](")
+		if mid < 0 {
+			break
+		}
+		mid += start
+		end := strings.Index(s[mid:], ")")
+		if end < 0 {
+			break
+		}
+		end += mid
+		label := s[start+1 : mid]
+		url := s[mid+2 : end]
+		repl := label
+		if url != "" && url != label {
+			repl = label + " (" + url + ")"
+		}
+		s = s[:start] + repl + s[end+1:]
+	}
+	s = strings.ReplaceAll(s, "**", "")
+	s = strings.ReplaceAll(s, "__", "")
+	s = strings.ReplaceAll(s, "`", "")
+	return s
 }

@@ -25,6 +25,10 @@ type Settings struct {
 	LSPServers []LSPServerConfig `json:"lspServers,omitempty"`
 	// LSPProviderGracePeriod delays secondary provider fallback (ms).
 	LSPProviderGracePeriod int `json:"lspProviderGracePeriod,omitempty"`
+	// LSPHover enables hover popups (default on); LSPHoverDelay is the mouse
+	// hover delay in milliseconds.
+	LSPHover      *bool `json:"lspHover,omitempty"`
+	LSPHoverDelay int   `json:"lspHoverDelay,omitempty"`
 
 	// KeymapPreset selects the default keybinding table: "vscode" or "ttt".
 	KeymapPreset string `json:"keymapPreset"`
@@ -253,6 +257,7 @@ func Default() Settings {
 			"python":     "pyright-langserver --stdio",
 		},
 		LSPProviderGracePeriod: DefaultLSPProviderGracePeriod,
+		LSPHoverDelay:          DefaultLSPHoverDelay,
 	}
 }
 
@@ -329,6 +334,16 @@ func (s *Settings) normalize() {
 	}
 	if s.LSPProviderGracePeriod > MaxLSPProviderGracePeriod {
 		s.LSPProviderGracePeriod = MaxLSPProviderGracePeriod
+	}
+	if s.LSPHover != nil {
+		v := *s.LSPHover
+		s.LSPHover = &v
+	}
+	if s.LSPHoverDelay < 0 {
+		s.LSPHoverDelay = 0
+	}
+	if s.LSPHoverDelay > MaxLSPHoverDelay {
+		s.LSPHoverDelay = MaxLSPHoverDelay
 	}
 	if s.KeymapPreset == "" {
 		s.KeymapPreset = "vscode"
