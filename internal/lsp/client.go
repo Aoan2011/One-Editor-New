@@ -187,7 +187,7 @@ func clientCapabilities() map[string]any {
 			"completion": map[string]any{
 				"dynamicRegistration": false,
 				"completionItem": map[string]any{
-					"snippetSupport":      false,
+					"snippetSupport":      true,
 					"documentationFormat": []string{"markdown", "plaintext"},
 					"resolveSupport": map[string]any{
 						"properties": []string{"documentation", "detail", "additionalTextEdits"},

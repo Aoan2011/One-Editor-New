@@ -20,6 +20,7 @@ import (
 	"github.com/one-editor-new/one-editor-new/internal/git"
 	"github.com/one-editor-new/one-editor-new/internal/github"
 	"github.com/one-editor-new/one-editor-new/internal/keymap"
+	"github.com/one-editor-new/one-editor-new/internal/lsp"
 	"github.com/one-editor-new/one-editor-new/internal/plugin"
 	"github.com/one-editor-new/one-editor-new/internal/scm"
 	"github.com/one-editor-new/one-editor-new/internal/search"
@@ -246,10 +247,20 @@ type App struct {
 	toastKind int
 	toastTill time.Time
 
-	// Completion / hover from LSP.
+	// Completion / hover / signature help from LSP.
 	comp   *Completion
 	hover  *Hover
 	lspMgr LSPManager
+
+	// Signature help (T7-09).
+	sigHelp         *SignatureHelp
+	sigSeq          int
+	signatureHelpFn func(t *Tab, trigger string) (*lsp.SignatureHelp, error)
+
+	// Multi-result navigation picker (T7-11).
+	locPicker  *LocationPicker
+	navSeq     int
+	navigateFn func(t *Tab, kind string) ([]lsp.Location, error)
 
 	// Workspace live grep (Ctrl+K /).
 	searchFn  func(root, query string, max int) []search.Match
@@ -438,6 +449,8 @@ type geometry struct {
 	paletteRect        Rect
 	whichRect          Rect
 	compRect           Rect
+	locRect            Rect
+	locRowRects        []Rect
 	hoverRect          Rect
 	findRect           Rect
 	panelRect          Rect
@@ -592,7 +605,7 @@ func (a *App) Run() error {
 }
 
 func (a *App) needsTimer() bool {
-	return a.toastText != "" || a.comp != nil || a.hover != nil || a.palette != nil || a.findBar != nil || a.tabAutoPending || a.searchView.debouncePending || len(a.gitDiffPending) > 0
+	return a.toastText != "" || a.comp != nil || a.hover != nil || a.sigHelp != nil || a.locPicker != nil || a.palette != nil || a.findBar != nil || a.tabAutoPending || a.searchView.debouncePending || len(a.gitDiffPending) > 0
 }
 
 // tick expires transient state and asks the LSP layer for pending work.

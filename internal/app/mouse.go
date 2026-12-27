@@ -219,6 +219,23 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 		return
 	}
 
+	// Clicks on the navigation picker jump to that entry; outside clicks dismiss.
+	if a.locPicker != nil {
+		if a.geom.locRect.Contains(mx, my) {
+			for i, r := range a.geom.locRowRects {
+				if r.Contains(mx, my) {
+					idx := a.locPicker.Scroll + i
+					if idx < len(a.locPicker.Items) {
+						a.acceptLocation(idx)
+					}
+					return
+				}
+			}
+			return
+		}
+		a.locPicker = nil
+	}
+
 	// Clicking outside the completion popup dismisses it first.
 	if a.comp != nil && !a.geom.compRect.Contains(mx, my) {
 		a.comp = nil

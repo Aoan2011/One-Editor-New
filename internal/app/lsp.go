@@ -56,6 +56,20 @@ func (a *App) clientFor(t *Tab) *lsp.Client {
 	return a.lspMgr.clients[t.Lang]
 }
 
+// clientsForTab returns the alive servers for t in preference order. It is
+// the hook through which multi-server fallback (T7-07) is layered.
+func (a *App) clientsForTab(t *Tab) []*lsp.Client {
+	if t == nil {
+		return nil
+	}
+	a.lspMgr.ensure()
+	var out []*lsp.Client
+	if cl := a.lspMgr.clients[t.Lang]; cl != nil && cl.Alive() {
+		out = append(out, cl)
+	}
+	return out
+}
+
 // lspOpen starts the configured server for t's language on first use and
 // announces the open document.
 func (a *App) lspOpen(t *Tab) {
@@ -159,8 +173,9 @@ func (a *App) lspDidChange(t *Tab) {
 	}
 	t.editSeq++
 	seq := t.editSeq
+	delay := a.cfg.Autocomplete.Debounce()
 	go func() {
-		time.Sleep(160 * time.Millisecond)
+		time.Sleep(delay)
 		a.Post(func() { a.lspFlushEdit(t, cl, seq) })
 	}()
 }
@@ -176,12 +191,13 @@ func (a *App) lspFlushEdit(t *Tab, cl *lsp.Client, seq int) {
 	t.lspVersion = ver
 	_ = cl.DidChange(t.Buf.Doc.Path, t.Buf.Doc.Text(), ver)
 
-	if t.suppressAuto || a.ActiveTab() != t || a.focus != focusEditor ||
+	cur := t.Buf.Cursor
+	line := []rune(t.Buf.Line(cur.Line))
+	if t.suppressAuto || a.comp != nil || !a.cfg.Autocomplete.AutoSuggestOn() ||
+		a.ActiveTab() != t || a.focus != focusEditor ||
 		a.palette != nil || a.input != nil || a.whichKey != nil {
 		return
 	}
-	cur := t.Buf.Cursor
-	line := []rune(t.Buf.Line(cur.Line))
 	if cur.Col <= 0 || cur.Col > len(line) || !isIdentRune(line[cur.Col-1]) {
 		return
 	}
@@ -232,7 +248,7 @@ func (a *App) requestCompletion(t *Tab, manual bool) {
 			if a.ActiveTab() != t || t.Buf.Doc.Version != ver || t.editSeq != seq {
 				return
 			}
-			a.showCompletion(t, items)
+			a.showCompletion(t, cl, items)
 		})
 	}()
 }
@@ -263,27 +279,91 @@ func kindBadge(kind int) (string, string) {
 	}
 }
 
-func (a *App) showCompletion(t *Tab, items []lsp.CompletionItem) {
+func (a *App) showCompletion(t *Tab, cl *lsp.Client, items []lsp.CompletionItem) {
 	if len(items) > 60 {
 		items = items[:60]
 	}
+	kept := append([]lsp.CompletionItem(nil), items...)
 	out := make([]CompletionItem, 0, len(items))
-	for _, it := range items {
+	for i, it := range items {
 		glyph, color := kindBadge(it.Kind)
 		out = append(out, CompletionItem{
-			Label:      it.Label,
-			KindGlyph:  glyph,
-			KindColor:  color,
-			Detail:     it.Detail,
-			InsertText: it.InsertText,
-			Doc:        it.Documentation,
+			Label:            it.Label,
+			FilterText:       it.FilterText,
+			KindGlyph:        glyph,
+			KindColor:        color,
+			Detail:           it.Detail,
+			InsertText:       it.InsertText,
+			InsertTextFormat: it.InsertTextFormat,
+			Doc:              it.Documentation,
+			origin:           i,
 		})
 	}
-	cur := t.Buf.Cursor
-	x := a.geom.editorX + a.geom.gutterW + cur.Col - t.Left
-	y := a.geom.editorY + cur.Line - t.Top
-	a.comp = &Completion{Items: out, X: x, Y: y}
+	comp := &Completion{
+		Items:     out,
+		all:       out,
+		lspItems:  kept,
+		tab:       t,
+		client:    cl,
+		resolving: map[int]bool{},
+	}
+	comp.updateAnchor(t, a)
+	a.comp = comp
 	a.hover = nil
+	a.resolveSelectedCompletion(comp)
+}
+
+// resolveSelectedCompletion asks the server for documentation/detail of the
+// selected item (500ms fallback, stale responses ignored).
+func (a *App) resolveSelectedCompletion(comp *Completion) {
+	if comp == nil || comp.pathMode || comp.client == nil || comp.resolving == nil {
+		return
+	}
+	idx := comp.Sel
+	if idx < 0 || idx >= len(comp.lspItems) {
+		return
+	}
+	base := comp.lspItems[idx]
+	if base.Documentation != "" || len(base.Data) == 0 || comp.resolving[idx] {
+		return
+	}
+	comp.resolving[idx] = true
+	cl := comp.client
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+		resolved, err := cl.ResolveCompletion(ctx, base)
+		cancel()
+		if err != nil {
+			return
+		}
+		a.Post(func() {
+			if a.comp != comp || idx >= len(comp.lspItems) {
+				return
+			}
+			if resolved.Documentation != "" {
+				comp.lspItems[idx] = resolved
+			}
+			if idx < len(comp.all) {
+				if resolved.Documentation != "" {
+					comp.all[idx].Doc = resolved.Documentation
+				}
+				if resolved.Detail != "" {
+					comp.all[idx].Detail = resolved.Detail
+				}
+			}
+			for i := range comp.Items {
+				if comp.Items[i].origin != idx {
+					continue
+				}
+				if resolved.Documentation != "" {
+					comp.Items[i].Doc = resolved.Documentation
+				}
+				if resolved.Detail != "" {
+					comp.Items[i].Detail = resolved.Detail
+				}
+			}
+		})
+	}()
 }
 
 // applyDiagnostics stores pushed diagnostics for the matching open tab.
@@ -357,38 +437,4 @@ func hoverLines(text string, width, maxLines int) []string {
 		kept = append(kept, line)
 	}
 	return wrapText(strings.Join(kept, "\n"), width, maxLines)
-}
-
-// gotoDefinition jumps to the definition of the symbol at the caret.
-func (a *App) gotoDefinition() {
-	t := a.ActiveTab()
-	if t == nil {
-		return
-	}
-	cl := a.clientFor(t)
-	if cl == nil || !cl.Alive() || t.Buf.Doc.Path == "" {
-		a.toast("No language server for "+t.Lang, toastInfo)
-		return
-	}
-	cur := t.Buf.Cursor
-	lineText := t.Buf.Line(cur.Line)
-	path := t.Buf.Doc.Path
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defPath, line, ok := cl.Definition(ctx, path, cur.Line, cur.Col, lineText)
-		cancel()
-		if !ok {
-			a.Post(func() { a.toast("No definition found", toastInfo) })
-			return
-		}
-		a.Post(func() {
-			if err := a.OpenPath(defPath); err != nil {
-				a.toast("Cannot open "+defPath+": "+err.Error(), toastError)
-				return
-			}
-			if nt := a.ActiveTab(); nt != nil {
-				nt.Buf.MoveTo(line, 0, false)
-			}
-		})
-	}()
 }

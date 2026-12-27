@@ -310,8 +310,8 @@ func TestClientCapabilitiesAndServerCapabilities(t *testing.T) {
 	if got := strSlice(paramsAt(td, "hover", "contentFormat")); len(got) < 2 || got[0] != "markdown" {
 		t.Errorf("hover contentFormat = %v", got)
 	}
-	if got := paramsAt(td, "completion", "completionItem", "snippetSupport"); got != false {
-		t.Errorf("snippetSupport = %v, want false before snippet expansion lands", got)
+	if got := paramsAt(td, "completion", "completionItem", "snippetSupport"); got != true {
+		t.Errorf("snippetSupport = %v, want true (snippet expansion is supported)", got)
 	}
 	if got := paramsAt(td, "signatureHelp", "signatureInformation", "parameterInformation", "labelOffsetSupport"); got != true {
 		t.Errorf("parameter labelOffsetSupport = %v", got)

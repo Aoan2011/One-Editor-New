@@ -139,6 +139,12 @@ func (a *App) handleKey(ev *tcell.EventKey) {
 		a.handleFindKey(ev)
 		return
 	}
+	if a.sigHelp != nil && a.handleSignatureHelpKey(ev) {
+		return
+	}
+	if a.locPicker != nil && a.handleLocationPickerKey(ev) {
+		return
+	}
 	if a.comp != nil && a.handleCompletionKey(ev) {
 		return
 	}
@@ -341,6 +347,55 @@ func (a *App) afterEdit(t *Tab) {
 		a.scheduleGitDiff(t)
 	}
 	a.lspDidChange(t)
+	a.afterEditOverlays(t)
+}
+
+// afterEditOverlays keeps popup state in sync with an edit: signature help
+// closes when leaving a call, the completion popup filters live, and path
+// completion opens for ./ ../ or absolute path tokens.
+func (a *App) afterEditOverlays(t *Tab) {
+	if t == nil || t.Buf == nil {
+		return
+	}
+	if t.Buf == nil {
+		return
+	}
+	lastRune := rune(0)
+	if cur := t.Buf.Cursor; cur.Col > 0 {
+		if line := []rune(t.Buf.Line(cur.Line)); cur.Col <= len(line) {
+			lastRune = line[cur.Col-1]
+		}
+	}
+	if a.sigHelp != nil {
+		if a.sigHelp.Tab != t {
+			a.sigHelp = nil
+		} else if t.Buf.Cursor.Col == 0 {
+			a.clearSignatureHelp()
+		} else {
+			switch lastRune {
+			case ')', ';', '{', '}':
+				a.clearSignatureHelp()
+			}
+		}
+	}
+	if (lastRune == '(' || lastRune == ',') && a.ActiveTab() == t && a.focus == focusEditor &&
+		a.palette == nil && a.input == nil && a.whichKey == nil {
+		a.handleSignatureTrigger(t, string(lastRune))
+	}
+	if t.Term != nil {
+		return
+	}
+	if a.comp != nil {
+		if a.comp.tab == t && a.ActiveTab() == t {
+			a.refilterCompletion(t)
+		} else {
+			a.comp = nil
+		}
+		return
+	}
+	if a.ActiveTab() == t {
+		a.maybePathCompletion(t)
+	}
 }
 
 func (a *App) handleEditorKey(ev *tcell.EventKey) {
@@ -350,6 +405,9 @@ func (a *App) handleEditorKey(ev *tcell.EventKey) {
 	}
 	if t.Merge != nil {
 		a.handleMergeKey(ev, t)
+		return
+	}
+	if a.sigHelp != nil && a.handleSignatureHelpKey(ev) {
 		return
 	}
 	b := t.Buf

@@ -83,6 +83,9 @@ type Settings struct {
 	Git GitSettings `json:"git"`
 	// SCM configures source-control providers (git / jj / auto).
 	SCM SCMSettings `json:"scm"`
+	// Autocomplete mirrors ttt autocomplete.* (autoSuggest, signatureHelp,
+	// pathCompletion, debounce).
+	Autocomplete AutocompleteSettings `json:"autocomplete"`
 }
 
 // KeyboardSettings mirrors the keyboard block of ttt settings.
@@ -235,6 +238,7 @@ func Default() Settings {
 		Editor:               DefaultEditorOptions(),
 		Explorer:             DefaultExplorerSettings(),
 		Git:                  DefaultGitSettings(),
+		Autocomplete:         DefaultAutocompleteSettings(),
 		LSP: map[string]string{
 			"go":         "gopls",
 			"typescript": "typescript-language-server --stdio",
@@ -361,6 +365,7 @@ func (s *Settings) normalize() {
 		s.Links.Native = &v
 	}
 	s.Applications = normalizeApps(s.Applications)
+	normalizeAutocomplete(&s.Autocomplete)
 	defaultSCMBlocks(s)
 }
 

@@ -9,6 +9,7 @@ import (
 
 	"github.com/one-editor-new/one-editor-new/internal/fileicons"
 	"github.com/one-editor-new/one-editor-new/internal/keymap"
+	"github.com/one-editor-new/one-editor-new/internal/lsp"
 	"github.com/one-editor-new/one-editor-new/internal/quickinput"
 	"github.com/one-editor-new/one-editor-new/internal/search"
 	"github.com/one-editor-new/one-editor-new/internal/theme"
@@ -624,13 +625,17 @@ func (a *App) drawWhichKey(c *ui.Canvas) {
 
 // CompletionItem is one candidate in the completion menu.
 type CompletionItem struct {
-	Label      string
-	Kind       string
-	KindGlyph  string
-	KindColor  string
-	Detail     string
-	InsertText string
-	Doc        string
+	Label            string
+	Kind             string
+	KindGlyph        string
+	KindColor        string
+	Detail           string
+	InsertText       string
+	Doc              string
+	FilterText       string
+	InsertTextFormat int // 1 plain text, 2 snippet
+	origin           int // index into Completion.all / lspItems
+	pathMode         bool
 }
 
 // Completion is the active completion popup.
@@ -639,6 +644,31 @@ type Completion struct {
 	Sel    int
 	Scroll int
 	X, Y   int // anchor cell (cursor position), popup opens below
+
+	all       []CompletionItem // unfiltered items for live filtering
+	lspItems  []lsp.CompletionItem
+	tab       *Tab
+	client    *lsp.Client
+	pathMode  bool
+	pathToken string
+	resolving map[int]bool
+}
+
+// setItems replaces the visible list, resetting selection and scroll.
+func (c *Completion) setItems(items []CompletionItem) {
+	c.Items = items
+	c.Sel = 0
+	c.Scroll = 0
+}
+
+// updateAnchor positions the popup at the current cursor cell.
+func (c *Completion) updateAnchor(t *Tab, a *App) {
+	if t == nil || t.Buf == nil {
+		return
+	}
+	cur := t.Buf.Cursor
+	c.X = a.geom.editorX + a.geom.gutterW + cur.Col - t.Left
+	c.Y = a.geom.editorY + cur.Line - t.Top
 }
 
 func (a *App) drawCompletion(c *ui.Canvas) {

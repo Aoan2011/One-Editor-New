@@ -181,6 +181,8 @@ func (a *App) Render(c *ui.Canvas) {
 	}
 	a.drawStatusline(c)
 	a.drawCompletion(c)
+	a.drawSignatureHelp(c)
+	a.drawLocationPicker(c)
 	a.drawHover(c)
 	a.drawWhichKey(c)
 	a.drawPalette(c)

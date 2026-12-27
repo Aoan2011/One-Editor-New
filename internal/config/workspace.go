@@ -73,6 +73,14 @@ type workspaceOverlay struct {
 	Explorer                *explorerOptsOverlay          `json:"explorer,omitempty"`
 	Git                     *gitOptsOverlay               `json:"git,omitempty"`
 	SCM                     *scmOptsOverlay               `json:"scm,omitempty"`
+	Autocomplete            *autocompleteOverlay          `json:"autocomplete,omitempty"`
+}
+
+type autocompleteOverlay struct {
+	AutoSuggest    *bool `json:"autoSuggest,omitempty"`
+	SignatureHelp  *bool `json:"signatureHelp,omitempty"`
+	PathCompletion *bool `json:"pathCompletion,omitempty"`
+	Debounce       *int  `json:"debounce,omitempty"`
 }
 
 type editorOptsOverlay struct {
@@ -327,6 +335,22 @@ func applyOverlay(base Settings, ov *workspaceOverlay) Settings {
 	if ov.Links != nil && ov.Links.Native != nil {
 		s.Links.Native = cloneBoolPtr(ov.Links.Native)
 	}
+	if ov.Autocomplete != nil {
+		ac, p := s.Autocomplete, ov.Autocomplete
+		if p.AutoSuggest != nil {
+			ac.AutoSuggest = cloneBoolPtr(p.AutoSuggest)
+		}
+		if p.SignatureHelp != nil {
+			ac.SignatureHelp = cloneBoolPtr(p.SignatureHelp)
+		}
+		if p.PathCompletion != nil {
+			ac.PathCompletion = cloneBoolPtr(p.PathCompletion)
+		}
+		if p.Debounce != nil {
+			ac.DebounceMs = *p.Debounce
+		}
+		s.Autocomplete = ac
+	}
 	if ov.Applications != nil {
 		s.Applications = cloneApps(*ov.Applications)
 	}
@@ -576,7 +600,15 @@ type workspaceSave struct {
 	Keyboard                *keyboardSave            `json:"keyboard,omitempty"`
 	Panel                   *panelSave               `json:"panel,omitempty"`
 	Links                   *linksSave               `json:"links,omitempty"`
+	Autocomplete            *autocompleteSave        `json:"autocomplete,omitempty"`
 	Applications            *[]AppConfig             `json:"applications,omitempty"`
+}
+
+type autocompleteSave struct {
+	AutoSuggest    *bool `json:"autoSuggest,omitempty"`
+	SignatureHelp  *bool `json:"signatureHelp,omitempty"`
+	PathCompletion *bool `json:"pathCompletion,omitempty"`
+	Debounce       *int  `json:"debounce,omitempty"`
 }
 
 type keyboardSave struct {
@@ -611,6 +643,32 @@ func panelDiff(v, base PanelSettings) *panelSave {
 	if v.RestoreVisibility != base.RestoreVisibility {
 		b := v.RestoreVisibility
 		out.RestoreVisibility = &b
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	return out
+}
+
+func autocompleteDiff(v, base AutocompleteSettings) *autocompleteSave {
+	out := &autocompleteSave{}
+	changed := false
+	if p := ptrBoolDiff(v.AutoSuggest, base.AutoSuggest); p != nil {
+		out.AutoSuggest = p
+		changed = true
+	}
+	if p := ptrBoolDiff(v.SignatureHelp, base.SignatureHelp); p != nil {
+		out.SignatureHelp = p
+		changed = true
+	}
+	if p := ptrBoolDiff(v.PathCompletion, base.PathCompletion); p != nil {
+		out.PathCompletion = p
+		changed = true
+	}
+	if v.DebounceMs != base.DebounceMs {
+		n := v.DebounceMs
+		out.Debounce = &n
 		changed = true
 	}
 	if !changed {
@@ -799,6 +857,7 @@ func diffWorkspace(s, base Settings) workspaceSave {
 		Keyboard:                keyboardDiff(s.Keyboard, base.Keyboard),
 		Panel:                   panelDiff(s.Panel, base.Panel),
 		Links:                   linksDiff(s.Links, base.Links),
+		Autocomplete:            autocompleteDiff(s.Autocomplete, base.Autocomplete),
 		Applications:            appsDiff(s.Applications, base.Applications),
 	}
 }

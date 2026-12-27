@@ -286,6 +286,8 @@ func (a *App) commandTable() []appCommand {
 		{ID: "editor.autocomplete", Title: "Trigger Suggest", Run: a.triggerCompletion},
 		{ID: "editor.hover", Title: "Show Hover", Hint: "Hover Docs", Run: a.requestHover},
 		{ID: "editor.goToDefinition", Title: "Go to Definition", Hint: "Definition", Run: a.gotoDefinition},
+		{ID: "editor.goToImplementation", Title: "Go to Implementation", Hint: "Implementation", Run: a.goToImplementation},
+		{ID: "editor.goToTypeDefinition", Title: "Go to Type Definition", Hint: "Type Definition", Run: a.goToTypeDefinition},
 		{ID: "editor.findReferences", Title: "Find All References", Hint: "References", Run: a.requestReferences},
 	}
 	// Dynamic per-application commands ("App: <command-text>", id

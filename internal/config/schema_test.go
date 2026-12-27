@@ -20,6 +20,7 @@ func TestSchemaCoversEverySettingsJSONField(t *testing.T) {
 		"explorer":          true, // structured explorer block
 		"git":               true, // structured git block
 		"scm":               true, // structured source-control provider block
+		"autocomplete":      true, // structured autocomplete settings block
 	}
 	// Schema keys that edit fields inside structured blocks rather than
 	// top-level Settings fields.
