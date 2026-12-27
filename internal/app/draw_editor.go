@@ -1,6 +1,8 @@
 package app
 
 import (
+	"sort"
+
 	"github.com/gdamore/tcell/v3"
 
 	"github.com/one-editor-new/one-editor-new/internal/core"
@@ -121,6 +123,14 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect, focused bool) {
 		if t.Left < 0 {
 			t.Left = 0
 		}
+		// Account for virtual inlay-hint cells before the caret so it never
+		// lands under a hint or past the right edge.
+		if extra := a.inlayCellWidthBefore(t, cur.Line, cur.Col); extra > 0 && cur.Col-t.Left+extra >= textW {
+			t.Left = cur.Col - textW + 1 + extra
+			if t.Left < 0 {
+				t.Left = 0
+			}
+		}
 	}
 	spans := b.Selections()
 	selBg := th.Selection.GetBackground()
@@ -153,6 +163,34 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect, focused bool) {
 		left = 0
 	}
 	diagSpans := diagnosticSpansByLine(t)
+	recordInlay := focused && a.ActiveTab() == t && a.focus == focusEditor
+	inlayByLine := map[int][]inlayDrawHint{}
+	if wrap == nil && len(t.inlayHints) > 0 {
+		lines := t.Buf.Doc.Lines
+		for idx, e := range t.inlayHints {
+			rc := inlayHintRuneCol(lines, e.Hint)
+			if rc < 0 || a.inlayHintHiddenAt(t, e.Hint.Position.Line, rc) {
+				continue
+			}
+			label := inlayHintDisplayLabel(e.Hint)
+			w := ui.Width(label)
+			if w <= 0 {
+				continue
+			}
+			inlayByLine[e.Hint.Position.Line] = append(inlayByLine[e.Hint.Position.Line], inlayDrawHint{
+				Index: idx, RuneCol: rc, Width: w, Text: label,
+			})
+		}
+		for lineIdx := range inlayByLine {
+			list := inlayByLine[lineIdx]
+			sort.SliceStable(list, func(i, j int) bool {
+				if list[i].RuneCol != list[j].RuneCol {
+					return list[i].RuneCol < list[j].RuneCol
+				}
+				return list[i].Index < list[j].Index
+			})
+		}
+	}
 
 	nextLine := t.Top
 	for visRow := 0; visRow < r.H; visRow++ {
@@ -337,7 +375,54 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect, focused bool) {
 			gcolBase = ui.DisplayWidth(string(runes[:min(seg.Start, lineLen)]), tabW, 0)
 		}
 		vcol := 0
+		hintsAt := inlayByLine[lineIdx]
+		if wrap != nil {
+			hintsAt = nil
+		}
+		hintIdx := 0
+		drawHintsAt := func(col int) {
+			for hintIdx < len(hintsAt) && hintsAt[hintIdx].RuneCol <= col {
+				h := hintsAt[hintIdx]
+				hintIdx++
+				if h.RuneCol != col {
+					continue
+				}
+				startSX := textX + vcol - left
+				style := th.PopupMuted.Background(rowBg).Italic(true)
+				for _, hr := range []rune(h.Text) {
+					w := ui.Width(string(hr))
+					if w < 1 {
+						w = 1
+					}
+					if vcol+w <= left {
+						vcol += w
+						continue
+					}
+					hsx := textX + vcol - left
+					if hsx < textX+textW {
+						if hsx >= textX {
+							c.Put(hsx, y, max(1, textW-(hsx-textX)), string(hr), style)
+						}
+						vcol += w
+						continue
+					}
+					vcol += w
+				}
+				endSX := textX + vcol - left
+				if recordInlay {
+					visStart := max(startSX, textX)
+					visEnd := min(endSX, textX+textW)
+					if visEnd > visStart {
+						a.geom.inlayHints = append(a.geom.inlayHints, inlayHintHit{
+							Line: lineIdx, Index: h.Index,
+							Rect: Rect{X: visStart, Y: y, W: visEnd - visStart, H: 1},
+						})
+					}
+				}
+			}
+		}
 		for ri := rowStart; ri < rowEnd; ri++ {
+			drawHintsAt(ri)
 			rr := runes[ri]
 			isTab := rr == '\t'
 			w := 1
@@ -436,6 +521,9 @@ func (a *App) drawEditor(c *ui.Canvas, t *Tab, r Rect, focused bool) {
 				c.Put(sx, y, max(1, textW-(sx-textX)), string(rr), st)
 			}
 			vcol += w
+		}
+		if wrap == nil && len(hintsAt) > 0 {
+			drawHintsAt(lineLen)
 		}
 		// When a selection continues below this line, its newline is
 		// selected too: paint the rest of the last visual row.

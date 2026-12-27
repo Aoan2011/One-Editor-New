@@ -296,20 +296,38 @@ func (a *App) openEditorContextMenu(t *Tab, mx, my int) {
 	if t == nil {
 		return
 	}
+	cmd := func(id string) func() { return func() { a.runCommand(id) } }
 	items := []menuItem{
 		{Label: "Cut", Hint: "Ctrl+X", Run: a.cutSelection},
 		{Label: "Copy", Hint: "Ctrl+C", Run: a.copySelection},
 		{Label: "Paste", Hint: "Ctrl+V", Run: a.pasteClipboard},
-		{Label: "Select All", Hint: "Ctrl+A", Run: func() { a.runCommand("editor.selectAll") }},
-		{Label: "Toggle Line Comment", Hint: "Ctrl+/", Run: func() { a.runCommand("editor.toggleComment") }},
-		{Label: "Transform to Uppercase", Run: func() { a.runCommand("editor.toUpperCase") }},
-		{Label: "Transform to Lowercase", Run: func() { a.runCommand("editor.toLowerCase") }},
+		{Label: "Select All", Hint: "Ctrl+A", Run: cmd("editor.selectAll")},
+		{Separator: true},
+		{Label: "Go to Definition", Hint: "F12", Run: cmd("editor.goToDefinition")},
+		{Label: "Find All References", Hint: "Ctrl+Shift+R", Run: cmd("editor.findReferences")},
+		{Label: "Rename Symbol…", Hint: "F2", Run: cmd("editor.rename")},
+		{Label: "Show Code Actions…", Hint: "Ctrl+.", Run: cmd("editor.codeActions")},
+		{Label: "Organize Imports", Run: cmd("editor.organizeImports")},
+		{Label: "Fix All", Run: cmd("editor.fixAll")},
+		{Separator: true},
+		{Label: "Format", Submenu: []menuItem{
+			{Label: "Format Document", Hint: "Shift+Alt+F", Run: cmd("editor.formatDocument")},
+			{Label: "Format Selection", Run: cmd("editor.formatSelection")},
+			{Label: "Format with External Formatter", Run: cmd("editor.formatExternal")},
+		}},
+		{Label: "Toggle Line Comment", Hint: "Ctrl+/", Run: cmd("editor.toggleComment")},
+		{Label: "Transform", Submenu: []menuItem{
+			{Label: "Transform to Uppercase", Run: cmd("editor.toUpperCase")},
+			{Label: "Transform to Lowercase", Run: cmd("editor.toLowerCase")},
+			{Separator: true},
+			{Label: "Sort Lines Ascending", Run: cmd("editor.sortLinesAsc")},
+			{Label: "Unique Lines", Run: cmd("editor.uniqueLines")},
+			{Label: "Trim Trailing Whitespace", Run: cmd("editor.trimTrailingWhitespace")},
+		}},
 		{Separator: true},
 		{Label: "Find…", Hint: "Ctrl+F", Run: func() { a.openFindBar(false) }},
 		{Label: "Find and Replace…", Hint: "Ctrl+R", Run: func() { a.openFindBar(true) }},
 		{Label: "Go to Line…", Hint: "Ctrl+G", Run: a.openGotoLine},
-		{Label: "Go to Definition", Hint: "F12", Run: a.gotoDefinition},
-		{Separator: true},
 		{Label: "Command Palette", Hint: "Ctrl+Shift+P", Run: a.openCommandPalette},
 	}
 	a.openContextMenu(filepath.Base(tabName(t)), items, mx, my)

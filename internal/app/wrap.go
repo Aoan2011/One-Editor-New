@@ -195,7 +195,7 @@ func (a *App) bufferScreenPos(t *Tab, p core.Pos) (int, int) {
 		row, x := w.posOf(p.Line, p.Col, w.tabW, t.Buf.Doc.Lines)
 		return textX + x, a.geom.editorY + row - t.Top
 	}
-	return textX + p.Col - t.Left, a.geom.editorY + p.Line - t.Top
+	return textX + p.Col + a.inlayCellWidthBefore(t, p.Line, p.Col) - t.Left, a.geom.editorY + p.Line - t.Top
 }
 
 // bufferPosAt maps a screen cell to a buffer position using wrap or
@@ -218,7 +218,7 @@ func (a *App) bufferPosAt(t *Tab, mx, my int) (core.Pos, bool) {
 		return core.Pos{Line: line, Col: col}, true
 	}
 	line := a.editorLineAt(t, rowOff)
-	col := t.Left + x
+	col := a.inlayBufferColAt(t, line, t.Left+x)
 	col = min(max(col, 0), t.Buf.RuneLen(line))
 	return core.Pos{Line: line, Col: col}, true
 }

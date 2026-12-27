@@ -443,6 +443,27 @@ func UTF16Col(line string, runeCol int) int {
 	return u
 }
 
+// RuneCol converts an LSP UTF-16 column on line back to a rune column,
+// clamping positions past the end of the line.
+func RuneCol(line string, col int) int {
+	if col <= 0 {
+		return 0
+	}
+	units := 0
+	runes := 0
+	for _, r := range line {
+		if units >= col {
+			break
+		}
+		units += utf16.RuneLen(r)
+		if utf16.RuneLen(r) < 0 {
+			units++
+		}
+		runes++
+	}
+	return runes
+}
+
 // DidOpen announces a newly opened document.
 func (c *Client) DidOpen(path, languageID, text string) error {
 	return c.conn.Notify("textDocument/didOpen", map[string]any{

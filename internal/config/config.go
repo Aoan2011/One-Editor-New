@@ -29,6 +29,20 @@ type Settings struct {
 	// hover delay in milliseconds.
 	LSPHover      *bool `json:"lspHover,omitempty"`
 	LSPHoverDelay int   `json:"lspHoverDelay,omitempty"`
+	// LSPEnabled is the master switch for language servers (default on).
+	LSPEnabled *bool `json:"lspEnabled,omitempty"`
+	// LSPSaveOnRename saves open tabs after a rename workspace edit.
+	LSPSaveOnRename *bool `json:"lspSaveOnRename,omitempty"`
+	// LSPCodeActionsOnSave lists code action kinds run after saving.
+	LSPCodeActionsOnSave []string `json:"lspCodeActionsOnSave,omitempty"`
+	// FormatOnSave formats the buffer after saving.
+	FormatOnSave bool `json:"formatOnSave"`
+	// Formatters configures external stdin/stdout formatters.
+	Formatters []FormatterConfig `json:"formatters,omitempty"`
+	// InlayHints is the global inlay hint switch (default off).
+	InlayHints bool `json:"inlayHints"`
+	// InlayHintsByLanguage overrides InlayHints per language id.
+	InlayHintsByLanguage map[string]bool `json:"inlayHintsByLanguage,omitempty"`
 
 	// KeymapPreset selects the default keybinding table: "vscode" or "ttt".
 	KeymapPreset string `json:"keymapPreset"`
@@ -344,6 +358,31 @@ func (s *Settings) normalize() {
 	}
 	if s.LSPHoverDelay > MaxLSPHoverDelay {
 		s.LSPHoverDelay = MaxLSPHoverDelay
+	}
+	if s.LSPEnabled != nil {
+		v := *s.LSPEnabled
+		s.LSPEnabled = &v
+	}
+	if s.LSPSaveOnRename != nil {
+		v := *s.LSPSaveOnRename
+		s.LSPSaveOnRename = &v
+	}
+	s.LSPCodeActionsOnSave = normalizeCodeActionKinds(s.LSPCodeActionsOnSave)
+	s.Formatters = normalizeFormatters(s.Formatters)
+	if s.InlayHintsByLanguage != nil {
+		langs := make(map[string]bool, len(s.InlayHintsByLanguage))
+		for lang, on := range s.InlayHintsByLanguage {
+			lang = strings.ToLower(strings.TrimSpace(lang))
+			if lang == "" {
+				continue
+			}
+			langs[lang] = on
+		}
+		if len(langs) == 0 {
+			s.InlayHintsByLanguage = nil
+		} else {
+			s.InlayHintsByLanguage = langs
+		}
 	}
 	if s.KeymapPreset == "" {
 		s.KeymapPreset = "vscode"

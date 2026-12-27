@@ -45,6 +45,7 @@ func (a *App) Render(c *ui.Canvas) {
 		a.geom.fullBodyH = 0
 		a.geom.termTabRects = a.geom.termTabRects[:0]
 		a.geom.termScrollRect = Rect{}
+		a.geom.inlayHints = a.geom.inlayHints[:0]
 		a.drawDashboard(c)
 		a.drawPalette(c)
 		a.drawInput(c)
@@ -136,6 +137,7 @@ func (a *App) Render(c *ui.Canvas) {
 		a.geom.panelOutputRows = 0
 		a.geom.termTabRects = a.geom.termTabRects[:0]
 		a.geom.termScrollRect = Rect{}
+		a.geom.inlayHints = a.geom.inlayHints[:0]
 		a.geom.termCols, a.geom.termRows = 0, 0
 	}
 	if aux.W > 0 {

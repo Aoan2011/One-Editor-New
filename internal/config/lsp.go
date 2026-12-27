@@ -33,6 +33,9 @@ type LSPServerConfig struct {
 	RootMarkers           []string       `json:"rootMarkers,omitempty"`
 	InitializationOptions map[string]any `json:"initializationOptions,omitempty"`
 	Env                   []string       `json:"env,omitempty"`
+	// InlayHints overrides the global/per-language inlay hint switch for this
+	// server when non-nil.
+	InlayHints *bool `json:"inlayHints,omitempty"`
 }
 
 // CloneLSPServerConfig returns a deep-enough copy for overlay/save use.
@@ -52,6 +55,10 @@ func CloneLSPServerConfig(c LSPServerConfig) LSPServerConfig {
 		for k, v := range c.InitializationOptions {
 			out.InitializationOptions[k] = v
 		}
+	}
+	if c.InlayHints != nil {
+		v := *c.InlayHints
+		out.InlayHints = &v
 	}
 	return out
 }

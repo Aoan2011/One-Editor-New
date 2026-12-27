@@ -588,7 +588,31 @@ func (a *App) handleRightClick(mx, my int) {
 		return
 	}
 	a.focus = focusEditor
-	a.openEditorContextMenu(a.ActiveTab(), mx, my)
+	t := a.ActiveTab()
+	a.moveCaretForContextMenu(t, mx, my)
+	a.openEditorContextMenu(t, mx, my)
+}
+
+// moveCaretForContextMenu moves the caret to the right-clicked cell so menu
+// actions target the clicked symbol. A click inside an existing selection keeps
+// that selection intact (Copy / Format Selection keep working).
+func (a *App) moveCaretForContextMenu(t *Tab, mx, my int) {
+	if t == nil || t.Buf == nil || t.Term != nil || t.Diff != nil || t.Merge != nil {
+		return
+	}
+	p, ok := a.bufferPosAt(t, mx, my)
+	if !ok {
+		return
+	}
+	for _, s := range t.Buf.Selections() {
+		afterStart := p.Line > s.Start.Line || (p.Line == s.Start.Line && p.Col >= s.Start.Col)
+		beforeEnd := p.Line < s.End.Line || (p.Line == s.End.Line && p.Col <= s.End.Col)
+		if afterStart && beforeEnd {
+			return
+		}
+	}
+	a.wrapGoalX = -1
+	t.Buf.MoveTo(p.Line, p.Col, false)
 }
 
 // mouseTabClick handles a press on a tab of the focused group.

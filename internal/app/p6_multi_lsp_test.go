@@ -32,6 +32,11 @@ func TestHelperAppLSPProcess(t *testing.T) {
 	delay := time.Duration(delayMs) * time.Millisecond
 	wsDiagnostics := os.Getenv("OEN_APP_LSP_HELPER_WS") == "1"
 	failRefs := os.Getenv("OEN_APP_LSP_HELPER_FAIL_REFS") == "1"
+	failRename := os.Getenv("OEN_APP_LSP_HELPER_FAIL_RENAME") == "1"
+	refreshInlay := os.Getenv("OEN_APP_LSP_HELPER_REFRESH_INLAY") == "1"
+	refreshInlayOnSave := os.Getenv("OEN_APP_LSP_HELPER_REFRESH_ON_SAVE") == "1"
+	refreshedInlay := false
+	lastCodeActionURI := ""
 	r := bufio.NewReader(os.Stdin)
 	write := func(v any) {
 		data, err := json.Marshal(v)
@@ -69,6 +74,26 @@ func TestHelperAppLSPProcess(t *testing.T) {
 		return m, nil
 	}
 	targetPath := filepath.Join(root, target)
+	wholeRange := map[string]any{
+		"start": map[string]any{"line": 0, "character": 0},
+		"end":   map[string]any{"line": 10000, "character": 10000},
+	}
+	mkEdit := func(uri, newText string) map[string]any {
+		return map[string]any{"changes": map[string]any{
+			uri: []any{map[string]any{"range": wholeRange, "newText": newText}},
+		}}
+	}
+	replaceFirstEdit := func(uri, newText string) map[string]any {
+		return map[string]any{"changes": map[string]any{
+			uri: []any{map[string]any{
+				"range": map[string]any{
+					"start": map[string]any{"line": 0, "character": 0},
+					"end":   map[string]any{"line": 0, "character": 7},
+				},
+				"newText": newText,
+			}},
+		}}
+	}
 	for {
 		m, err := readMsg()
 		if err != nil {
@@ -77,20 +102,32 @@ func TestHelperAppLSPProcess(t *testing.T) {
 		var method string
 		_ = json.Unmarshal(m["method"], &method)
 		id := m["id"]
+		if method == "" {
+			// Response to a server-initiated request.
+			continue
+		}
 		if method == "exit" {
 			os.Exit(0)
 		}
 		switch method {
 		case "initialize":
 			caps := map[string]any{
-				"textDocumentSync":       1,
-				"completionProvider":     map[string]any{"triggerCharacters": []string{"."}},
-				"hoverProvider":          true,
-				"definitionProvider":     true,
-				"implementationProvider": true,
-				"typeDefinitionProvider": true,
-				"referencesProvider":     true,
-				"signatureHelpProvider":  map[string]any{"triggerCharacters": []string{"(", ","}},
+				"textDocumentSync":                1,
+				"completionProvider":              map[string]any{"triggerCharacters": []string{"."}},
+				"hoverProvider":                   true,
+				"definitionProvider":              true,
+				"implementationProvider":          true,
+				"typeDefinitionProvider":          true,
+				"referencesProvider":              true,
+				"signatureHelpProvider":           map[string]any{"triggerCharacters": []string{"(", ","}},
+				"renameProvider":                  true,
+				"documentFormattingProvider":      true,
+				"documentRangeFormattingProvider": true,
+				"codeActionProvider": map[string]any{
+					"codeActionKinds": []string{"quickfix", "source.organizeImports", "source.fixAll"},
+					"resolveProvider": true,
+				},
+				"inlayHintProvider": map[string]any{"resolveProvider": true},
 			}
 			if wsDiagnostics {
 				caps["diagnosticProvider"] = map[string]any{"workspaceDiagnostics": true, "interFileDependencies": false}
@@ -128,8 +165,26 @@ func TestHelperAppLSPProcess(t *testing.T) {
 					},
 				},
 			})
-		case "textDocument/didChange", "textDocument/didSave", "textDocument/didClose":
+			if refreshInlay {
+				write(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      "helper-inlay-refresh",
+					"method":  "workspace/inlayHint/refresh",
+					"params":  map[string]any{},
+				})
+			}
+		case "textDocument/didChange", "textDocument/didClose":
 			// accepted silently
+		case "textDocument/didSave":
+			if refreshInlayOnSave && !refreshedInlay {
+				refreshedInlay = true
+				write(map[string]any{
+					"jsonrpc": "2.0",
+					"id":      "helper-inlay-refresh-save",
+					"method":  "workspace/inlayHint/refresh",
+					"params":  map[string]any{},
+				})
+			}
 		case "textDocument/completion":
 			if delay > 0 {
 				time.Sleep(delay)
@@ -217,6 +272,188 @@ func TestHelperAppLSPProcess(t *testing.T) {
 				"activeSignature": 0,
 				"activeParameter": 0,
 			})
+		case "textDocument/rename":
+			if delay > 0 {
+				time.Sleep(delay)
+			}
+			if failRename {
+				write(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32603, "message": "helper rename failed"}})
+				break
+			}
+			var p struct {
+				TextDocument struct {
+					URI string `json:"uri"`
+				} `json:"textDocument"`
+				NewName string `json:"newName"`
+			}
+			_ = json.Unmarshal(m["params"], &p)
+			docURI := p.TextDocument.URI
+			if docURI == "" {
+				docURI = lsp.PathToURI(targetPath)
+			}
+			newName := p.NewName
+			if newName == "" {
+				newName = "renamed"
+			}
+			otherURI := lsp.PathToURI(filepath.Join(root, "other.go"))
+			edit := map[string]any{"changes": map[string]any{
+				docURI:   []any{map[string]any{"range": wholeRange, "newText": newName + " target\n"}},
+				otherURI: []any{map[string]any{"range": wholeRange, "newText": newName + " other\n"}},
+			}}
+			respond(id, edit)
+		case "textDocument/formatting":
+			if delay > 0 {
+				time.Sleep(delay)
+			}
+			respond(id, []any{map[string]any{"range": wholeRange, "newText": name + " formatted\n"}})
+		case "textDocument/rangeFormatting":
+			if delay > 0 {
+				time.Sleep(delay)
+			}
+			var p struct {
+				Range map[string]any `json:"range"`
+			}
+			_ = json.Unmarshal(m["params"], &p)
+			respond(id, []any{map[string]any{"range": p.Range, "newText": name + " range"}})
+		case "textDocument/codeAction":
+			if delay > 0 {
+				time.Sleep(delay)
+			}
+			var p struct {
+				TextDocument struct {
+					URI string `json:"uri"`
+				} `json:"textDocument"`
+				Context struct {
+					Only        []string `json:"only"`
+					Diagnostics []struct {
+						Source string `json:"source"`
+					} `json:"diagnostics"`
+				} `json:"context"`
+			}
+			_ = json.Unmarshal(m["params"], &p)
+			for _, d := range p.Context.Diagnostics {
+				if d.Source != "" && d.Source != name {
+					write(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32603, "message": "foreign diagnostic: " + d.Source}})
+					p.Context.Diagnostics = nil
+					id = nil
+					break
+				}
+			}
+			if len(id) == 0 {
+				break
+			}
+			diagSources := make([]string, 0, len(p.Context.Diagnostics))
+			for _, d := range p.Context.Diagnostics {
+				diagSources = append(diagSources, d.Source)
+			}
+			_ = os.WriteFile(filepath.Join(root, "codeaction-diags-"+name+".txt"), []byte(strings.Join(diagSources, ",")), 0644)
+			if len(p.Context.Diagnostics) != 1 {
+				write(map[string]any{"jsonrpc": "2.0", "id": id, "error": map[string]any{"code": -32603, "message": fmt.Sprintf("expected 1 own diagnostic, got %d", len(p.Context.Diagnostics))}})
+				break
+			}
+			uri := p.TextDocument.URI
+			if uri == "" {
+				uri = lsp.PathToURI(targetPath)
+			}
+			lastCodeActionURI = uri
+			hasKind := func(kind string) bool {
+				for _, k := range p.Context.Only {
+					if k == kind {
+						return true
+					}
+				}
+				return false
+			}
+			if hasKind("source.organizeImports") {
+				respond(id, []any{map[string]any{
+					"title": "Organize Imports",
+					"kind":  "source.organizeImports",
+					"edit":  mkEdit(uri, name+" organized\n"),
+				}})
+				break
+			}
+			if hasKind("source.fixAll") {
+				respond(id, []any{map[string]any{
+					"title": "Fix All",
+					"kind":  "source.fixAll",
+					"edit":  mkEdit(uri, name+" fixed\n"),
+				}})
+				break
+			}
+			if name == "s" {
+				respond(id, []any{
+					map[string]any{
+						"title": "Secondary Edit",
+						"kind":  "quickfix",
+						"edit":  replaceFirstEdit(uri, "SEC"),
+					},
+					map[string]any{
+						"title": "Shared Action",
+						"kind":  "quickfix",
+						"edit":  replaceFirstEdit(uri, "SHARED"),
+					},
+				})
+				break
+			}
+			respond(id, []any{
+				map[string]any{
+					"title":       "Quickfix",
+					"kind":        "quickfix",
+					"isPreferred": true,
+					"edit":        replaceFirstEdit(uri, "BAR"),
+				},
+				map[string]any{
+					"title": "Resolved Action",
+					"kind":  "quickfix",
+					"data":  map[string]any{"id": "resolve-me"},
+				},
+				map[string]any{
+					"title": "Run Command",
+					"kind":  "quickfix",
+					"command": map[string]any{
+						"title":     "Run Command",
+						"command":   "helper.cmd",
+						"arguments": []any{"x"},
+					},
+				},
+			})
+		case "codeAction/resolve":
+			if delay > 0 {
+				time.Sleep(delay)
+			}
+			var act map[string]any
+			_ = json.Unmarshal(m["params"], &act)
+			uri := lastCodeActionURI
+			if uri == "" {
+				uri = lsp.PathToURI(targetPath)
+			}
+			act["edit"] = replaceFirstEdit(uri, "RES")
+			respond(id, act)
+		case "workspace/executeCommand":
+			_ = os.WriteFile(filepath.Join(root, "helper-cmd.txt"), []byte(name+":"+string(m["params"])), 0644)
+			respond(id, nil)
+		case "textDocument/inlayHint":
+			if delay > 0 {
+				time.Sleep(delay)
+			}
+			label := name + " : int"
+			if refreshedInlay {
+				label = name + " refreshed : int"
+			}
+			respond(id, []any{map[string]any{
+				"position":     map[string]any{"line": 0, "character": 0},
+				"label":        label,
+				"paddingRight": true,
+				"data":         map[string]any{"id": "hint-0"},
+			}})
+		case "inlayHint/resolve":
+			if delay > 0 {
+				time.Sleep(delay)
+			}
+			var h map[string]any
+			_ = json.Unmarshal(m["params"], &h)
+			h["tooltip"] = name + " hint tooltip"
+			respond(id, h)
 		default:
 			if len(id) > 0 {
 				respond(id, nil)

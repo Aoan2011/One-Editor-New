@@ -120,6 +120,10 @@ type Tab struct {
 	lspVersions  map[string]int
 	editSeq      int
 	suppressAuto bool
+	// Inlay hints (T7-16): sequence guards stale responses; entries carry the
+	// originating client for inlayHint/resolve tooltips.
+	inlayHintSeq int
+	inlayHints   []inlayHintEntry
 }
 
 // Rect is a screen rectangle.
@@ -264,6 +268,13 @@ type App struct {
 	sigHelp         *SignatureHelp
 	sigSeq          int
 	signatureHelpFn func(t *Tab, trigger string) (*lsp.SignatureHelp, error)
+
+	// LSP edit tools (T7-13..T7-16): rename, code actions, formatting and
+	// inlay hints.
+	renameSeq        int
+	codeActionSeq    int
+	formatSeq        int
+	formatterTimeout time.Duration // zero uses the 5s default
 
 	// Multi-result navigation picker (T7-11).
 	locPicker  *LocationPicker
@@ -484,6 +495,7 @@ type geometry struct {
 	termTextY          int
 	termCols           int
 	termRows           int
+	inlayHints         []inlayHintHit
 }
 
 // Options configures optional startup behaviour of the app.
@@ -909,6 +921,7 @@ func (a *App) afterSave(t *Tab) {
 	a.lspDidSave(t)
 	a.refreshGit()
 	a.refreshTree()
+	a.runOnSaveHooks(t)
 }
 
 // nextTab switches tabs cyclically.

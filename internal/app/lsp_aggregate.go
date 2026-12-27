@@ -303,6 +303,11 @@ func (a *App) handleServerApplyEdit(lang, id string, edit *lsp.WorkspaceEdit) bo
 	if edit == nil || edit.Empty() {
 		return true
 	}
-	a.logOutput(outputChannelLSP, "warn", lspServerLabel(lang, id)+" workspace/applyEdit not applied: workspace edit UI is not wired yet")
-	return false
+	sum, err := a.applyWorkspaceEdit(edit, a.cfg.LSPSaveOnRenameOn())
+	if err != nil {
+		a.logOutput(outputChannelLSP, "error", lspServerLabel(lang, id)+" workspace/applyEdit failed: "+err.Error())
+		return false
+	}
+	a.logOutput(outputChannelLSP, "info", fmt.Sprintf("%s applied workspace/applyEdit (%d file(s))", lspServerLabel(lang, id), sum.Files))
+	return true
 }

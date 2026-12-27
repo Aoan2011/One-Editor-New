@@ -289,6 +289,13 @@ func (a *App) commandTable() []appCommand {
 		{ID: "editor.goToImplementation", Title: "Go to Implementation", Hint: "Implementation", Run: a.goToImplementation},
 		{ID: "editor.goToTypeDefinition", Title: "Go to Type Definition", Hint: "Type Definition", Run: a.goToTypeDefinition},
 		{ID: "editor.findReferences", Title: "Find All References", Hint: "References", Run: a.requestReferences},
+		{ID: "editor.rename", Title: "Rename Symbol…", Hint: "Rename", Run: a.renameSymbol},
+		{ID: "editor.codeActions", Title: "Show Code Actions…", Hint: "Code Actions", Run: a.showCodeActions},
+		{ID: "editor.organizeImports", Title: "Organize Imports", Run: a.organizeImports},
+		{ID: "editor.fixAll", Title: "Fix All", Run: a.fixAllActions},
+		{ID: "editor.formatDocument", Title: "Format Document", Hint: "Format", Run: a.formatDocument},
+		{ID: "editor.formatSelection", Title: "Format Selection", Run: a.formatSelection},
+		{ID: "editor.formatExternal", Title: "Format Document With External Formatter", Run: a.formatExternal},
 	}
 	// Dynamic per-application commands ("App: <command-text>", id
 	// apps.run:<name>) follow the built-in table.

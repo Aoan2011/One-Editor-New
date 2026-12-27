@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -224,6 +225,9 @@ func (a *App) lspOpen(t *Tab) {
 	if t == nil || t.Buf == nil || t.Buf.Doc.Path == "" {
 		return
 	}
+	if !a.cfg.LSPEnabledOn() {
+		return
+	}
 	a.lspMgr.ensure()
 	lang := t.Lang
 	specs := a.cfg.ServersForLanguage(lang)
@@ -286,14 +290,45 @@ func (a *App) lspOpen(t *Tab) {
 					if edit == nil || edit.Empty() {
 						return true
 					}
-					a.Post(func() {
-						a.logOutput(outputChannelLSP, "warn", label+" workspace/applyEdit not applied: workspace edit UI is not wired yet")
-					})
-					return false
+					type applyOutcome struct {
+						ok  bool
+						sum workspaceEditSummary
+						err error
+					}
+					res := make(chan applyOutcome, 1)
+					job := func() {
+						sum, err := a.applyWorkspaceEdit(edit, a.cfg.LSPSaveOnRenameOn())
+						if err != nil {
+							a.logOutput(outputChannelLSP, "error", label+" workspace/applyEdit failed: "+err.Error())
+							a.toast("Workspace edit failed: "+err.Error(), toastError)
+						} else {
+							a.logOutput(outputChannelLSP, "info", fmt.Sprintf("%s applied workspace/applyEdit (%d file(s))", label, sum.Files))
+						}
+						res <- applyOutcome{ok: err == nil, sum: sum, err: err}
+					}
+					timer := time.NewTimer(2 * time.Second)
+					select {
+					case a.updates <- job:
+						timer.Stop()
+					case <-timer.C:
+						a.Post(func() {
+							a.logOutput(outputChannelLSP, "warn", label+" workspace/applyEdit timed out waiting for UI")
+						})
+						return false
+					}
+					select {
+					case out := <-res:
+						return out.ok
+					case <-time.After(5 * time.Second):
+						return false
+					}
 				},
 				OnRefresh: func(kind string) {
-					if kind == "diagnostic" {
+					switch kind {
+					case "diagnostic":
 						a.Post(func() { a.requestWorkspaceDiagnosticsForLang(lang) })
+					case "inlayHint":
+						a.Post(func() { a.refreshInlayHintsForLang(lang) })
 					}
 				},
 			}
@@ -339,6 +374,7 @@ func (a *App) lspOpen(t *Tab) {
 				for _, tab := range a.tabs {
 					if tab != nil && tab.Lang == lang {
 						a.lspSendOpenKey(cl, key, tab)
+						a.requestInlayHints(tab)
 					}
 				}
 				if cl.Capabilities().DiagnosticWorkspace() {
@@ -357,6 +393,8 @@ func (a *App) lspResetTabVersions(t *Tab) {
 	}
 	t.lspVersions = nil
 	t.lspVersion = -1
+	t.inlayHints = nil
+	t.inlayHintSeq++
 }
 
 // lspSendOpenKey announces one open document to one server if the server has
@@ -395,6 +433,8 @@ func (a *App) lspClose(t *Tab) {
 	}
 	if t.Buf.Doc.Path == "" {
 		t.Diags = nil
+		t.inlayHints = nil
+		t.inlayHintSeq++
 		return
 	}
 	seen := map[*lsp.Client]bool{}
@@ -412,6 +452,8 @@ func (a *App) lspClose(t *Tab) {
 		}
 	}
 	t.lspVersion = -1
+	t.inlayHints = nil
+	t.inlayHintSeq++
 	if a.comp != nil {
 		a.comp = nil
 	}
@@ -434,6 +476,8 @@ func (a *App) lspCloseLanguage(t *Tab, lang string) {
 		}
 	}
 	t.lspVersion = -1
+	t.inlayHints = nil
+	t.inlayHintSeq++
 }
 
 // lspDidSave notifies every server for the tab's language about a save.
@@ -498,6 +542,7 @@ func (a *App) lspFlushEdit(t *Tab, seq int) {
 		return
 	}
 	t.lspVersion = ver
+	a.requestInlayHints(t)
 
 	cur := t.Buf.Cursor
 	line := []rune(t.Buf.Line(cur.Line))
@@ -807,6 +852,15 @@ func (a *App) requestHover() {
 // server answers are appended in provider order.
 func (a *App) requestHoverAt(t *Tab, line, col, x, y int) {
 	if t == nil || t.Buf == nil {
+		return
+	}
+	if tip, ok := a.inlayHintTooltipAt(t, x, y); ok {
+		a.mouseHover = nil
+		a.hoverSeq++
+		if lines := hoverLines(tip, 62, 10); len(lines) > 0 {
+			a.hover = &Hover{Lines: lines, X: x, Y: y}
+			a.comp = nil
+		}
 		return
 	}
 	a.mouseHover = nil

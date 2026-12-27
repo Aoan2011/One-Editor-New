@@ -399,6 +399,10 @@ func (c *Client) CodeAction(ctx context.Context, path string, rng Range, diags [
 	if err := c.conn.Call(ctx, "textDocument/codeAction", params, &raw); err != nil {
 		return nil, err
 	}
+	return parseCodeActions(raw)
+}
+
+func parseCodeActions(raw json.RawMessage) ([]CodeAction, error) {
 	if len(raw) == 0 || string(raw) == "null" {
 		return nil, nil
 	}
@@ -448,6 +452,86 @@ func (c *Client) CodeAction(ctx context.Context, path string, rng Range, diags [
 		out = append(out, action)
 	}
 	return out, nil
+}
+
+// CodeActionResolve asks the server to fill in the edit/command of a code
+// action previously returned by CodeAction (codeAction/resolve).
+func (c *Client) CodeActionResolve(ctx context.Context, action CodeAction) (CodeAction, error) {
+	params := map[string]any{"title": action.Title}
+	if action.Kind != "" {
+		params["kind"] = action.Kind
+	}
+	if action.IsPreferred {
+		params["isPreferred"] = true
+	}
+	if len(action.Data) > 0 {
+		params["data"] = action.Data
+	}
+	if action.Edit != nil {
+		params["edit"] = workspaceEditToWire(action.Edit)
+	}
+	if action.Command != nil {
+		cmd := map[string]any{"title": action.Command.Title, "command": action.Command.Command}
+		if len(action.Command.Arguments) > 0 {
+			cmd["arguments"] = action.Command.Arguments
+		}
+		params["command"] = cmd
+	}
+	var raw json.RawMessage
+	if err := c.conn.Call(ctx, "codeAction/resolve", params, &raw); err != nil {
+		return CodeAction{}, err
+	}
+	if len(raw) == 0 || string(raw) == "null" {
+		return action, nil
+	}
+	resolved, err := parseCodeActions(append(append([]byte{'['}, raw...), ']'))
+	if err != nil {
+		return CodeAction{}, err
+	}
+	if len(resolved) == 0 {
+		return action, nil
+	}
+	out := resolved[0]
+	if out.Title == "" {
+		out.Title = action.Title
+	}
+	if out.Kind == "" {
+		out.Kind = action.Kind
+	}
+	if out.Data == nil {
+		out.Data = action.Data
+	}
+	return out, nil
+}
+
+func workspaceEditToWire(we *WorkspaceEdit) map[string]any {
+	out := map[string]any{}
+	if len(we.Changes) > 0 {
+		changes := map[string][]map[string]any{}
+		for path, edits := range we.Changes {
+			items := make([]map[string]any, 0, len(edits))
+			for _, e := range edits {
+				items = append(items, map[string]any{"range": e.Range, "newText": e.NewText})
+			}
+			changes[PathToURI(path)] = items
+		}
+		out["changes"] = changes
+	}
+	// DocumentChanges are intentionally not re-encoded for resolve requests;
+	// servers only need the opaque edit payload to build their response.
+	return out
+}
+
+// ExecuteCommand runs a workspace command returned by a code action
+// (workspace/executeCommand) and waits for the server to accept it. The
+// command result is server-defined and ignored here.
+func (c *Client) ExecuteCommand(ctx context.Context, command string, args []json.RawMessage) error {
+	params := map[string]any{"command": command}
+	if len(args) > 0 {
+		params["arguments"] = args
+	}
+	var raw json.RawMessage
+	return c.conn.Call(ctx, "workspace/executeCommand", params, &raw)
 }
 
 type wireInlayHint struct {

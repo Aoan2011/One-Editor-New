@@ -495,6 +495,20 @@ func (s ServerCapabilities) DiagnosticWorkspace() bool {
 	return obj.WorkspaceDiagnostics
 }
 
+// CodeActionResolve reports whether the server supports codeAction/resolve.
+func (s ServerCapabilities) CodeActionResolve() bool {
+	if !capabilityEnabled(s.CodeActionProvider) {
+		return false
+	}
+	var obj struct {
+		ResolveProvider bool `json:"resolveProvider"`
+	}
+	if err := json.Unmarshal(s.CodeActionProvider, &obj); err != nil {
+		return false
+	}
+	return obj.ResolveProvider
+}
+
 // CodeActionKinds lists the code action kinds advertised by the server.
 func (s ServerCapabilities) CodeActionKinds() []string {
 	if !capabilityEnabled(s.CodeActionProvider) {

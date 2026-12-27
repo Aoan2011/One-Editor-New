@@ -14,6 +14,13 @@ func TestSchemaCoversEverySettingsJSONField(t *testing.T) {
 		"lspProviderGracePeriod": true,
 		"lspHover":               true,
 		"lspHoverDelay":          true,
+		"lspEnabled":             true,
+		"lspSaveOnRename":        true,
+		"lspCodeActionsOnSave":   true,
+		"formatOnSave":           true,
+		"formatters":             true,
+		"inlayHints":             true,
+		"inlayHintsByLanguage":   true,
 		"languageOverrides":      true, // structured per-language map
 		"terminal":               true, // structured terminal settings block
 		"keyboard":               true, // structured keyboard settings block

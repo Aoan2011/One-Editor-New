@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 )
 
 // WorkspacePath returns the path of the workspace settings overlay for root.
@@ -43,6 +44,13 @@ type workspaceOverlay struct {
 	LSPProviderGracePeriod  *int                          `json:"lspProviderGracePeriod,omitempty"`
 	LSPHover                *bool                         `json:"lspHover,omitempty"`
 	LSPHoverDelay           *int                          `json:"lspHoverDelay,omitempty"`
+	LSPEnabled              *bool                         `json:"lspEnabled,omitempty"`
+	LSPSaveOnRename         *bool                         `json:"lspSaveOnRename,omitempty"`
+	LSPCodeActionsOnSave    *[]string                     `json:"lspCodeActionsOnSave,omitempty"`
+	FormatOnSave            *bool                         `json:"formatOnSave,omitempty"`
+	Formatters              *[]FormatterConfig            `json:"formatters,omitempty"`
+	InlayHints              *bool                         `json:"inlayHints,omitempty"`
+	InlayHintsByLanguage    map[string]bool               `json:"inlayHintsByLanguage,omitempty"`
 	KeymapPreset            *string                       `json:"keymapPreset,omitempty"`
 	WordWrap                *bool                         `json:"wordWrap,omitempty"`
 	WordWrapColumn          *int                          `json:"wordWrapColumn,omitempty"`
@@ -231,6 +239,42 @@ func applyOverlay(base Settings, ov *workspaceOverlay) Settings {
 	}
 	if ov.LSPHoverDelay != nil {
 		s.LSPHoverDelay = *ov.LSPHoverDelay
+	}
+	if ov.LSPEnabled != nil {
+		s.LSPEnabled = cloneBoolPtr(ov.LSPEnabled)
+	}
+	if ov.LSPSaveOnRename != nil {
+		s.LSPSaveOnRename = cloneBoolPtr(ov.LSPSaveOnRename)
+	}
+	if ov.LSPCodeActionsOnSave != nil {
+		s.LSPCodeActionsOnSave = append([]string(nil), (*ov.LSPCodeActionsOnSave)...)
+	}
+	if ov.FormatOnSave != nil {
+		s.FormatOnSave = *ov.FormatOnSave
+	}
+	if ov.Formatters != nil {
+		s.Formatters = cloneFormatters(*ov.Formatters)
+	} else if base.Formatters != nil {
+		s.Formatters = cloneFormatters(base.Formatters)
+	}
+	if ov.InlayHints != nil {
+		s.InlayHints = *ov.InlayHints
+	}
+	if len(ov.InlayHintsByLanguage) > 0 {
+		merged := make(map[string]bool, len(base.InlayHintsByLanguage)+len(ov.InlayHintsByLanguage))
+		for k, v := range base.InlayHintsByLanguage {
+			merged[k] = v
+		}
+		for k, v := range ov.InlayHintsByLanguage {
+			merged[strings.ToLower(strings.TrimSpace(k))] = v
+		}
+		delete(merged, "")
+		s.InlayHintsByLanguage = merged
+	} else if base.InlayHintsByLanguage != nil {
+		s.InlayHintsByLanguage = make(map[string]bool, len(base.InlayHintsByLanguage))
+		for k, v := range base.InlayHintsByLanguage {
+			s.InlayHintsByLanguage[k] = v
+		}
 	}
 	if ov.LSPServers != nil {
 		s.LSPServers = cloneLSPServers(*ov.LSPServers)
@@ -593,6 +637,13 @@ type workspaceSave struct {
 	LSPProviderGracePeriod  *int                     `json:"lspProviderGracePeriod,omitempty"`
 	LSPHover                *bool                    `json:"lspHover,omitempty"`
 	LSPHoverDelay           *int                     `json:"lspHoverDelay,omitempty"`
+	LSPEnabled              *bool                    `json:"lspEnabled,omitempty"`
+	LSPSaveOnRename         *bool                    `json:"lspSaveOnRename,omitempty"`
+	LSPCodeActionsOnSave    *[]string                `json:"lspCodeActionsOnSave,omitempty"`
+	FormatOnSave            *bool                    `json:"formatOnSave,omitempty"`
+	Formatters              *[]FormatterConfig       `json:"formatters,omitempty"`
+	InlayHints              *bool                    `json:"inlayHints,omitempty"`
+	InlayHintsByLanguage    map[string]bool          `json:"inlayHintsByLanguage,omitempty"`
 	KeymapPreset            *string                  `json:"keymapPreset,omitempty"`
 	WordWrap                *bool                    `json:"wordWrap,omitempty"`
 	WordWrapColumn          *int                     `json:"wordWrapColumn,omitempty"`
@@ -855,6 +906,54 @@ func lspServersDiff(v, base []LSPServerConfig) *[]LSPServerConfig {
 	return &out
 }
 
+func stringSliceDiff(v, base []string) *[]string {
+	if reflect.DeepEqual(v, base) {
+		return nil
+	}
+	out := append([]string(nil), v...)
+	if out == nil {
+		out = []string{}
+	}
+	return &out
+}
+
+func formattersDiff(v, base []FormatterConfig) *[]FormatterConfig {
+	if reflect.DeepEqual(v, base) {
+		return nil
+	}
+	out := cloneFormatters(v)
+	if out == nil {
+		out = []FormatterConfig{}
+	}
+	return &out
+}
+
+func inlayHintsByLanguageDiff(v, base map[string]bool) map[string]bool {
+	var out map[string]bool
+	set := func(lang string, on bool) {
+		if out == nil {
+			out = make(map[string]bool)
+		}
+		out[lang] = on
+	}
+	for lang, on := range v {
+		if bv, ok := base[lang]; ok && bv == on {
+			continue
+		}
+		set(lang, on)
+	}
+	for lang, bv := range base {
+		if _, ok := v[lang]; !ok {
+			// A false entry in the workspace map overrides an inherited true
+			// value; true entries from base can only be neutralized this way.
+			if bv {
+				set(lang, false)
+			}
+		}
+	}
+	return out
+}
+
 func diffWorkspace(s, base Settings) workspaceSave {
 	return workspaceSave{
 		Theme:                   stringDiff(s.Theme, base.Theme),
@@ -867,6 +966,13 @@ func diffWorkspace(s, base Settings) workspaceSave {
 		LSPProviderGracePeriod:  intDiff(s.LSPProviderGracePeriod, base.LSPProviderGracePeriod),
 		LSPHover:                ptrBoolDiff(s.LSPHover, base.LSPHover),
 		LSPHoverDelay:           intDiff(s.LSPHoverDelay, base.LSPHoverDelay),
+		LSPEnabled:              ptrBoolDiff(s.LSPEnabled, base.LSPEnabled),
+		LSPSaveOnRename:         ptrBoolDiff(s.LSPSaveOnRename, base.LSPSaveOnRename),
+		LSPCodeActionsOnSave:    stringSliceDiff(s.LSPCodeActionsOnSave, base.LSPCodeActionsOnSave),
+		FormatOnSave:            boolDiff(s.FormatOnSave, base.FormatOnSave),
+		Formatters:              formattersDiff(s.Formatters, base.Formatters),
+		InlayHints:              boolDiff(s.InlayHints, base.InlayHints),
+		InlayHintsByLanguage:    inlayHintsByLanguageDiff(s.InlayHintsByLanguage, base.InlayHintsByLanguage),
 		KeymapPreset:            stringDiff(s.KeymapPreset, base.KeymapPreset),
 		WordWrap:                boolDiff(s.WordWrap, base.WordWrap),
 		WordWrapColumn:          intDiff(s.WordWrapColumn, base.WordWrapColumn),
