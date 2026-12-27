@@ -231,11 +231,34 @@ $ make build && ./bin/oen .
   (`Alt+C`), `F3` / `Shift+F3`, capture-group replacement, single-undo
   replace-current/all, streamed background scanning for large files with
   cancellation, counter with `+` overflow, and `Ctrl+G` go-to-line.
-- **Syntax** — TextMate grammars via `textmate-go` (Go, Lua, TS/TSX, JS, Python,
-  Markdown, JSON, YAML and more) mapped onto the theme's semantic palette.
+- **Syntax** — a grammar registry backed by `textmate-go` with **126 bundled
+  TextMate grammars** (plus an embedded Just grammar for `justfile`s) mapped
+  onto the theme's semantic palette, per-line span caching and filename/suffix
+  detection. `editor.grammars` loads external `.tmLanguage.json` grammars
+  (relative paths resolve against the workspace root; workspace settings
+  replace the user list); external entries override bundled grammars, support
+  cross-grammar `include` and `*.ext` globs, and missing/invalid grammars are
+  reported on the Output `syntax` channel. **Change Language Mode…** (status
+  bar language item, command palette or `editor.changeLanguageMode`) offers
+  Auto Detect, Plain Text and every bundled/external grammar per tab; the
+  choice is remembered across Save As, rename and restarts (`lang` in the
+  session), without touching LSP or wrap overrides, and is refused while
+  `syntaxHighlight` is off.
 - **LSP** — lazily launched per language (`gopls` by default for Go):
   auto-completion popup with kind icons and a documentation pane, hover
-  popups, go-to-definition, and pushed diagnostics in the gutter and status line.
+  popups, go-to-definition, and pushed diagnostics in the gutter and status
+  line. The status bar shows an LSP indicator (`LSP ` ready, `LSP… `
+  starting, `LSP ! ` failed); clicking it opens Output on the `lsp` channel.
+  The client library (`internal/lsp`) covers the full protocol method set —
+  completion (trigger characters, `completionItem/resolve` with additional
+  text edits), signature help, hover, definition/implementation/type
+  definition (locations and location links), references, rename with
+  normalized `WorkspaceEdit`s, formatting/range formatting, code actions,
+  inlay hints with resolve, pushed diagnostics and pull document/workspace
+  diagnostics — plus server-initiated `workspace/applyEdit`,
+  `workspace/configuration`, `workspace/workspaceFolders` and
+  `workspace/*/refresh` requests. UI wiring for the newer methods lands in the
+  following P6 batches.
 - **Git** — branch pill (follows the active tab's folder in multi-root
   workspaces), per-file badges and added/modified/deleted gutter bars computed
   against `HEAD`, *Git: Clone Repository…*, GitHub permalinks (*GitHub: Copy
@@ -306,7 +329,12 @@ $ make build && ./bin/oen .
   `"panel": { "position": "bottom"|"right", "restoreVisibility": false }`,
   `"links": { "native": false }` (legacy `linksNative` is still honoured)
   and `"applications": [ … ]` (workspace overlays merge all blocks field by
-  field; see the Apps sidebar section).
+  field; see the Apps sidebar section). External grammars use the `editor`
+  block: `"editor": { "grammars": [ { "path": "grammars/just.tmLanguage.json",
+  "language": "just", "scope": "source.just", "fileTypes": ["justfile"],
+  "aliases": ["just"], "plugin": "lang-just" } ] }` — `path` is relative to
+  the workspace root, `language` is normalized to lower case, and
+  `scope`/`fileTypes`/`aliases` default to the values in the grammar file.
 - **Themes** — palette-override JSON files; drop a file in
   `~/.config/one-editor-new/themes/<name>.json` and set `"theme": "<name>"`.
 - **Mouse** — click tabs to switch/close, drag tabs within and across groups,
@@ -346,6 +374,8 @@ Keyboard Shortcuts* (`Ctrl+K ?`) shows the resolved binding table.
 | `Ctrl+B` / `Ctrl+0` | Toggle explorer / focus sidebar |
 | `Ctrl+\` | Split editor right (`Split: Split Down`, `Close Split`, `Equalize Sizes` in the palette) |
 | Click *Spaces: N* / *Tabs: N* in the status bar | Indentation selector (converts the buffer; one undo step) |
+| Click the language item in the status bar / *Change Language Mode…* | Per-tab language mode (Auto Detect, Plain Text, any grammar) |
+| Click the LSP indicator in the status bar | Open Output on the `lsp` channel |
 | `Ctrl+K Ctrl+S` / `Ctrl+K ?` | Keybinding editor (Enter edit · Delete remove) |
 | `Ctrl+Shift+K` (VS Code) / `Ctrl+K K` (ttt) | Delete line |
 | `Alt+Up` / `Alt+Down` | Move line or selected lines |
@@ -544,8 +574,11 @@ internal/theme   palette-override themes, semantic tcell styles
 internal/core    document model (rune positions, CRLF/BOM-safe save), undo history
 internal/editor  buffer: multi-cursor, selection, smart auto-indent/pairs, line ops,
                  transforms, comments, brackets, folds, find/replace, .editorconfig
-internal/syntax  TextMate highlighter with per-line span cache
-internal/lsp     JSON-RPC over stdio, LSP client (completion, hover, definition, diagnostics)
+internal/syntax  TextMate grammar registry (126 bundled grammars + embedded Just),
+                 external grammars, highlighter with per-line span cache
+internal/lsp     JSON-RPC framing over stdio, LSP lifecycle and capabilities, full
+                 method set (completion/resolve, signature help, navigation, references,
+                 rename, formatting, code actions, inlay hints, pull diagnostics)
 internal/git     branch, porcelain status, HEAD baseline line diffs, staging/commit/
                  history/remote/blame, metadata stamps, line diff model
 internal/scm     SCM provider abstraction: git and Jujutsu (jj) adapters, detection,
@@ -654,9 +687,19 @@ truth (the numbered parity matrix lives in §12). Phases:
   `.jj` ignored) built on the `internal/scm` provider abstraction (`Detect`,
   `MatchProvider`, `scm.providers`, git and jj adapters). T6-01..T6-17 signed
   off in plan.md.
-- **P6** languages, LSP and toolchain (T7): 120+ grammars, full LSP method set
-  and multi-server merge, Language Tools catalog, formatting, code actions,
-  inlay hints, outline, Markdown preview
+- **P6** languages, LSP and toolchain (T7) — **in progress**. First batch
+  landed: grammar registry (126 bundled TextMate grammars + embedded Just),
+  external grammars via `editor.grammars` with Output warnings, the per-tab
+  *Change Language Mode…* picker and session persistence, clickable status-bar
+  language / LSP indicators, and the full LSP protocol layer (lifecycle and
+  capabilities, completion/resolve, signature help, hover,
+  definition/implementation/typeDefinition, references, rename workspace
+  edits, formatting/range formatting, code actions, inlay hints + resolve,
+  pull document/workspace diagnostics, server refresh/applyEdit/configuration
+  requests) with fake-server tests. T7-01..T7-06 signed off; remaining:
+  multi-server merge, completion/signature UX, diagnostics UX/Problems,
+  navigation/references UI, rename/code actions/formatting UI, inlay hint
+  rendering, Language Tools catalog, Outline and Markdown preview
 - **P7** DAP debugger (T8): launch/attach, breakpoints, stepping, call stack,
   variables/watch/evaluate, disassembly/registers
 - **P8** themes, appearance, welcome/help/update (T9): 22 bundled ttt themes +

@@ -1418,6 +1418,69 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   wrapWidth、未保存内容、滚动/选择/复制/折叠 details、终端图形图片按支持情况）。
 - 验收：`gopls` 集成测试（不存在则 Skip）；用测试内假 LSP 服务器覆盖多服务器合并、inlay hints、pull diagnostics、
   格式化、code actions、rename、references、signatureHelp；T7 编号勾选。
+- **P6 状态**：第一批已落地（语法注册表与 120+ 语法、外部语法、语言模式选择器、状态栏语言与 LSP 指示、LSP 协议方法全集
+  与假服务器测试；见下方记录与 §12.7 T7-01..T7-06）；T7-07..T7-22 待后续批次。
+
+#### P6 第一批：语法注册表、语言模式选择器与 LSP 协议层
+
+- **语法注册表（`internal/syntax`）**：新增 `registry.go`：`Grammar{ID,Name,Scope,Aliases,FileTypes,External,Plugin}`、
+  `ExternalGrammar{Path,Language,Scope,FileTypes,Aliases,Plugin}`、`Registry`（`NewRegistry(externals)`、`Languages()`、
+  `Warnings()`、`GrammarForLanguage`（拒绝 plaintext/text/plain）、`GrammarForPath`（语言 id → 复合后缀 → textmate-go
+  `ScopeForFilename`）、`ForPath`/`ForLanguage`/`ForScope`/`LanguageForPath`、`DefaultRegistry()` 单例）。内置语法沿用
+  textmate-go grammars 包的 126 个（≥120），新增内嵌 `grammars/just.tmLanguage.json`（`source.just`，fileTypes
+  just/justfile，aliases justfile）。外部语法读取 `.tmLanguage.json`：去 BOM、plist 提示不支持并告警、坏 JSON/缺
+  scopeName 告警、scope 规范化、缺省 id 取文件名、fileTypes 回退 raw → 继承同 id 旧语法 → `[ID]`、同 id 覆盖继承别名、
+  后条目覆盖前条目、外部覆盖内置；文件名/后缀/`*.ext` glob 索引外部优先；跨语法 include 由 textmate-go 按 scope 解析，
+  缺失依赖忽略。`syntax.go` 改为委托 DefaultRegistry，`Highlighter` 新增 `ID()`/`Name()`；修复新打开缓冲（文档
+  version 0）首次 `Sync` 被跳过导致首帧无高亮的问题（增加 `synced` 标记）。
+- **配置（`internal/config`）**：`GrammarConfig{Path,Language,Scope,FileTypes,Aliases,Plugin}`（camelCase）与
+  `editor.grammars`（`EditorOptions.Grammars`）；加载时归一化（去空 path、language 小写 trim、清理空列表项）；
+  `GrammarsForWorkspace(root)` 把相对路径拼到工作区根并返回拷贝；工作区 overlay 中 `editor.grammars` 整体替换用户列表，
+  缺省继承用户列表。
+- **语言模式与状态栏（`internal/app`）**：新文件 `language.go`：按配置构建语法注册表并把告警写入 Output 的 `syntax`
+  通道；`resolveLanguage`（空=自动、`plaintext`→`text`、否则按 id 查语法）；`applyTabLanguage`/
+  `refreshAllTabLanguages`；`openLanguagePicker`（palette kind `language`，标题 *Change Language Mode*，固定项
+  Auto Detect/Plain Text + 按显示名排序的全部语法，Detail 显示 id / `external` / `plugin <name>`；语法高亮关闭时
+  toast *Syntax highlighting is off* 不弹窗；无标签/终端标签提示）；`setTabLanguageMode`（`Tab.LangManual` 每标签持久，
+  `plaintext` 归一 `text`，切换时对旧服务器 `DidClose` 并重新 `lspOpen`，toast `Language mode: <name>`；不改 LSP/wrap
+  override 与 settings）。命令 `editor.changeLanguageMode`。状态栏：语言项与 LSP 指示（`LSP ` 就绪、`LSP… ` 启动中、
+  `LSP ! ` 失败）可点击，分别打开语言选择器与把 Output 面板切到 `lsp` 通道（`statusLangRect`/`statusLSPRect` +
+  鼠标命中）。Save As、Explorer rename（`retargetTabs`）保留手动语言模式，自动检测标签跟随新文件名；settings 重载
+  重建注册表并保留手动覆盖；会话文件新增 `lang` 字段，恢复后重新应用语言模式。
+- **LSP 协议层（`internal/lsp`）**：
+  - 生命周期与传输：`StartWithOptions`（`Env`/`InitializationOptions`）+ `Start` 包装；`initialize` 广告完整客户端
+    能力（completion resolveSupport/文档格式/kind 集合、hover、signatureHelp 参数偏移、definition/implementation/
+    typeDefinition linkSupport、references、rename、formatting/rangeFormatting、codeAction literal kinds/isPreferred/
+    data、inlayHint resolveSupport、diagnostic、publishDiagnostics、workspace applyEdit/configuration/workspaceFolders/
+    documentChanges/inlayHint+diagnostic refreshSupport、window workDoneProgress/showMessage、positionEncodings
+    utf-16）；保存 `Capabilities()`（`ServerCapabilities` 原始 provider 字段 + `Supports(name)`、
+    `TextDocumentSyncKind()`、`CompletionTriggerCharacters()`、`SignatureTriggerCharacters()`、`InlayHintResolve()`、
+    `DiagnosticWorkspace()`、`CodeActionKinds()`）与 `ServerInfo()`；`Close` 兼容无进程连接客户端；`Hooks` 扩展
+    `OnMessage`/`OnRefresh`/`OnApplyEdit`/`OnConfiguration`；处理服务器请求 `workspace/configuration`（逐项回调）、
+    `workspace/applyEdit`（归一为本地路径 `WorkspaceEdit` 并回报 applied）、`workspace/{inlayHint,semanticTokens,
+    codeLens,diagnostic}/refresh`（→ `OnRefresh`）、`workspace/workspaceFolders`、`client/registerCapability`/
+    `unregisterCapability`、`window/workDoneProgress/create`、`window/showMessageRequest`；通知 `publishDiagnostics`、
+    `window/showMessage`（`OnMessage` + 兼容 `OnState`）、`window/logMessage`（→ `OnLog` `server: …`）；`didOpen`/
+    `didChange`（全量）/`didSave`/`didClose` 保持。
+  - 协议类型（`protocol.go`）：`Position`/`Range`/`TextEdit`/`WorkspaceEdit`（`Changes` 以本地路径为键，
+    `DocumentChanges` 含文本编辑与 create/rename/delete 资源操作，`Empty()`/`Paths()`）；`CompletionItem` 扩展
+    （`InsertTextFormat`/`SortText`/`FilterText`/`Deprecated`/`Preselect`/`AdditionalTextEdits`/`TextEdit`/`Data`）；
+    `SignatureHelp`/`SignatureInformation`/`ParameterInformation`；`FormattingOptions`；`Command`/`CodeAction`；
+    `InlayHint`（label 字符串或 parts 拼接、tooltip markdown/纯文本）；`DocumentDiagnosticReport`/
+    `WorkspaceDiagnosticReport`；`ConfigurationItem`；`ServerInfo`；`ServerCapabilities`；UTF-16 参数偏移切片。
+  - 方法（`methods.go`）：`Completion`/`CompletionTrigger`（字符触发 triggerKind 2）、`ResolveCompletion`、
+    `Hover`、`DefinitionLocations`/`Definition`/`Implementation`/`TypeDefinition`（Location/[]Location/LocationLink
+    均支持，带完整 range）、`References`、`Rename`、`Formatting`/`RangeFormatting`、`SignatureHelp`、
+    `CodeAction`（Command 字面量归一为 CodeAction）、`InlayHints`/`ResolveInlayHint`、`DocumentDiagnostic`、
+    `WorkspaceDiagnostic`。
+- **测试**：`internal/syntax`（126 内置语法 + Just、外部覆盖/跨语法 include/通配/告警/后条目覆盖 5 例）、
+  `internal/config`（`p6_grammars_test.go` 3 例）、`internal/app/p6_language_test.go`（状态栏语言点击→选择器→Just
+  高亮、会话往返、Save As/rename 保留手动模式与自动标签跟随、Plain Text/Auto/语法关闭/无标签、工作区外部语法+告警
+  通道+重载回退、LSP 指示与点击打开 Output lsp 通道，4 例）、`internal/lsp`（`protocol_test.go` 8 例覆盖每个方法、
+  错误与超时；`lifecycle_test.go` 以测试二进制自身作为假 LSP 进程验证真实 stdio 握手、能力解析、stderr 转发、did*
+  顺序、shutdown/exit、重启与启动/初始化失败）；gopls 集成测试仍通过。`go test ./internal/syntax ./internal/config
+  ./internal/lsp` 全过；`go test ./internal/app` 仅 Windows TempDir 清理竞态 1 例偶发（`TestMouseAltClickAddsCursor`
+  单跑通过）。
 
 ### P7 调试器 DAP（T8）
 
@@ -1654,12 +1717,12 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 
 | 编号 | ttt 功能 | 现状 | 阶段 | 验收要点 |
 | --- | --- | --- | --- | --- |
-| T7-01 | 内置 TextMate 语法 120+ 语言（textmate-go 多行状态/增量行缓存/语法到主题 token 映射/按文件名检测） | 部分（引擎+少量语言） | P6 | 语法清单与 ttt 内置清单对照；每语言高亮快照 |
-| T7-02 | 外部语法与语法插件：`editor.grammars`（path/language/fileTypes/plugin 字段、优先级、跨语法 include、缺失/无效告警到 Output、插件安装复制/卸载清理） | 无 | P6 | 外部 zig/Justfile 语法夹具 |
-| T7-03 | 语言模式选择器：状态栏/命令面板 Change Language Mode（搜索内置与外部 grammar、Auto Detect、Plain Text、tab 级持久、Save As/rename 保留、不改变 LSP/wrap override、语法关闭时不启用） | 无 | P6 | 未识别扩展名文件测试 |
-| T7-04 | 状态栏语言与 LSP 指示：点击语言切换；LSP 指示打开 Output | 无 | P6 | 与 T9-10 联动 |
-| T7-05 | LSP 传输与生命周期：JSON-RPC 2.0 Content-Length/stdio、initialize/initialized/shutdown/exit、didOpen/didChange（全量）/didClose/didSave | 部分（原型） | P6 | 假服务器握手/重启测试 |
-| T7-06 | LSP 方法全集：completion、completionItem/resolve + additionalTextEdits、signatureHelp、hover、definition、implementation、typeDefinition、references、rename（workspace edits）、formatting、rangeFormatting、codeAction、inlayHint、inlayHint/resolve、workspace/inlayHint/refresh、publishDiagnostics、pull diagnostics、workspace diagnostics | 部分（completion/hover/definition/publishDiagnostics 原型） | P6 | 假 LSP 覆盖每个方法 |
+| T7-01 | 内置 TextMate 语法 120+ 语言（textmate-go 多行状态/增量行缓存/语法到主题 token 映射/按文件名检测） | 完成（P6 第一批：`internal/syntax/registry.go` 接入 textmate-go grammars 126 个内置语法 + 内嵌 Just 语法，按文件名/复合后缀/语言 id 检测，行级 span 缓存与主题分类映射） | P6 | 语法清单与 ttt 内置清单对照；每语言高亮快照 |
+| T7-02 | 外部语法与语法插件：`editor.grammars`（path/language/fileTypes/plugin 字段、优先级、跨语法 include、缺失/无效告警到 Output、插件安装复制/卸载清理） | 部分（P6 第一批：`editor.grammars` 用户/工作区配置与 overlay、外部覆盖内置与后条目优先、跨语法 include、通配/文件名/filTypes 索引、缺失/无效告警进 Output `syntax` 通道；插件安装复制/卸载清理待插件系统批次） | P6 | 外部 zig/Justfile 语法夹具 |
+| T7-03 | 语言模式选择器：状态栏/命令面板 Change Language Mode（搜索内置与外部 grammar、Auto Detect、Plain Text、tab 级持久、Save As/rename 保留、不改变 LSP/wrap override、语法关闭时不启用） | 完成（P6 第一批：`openLanguagePicker`/`setTabLanguageMode`/`editor.changeLanguageMode`，Auto Detect/Plain Text/全部语法，`Tab.LangManual` 与会话 `lang` 字段持久，Save As/rename 保留，不改 LSP/wrap/settings，语法关闭与终端标签拒绝） | P6 | 未识别扩展名文件测试 |
+| T7-04 | 状态栏语言与 LSP 指示：点击语言切换；LSP 指示打开 Output | 完成（P6 第一批：`statusLangRect`/`statusLSPRect` 点击分别打开语言选择器与 Output `lsp` 通道；`LSP ` 就绪 / `LSP… ` 启动中 / `LSP ! ` 失败；与 T9-10 联动项待 P8） | P6 | 与 T9-10 联动 |
+| T7-05 | LSP 传输与生命周期：JSON-RPC 2.0 Content-Length/stdio、initialize/initialized/shutdown/exit、didOpen/didChange（全量）/didClose/didSave | 完成（P6 第一批：`StartWithOptions`/`Start`/`Close`、完整客户端能力广告、`Capabilities()`/`ServerInfo()` 解析、窗口/工作区服务器请求与通知分发；假 LSP 进程测试覆盖握手/shutdown/exit/重启/失败） | P6 | 假服务器握手/重启测试 |
+| T7-06 | LSP 方法全集：completion、completionItem/resolve + additionalTextEdits、signatureHelp、hover、definition、implementation、typeDefinition、references、rename（workspace edits）、formatting、rangeFormatting、codeAction、inlayHint、inlayHint/resolve、workspace/inlayHint/refresh、publishDiagnostics、pull diagnostics、workspace diagnostics | 完成（P6 第一批协议层：`protocol.go`/`methods.go` 全方法 + `WorkspaceEdit` 本地路径归一化，服务器 refresh/applyEdit/configuration 钩子，in-process 假服务器逐一覆盖；对应 UI 在 T7-08..T7-20） | P6 | 假 LSP 覆盖每个方法 |
 | T7-07 | 多服务器聚合：order/primary、合并补全/诊断/hover/导航/references/outline/code actions、providerGracePeriod、签名帮助按序回退、每服务器独立诊断与重启清理、编辑所有权检查 | 无 | P6 | 双假服务器聚合测试 |
 | T7-08 | 补全 UX：autoSuggest、debounce 150ms、live filtering、文档/类型/函数详情、snippet 展开与撤销分组、resolve 500ms 回退、Ctrl+Space/Ctrl+U、路径补全 `./`/`../`/绝对路径（可关）、autocomplete 设置 | 部分（基础 popup） | P6 | snippet 撤销/路径补全测试 |
 | T7-09 | Signature Help：`(`/`,` 字符触发（无 triggers 默认）、多服务器按序回退、autocomplete.signatureHelp 开关与浮层 | 无 | P6 | 假服务器签名切换测试 |
@@ -1754,7 +1817,7 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 | T11-09 | 对齐验收门禁：§12 全部编号勾选、自动化测试优先、手工冒烟脚本编号化、未勾选不得发 v1.0 | 无 | P10 | 验收看板/清单 |
 | T11-10 | 文档与社区：README、截图/GIF、插件作者指南与 API 参考、快捷键帮助、ttt 对照文档 | 部分 | P10 | 文档站/README 完整 |
 
-### 12.12 当前已完成资产对照（P0–P5 第四批）
+### 12.12 当前已完成资产对照（P0–P6 第一批）
 
 - `已有`：`core`/`editor` 文档模型、撤销、选区、智能括号配对、CRLF/BOM 原子保存（T1-01/T1-02 等基础）；
   `internal/search`（rg + Go 回退）与工作区实时 grep 浮层（T4-01 原型）；`editor` 查找替换原语；
@@ -1790,6 +1853,18 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   GetPR/ListPRFiles/FileContent、APIError 限流与认证提示、ParseRemote/Permalink/BuildPermalink）；GitHub PR 评审
   （`OpenPRURL` 异步加载、Changes 面板 PR 头/meta/文件行与 ✕、聚合 PR diff 标签双侧原文与二进制判定、命令/菜单/
   右键/CLI PR URL）；Copy/Open GitHub Permalink（选区行区间、错误 toast）。P5（T6-01..T6-17）全部完成。
+- P6 第一批（T7-01..T7-06）：`internal/syntax` 语法注册表（textmate-go 126 个内置语法 + 内嵌 Just 语法、外部
+  `.tmLanguage.json` 加载/覆盖/别名继承/通配与后缀索引/跨语法 include/告警，`DefaultRegistry` 单例与 `Highlighter`
+  `ID()`/`Name()`/首次 `Sync` 修复）；`config` `editor.grammars`（`GrammarConfig` 归一化、`GrammarsForWorkspace`、
+  工作区 overlay 整体替换）；App 语言模式（`language.go`：`editor.changeLanguageMode`、*Change Language Mode*
+  palette、Auto Detect/Plain Text/全部语法、`Tab.LangManual` 每标签与会话持久、Save As/rename/settings 重载保留、
+  语法关闭拒绝、告警进 Output `syntax` 通道）与状态栏（可点击语言项 + `LSP `/`LSP… `/`LSP ! ` 指示点击打开 Output
+  `lsp` 通道）；`internal/lsp` 协议层（`StartWithOptions`、完整客户端能力、`Capabilities()`/`ServerInfo()`、
+  `protocol.go` 类型、`methods.go` 全方法：completion/trigger/resolve、signatureHelp、hover、
+  definition/implementation/typeDefinition（Location/LocationLink）、references、rename 归一化 WorkspaceEdit、
+  formatting/rangeFormatting、codeAction、inlayHints/resolve、publish/pull document/workspace diagnostics，
+  服务器 refresh/applyEdit/configuration/workspaceFolders 请求钩子与 showMessage/logMessage 通知）。T7-01..T7-06
+  完成（T7-02 插件安装复制/卸载清理待插件系统批次）；T7-07..T7-22 待 P6 后续批次。
 - 迁移提示：P2 起把 `internal/app` 中硬编码的 LazyVim/Neovim 式交互（leader/which-key/grep 浮层等）替换为
   §6.3 默认键位 + `ttt` 键位预设；已提交的查找替换原语与搜索服务分别在 T1-13/T4 中复用；P1 夹具插件持续作为回归基线。
 
