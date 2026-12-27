@@ -1215,8 +1215,8 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 - GitHub PR 评审（CLI URL / URL+本地目录、Changes 面板、diff、PR 打开/关闭、永久链接、认证/错误提示）。
 - Jujutsu：自动检测、单区 Changes、jj commit/restore/undo、历史/change id/bookmarks、gutter/diff 基线、
   不支持的 Git 操作禁用；SCM provider 抽象（Baseline/Change/History/Revision/Committer/Discarder）。
-- **P5 状态**：T6-01..T6-13 已实现并完成测试（见下方三批记录与 §12.6 矩阵）；T6-14..T6-17（GitHub PR 评审、
-  永久链接与认证、Jujutsu、SCM 提供者抽象）待后续批次。
+- **P5 状态**：T6-01..T6-17 已实现并完成测试（见下方四批记录与 §12.6 矩阵）；真实 jj 仓库冒烟在无 jj 环境自动 Skip，
+  PR 评审/认证使用本地 HTTP 夹具与 `gh`/环境变量 token 路径覆盖。
 
 #### P5 第一批：SCM 内核、Changes 面板、gutter 与 Blame
 
@@ -1349,6 +1349,55 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   reviewed 计数、Accept All Incoming/Current 全选与再点清除、Finish 保存并暂存后文件与 git 状态、gutter 复选框/
   Swap Order 顺序/双向选择/Keep Neither/Undo/Reset 与 Undo 反转/Mark Resolved/手改 Results 草稿与 Save 盘上
   `ttt:edited-result`、重开恢复草稿、Accept 覆盖草稿、无标记与二进制降级、工具栏位置与 F6 轮转、Text 视图重置）。
+
+#### P5 第四批：GitHub PR 评审、永久链接与认证、Jujutsu 与 SCM provider 抽象
+
+- **SCM 提供者抽象（`internal/scm`）**：`Provider` 组合 `BaselineReader`/`ChangeReader`/`HistoryReader`/
+  `RevisionReader`/`Committer`/`Discarder`，另有 `Undoer`（jj undo）与 `Name/Branch/RepoRoot/Blame/Ignored/
+  MetadataStamp/SupportsStaging`；`ErrNotSupported`/`IsNotSupported`；`MatchProvider(dir, enabled)`、`Detect(dir,
+  enabled)`（从 dir 上溯最近的 `.jj`/`.git`；非 colocated 的 `.jj` 直接忽略，colocated 在 `scm.providers` 启用且
+  `jj` 可用时优先 jj、否则回退 git；纯 git 走 git）、`FindRepoRoot`、`Available`/`AnyAvailable`、`Git()`/`JJ()`；
+  `gitprovider.go` 把 `internal/git` 能力适配为 Provider，`jj.go` 实现 jj（分支 `bookmark @ change_id.short()`、
+  历史 `jj log --no-graph -r ::@- -T 模板` 填 `ChangeID`/`Bookmarks`、`jj diff --summary -r @`（M/A/D/R/C/T，
+  重命名 `->`/`=>`/`{old => new}`）、`jj file show -r @-`、`jj commit -m`、`jj restore`、`jj undo`、`jj file
+  annotate` Blame（失败回退默认 annotate 正则）、Ignored/RemoteURL 委托 git、MetadataStamp 扫描 `.jj`
+  （跳过 store/op_store/index）+ git 戳；Pull/Push/Fetch/CreateBranch/Stage/Unstage 返回不支持）；
+  `SetJJRunnerForTest`/`JJAvailable` 测试钩子；`git.Commit` 增加 `ChangeID`/`Bookmarks` 字段。
+- **双 provider 接入（App）**：`rootGitState` 增加 `provider`/`providerName` 并缓存检测结果；`workspace.go` 的
+  `detectSCM`/`rootSCM`/`providerIsJj`/`anyJjRoot`；`loadRootGitState`/`refreshGit`/`refreshGitAsync`/`gitTick`/
+  `updateGitDiff` 全部经 Provider（Branch/Changes/Log/CreateCommit/DiscardPath/Blame/Ignored/RemoteURL/
+  MetadataStamp）；`diffview.go` 的 `refreshDiffData`/`openDiffTabForChange`/`openCurrentChanges`/
+  `openCommitDetailsView` 走 Provider（ShowRef/ShowIndex/CommitFiles/FirstParent/FileAt/Changes），提交详情对 jj
+  显示 `ChangeID (Bookmarks)`；`blame.go`、`explorer.go`、`mergeview.go` 改经 Provider（jj 合并完成只保存结果并
+  提示不 stage）。
+- **Jujutsu 交互**：Changes 面板对 jj 只生成单区 `Changes`（无 Staged；仓库行 `jj · ` 前缀，提交框占位
+  `Message (Enter to jj commit)`），commit 行显示 change id 前 7 位与 `Bookmarks · subject`；隐藏
+  stage/unstage 按钮，footer `c commit · d restore · z undo · ? help`；Space/s/a/u 等暂存键给出说明或
+  `rejectGitOnly`；`d`/`D`/✕ 走 `jj restore` 且确认文案提示 `jj undo` 可回退；`z`/命令 `git.jjUndo` 执行
+  `jj undo`；Pull/Push/Sync/New Branch 拒绝并提示 Git-only；仓库/标题菜单对 jj 仅保留 Undo Last Operation、
+  Refresh 与 GitHub 项；`showGitHelp` 增加 jj 条目。
+- **GitHub 客户端与认证（`internal/github`）**：`Client{BaseURL, HTTP, Token}`、`ResolveToken`（`GITHUB_TOKEN`→
+  `GH_TOKEN`→`gh auth token`，缓存 + `ResetTokenCache`）、`Authorization: Bearer`、`X-GitHub-Api-Version:
+  2022-11-28`；`ParsePRURL`/`IsPRURL`（https/www/无 scheme 的 github.com/o/r/pull/N，忽略 `/files`、查询与
+  片段）；`GetPR`（`PR` + `StatusLabel()` merged>closed>draft>state）、`ListPRFiles`（per_page=100 分页，
+  `PRFile.ChangeCode()`）、`FileContent`（raw Accept、404→未找到）；`APIError` 分类与提示（限流含重置时间
+  HH:MM、401 提示设置 token 或 `gh auth login`、403 提示 token scopes、404 not found）。
+- **永久链接**：`ParseRemote`（https/ssh scp/ssh:///git://，去 `.git`）、`RemoteInfo.Permalink`
+  （`WebBase/o/r/blob/<sha>/<path>#Lx[-Ly]`）、`BuildPermalink`（校验 sha/path/github host）；命令
+  `github.copyPermalink`（选区行区间或当前行→剪贴板 + toast）、`github.openPermalink`（默认浏览器）；无提交/
+  文件未提交/无 origin 分别 toast 提示。
+- **GitHub PR 评审（App）**：`prReview` + `OpenPRURL`（解析、去重、异步 `GetPR`+`ListPRFiles`、loading/error/
+  loaded toast）；Changes 面板每个 PR 显示 `PR #N · Title`（✕ 关闭）、meta 行（状态·作者·head→base·+A −D·
+  N files）与文件行（M/A/D/R 徽标），激活打开并定位聚合 PR diff 标签 `PR #N`（meta 头、按 base/head SHA 拉取
+  双侧原文、NUL 判二进制、逐文件重建 diff 与语法高亮，请求错误仅 toast 不影响编辑）；命令 `github.openPR`/
+  `github.openPRDiff`/`github.closePR`/`github.copyPermalink`/`github.openPermalink` + View 菜单 + 仓库/标题
+  菜单入口 + PR 行右键菜单；CLI `oen <PR URL> [目录]`（`launchSpec.PRURL`，启动后调用 `OpenPRURL`）。
+- **测试**：`internal/scm/scm_test.go`（检测优先级/colocated/非 colocated 忽略/providers 过滤/jj 适配变更·历史·
+  提交·restore·undo·blame）、`internal/github/github_test.go`（PR URL 解析、remote+permalink、HTTP 夹具
+  GetPR/ListPRFiles/FileContent、401/403/404/限流错误、token 解析）、`internal/app/p5_scm_test.go`（fake jj
+  runner：单区面板/禁用 git-only/commit/restore/undo/非 colocated 忽略/`scm.providers` 强制 git）、
+  `internal/app/p5_github_test.go`（permalink 选区与错误分支、HTTP 夹具 PR 加载/面板行/PR diff 内容/关闭）、
+  `cmd/oen/launch_test.go` 增加 PR URL 解析。
 
 - 验收：在真实 git 仓库（含多根、冲突、重命名、未跟踪、子目录）与 jj 仓库夹具上跑通；PR 用本地 HTTP 夹具或录制的
   GitHub API 响应测试；T6 编号勾选。
@@ -1596,10 +1645,10 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 | T6-11 | Explorer git 状态颜色/徽标：M A D R U、文件夹取最关注后代、dimStaged 开关、gitStatusColors 开关 | 完成（P5：M/A/D/R/U/! 语义色、文件夹取最高优先级后代、dimStaged 与 gitStatusColors 开关、文件徽标） | P5 | 颜色映射使用主题语义色 |
 | T6-12 | Git Blame：状态栏当前行作者/相对时间/提交摘要、异步刷新、大文件限流 | 完成（P5：状态栏当前行作者/相对时间/提交摘要、异步刷新与缓存、>2MB 跳过） | P5 | 光标移动更新时间 |
 | T6-13 | 合并冲突编辑器：Text 内联 Accept Current/Incoming、Two Column/Three Column、Results 可编辑、reviewed 计数、▲/▼ 冲突导航、gutter checkbox、批量接受、Swap Order、Keep Neither、Mark Resolved、Reset、Finish 保存并 stage、`ttt:edited-result` 草稿恢复、工具栏位置、布局默认设置、F6/Space/Undo 行为、缺失版本/二进制/jj 降级 | 完成（P5：Text/Two Column/Three Column、Results 可编辑、reviewed 计数与箭头、gutter 复选框、Accept All/Current/Incoming/Both、Swap Order、Keep Neither、Mark Resolved、Reset、Finish+stage、ttt:edited-result 草稿恢复、工具栏位置、布局默认、F6/Space/Undo、二进制/缺失降级） | P5 | 冲突夹具三视图对照 |
-| T6-14 | GitHub PR 评审：CLI PR URL、URL+本地目录、Changes 面板列出 PR 文件、diff 语法高亮、Open PR Diff、Close PR、PR 元数据/状态 | 无 | P5 | HTTP 夹具或录制响应测试 |
-| T6-15 | GitHub 永久链接与认证：Copy GitHub Permalink、GitHub API 调用、token/gh 认证、限流/错误提示 | 无 | P5 | 错误恢复不影响编辑 |
-| T6-16 | Jujutsu（jj）：自动检测/colocated 优先、单区 Changes、jj commit、jj restore（可 jj undo）、历史祖先与 change ID、gutter/diff 对 working-copy parent、状态栏 bookmark/change ID、禁用 git-only 操作、非 colocated ignored 行为 | 无 | P5 | jj 仓库夹具（无 jj 时 Skip） |
-| T6-17 | SCM 提供者抽象：scm 接口（BaselineReader/ChangeReader/HistoryReader/RevisionReader/Committer/Discarder）、Providers 配置、多仓库分组、jj 适配 | 无 | P5 | 双 provider 夹具 |
+| T6-14 | GitHub PR 评审：CLI PR URL、URL+本地目录、Changes 面板列出 PR 文件、diff 语法高亮、Open PR Diff、Close PR、PR 元数据/状态 | 完成（P5：CLI PR URL `launchSpec.PRURL`、`OpenPRURL` 异步加载、Changes 面板 PR 头/meta/文件行与 ✕ 关闭、聚合 PR diff 标签（双侧原文、二进制判定、语法叠加）、`github.openPR`/`openPRDiff`/`closePR` 命令与菜单、PR 行右键） | P5 | HTTP 夹具或录制响应测试 |
+| T6-15 | GitHub 永久链接与认证：Copy GitHub Permalink、GitHub API 调用、token/gh 认证、限流/错误提示 | 完成（P5：`internal/github` Client/ResolveToken（GITHUB_TOKEN/GH_TOKEN/gh）、ParsePRURL、GetPR/ListPRFiles/FileContent、APIError 限流/401/403/404 提示；ParseRemote/Permalink/BuildPermalink；`github.copyPermalink`/`openPermalink` 命令、选区行区间、无提交/未提交/无 origin 提示） | P5 | 错误恢复不影响编辑 |
+| T6-16 | Jujutsu（jj）：自动检测/colocated 优先、单区 Changes、jj commit、jj restore（可 jj undo）、历史祖先与 change ID、gutter/diff 对 working-copy parent、状态栏 bookmark/change ID、禁用 git-only 操作、非 colocated ignored 行为 | 完成（P5：`internal/scm/jj.go` 适配器；单区 Changes、`jj commit`/`jj restore`/`jj undo`、`jj log ::@-` change ID/bookmarks、基线 `@-`、状态栏 `bookmark @ change_id`、暂存/Pull/Push/Sync/New Branch 禁用提示、非 colocated 忽略；fake runner 测试） | P5 | jj 仓库夹具（无 jj 时 Skip） |
+| T6-17 | SCM 提供者抽象：scm 接口（BaselineReader/ChangeReader/HistoryReader/RevisionReader/Committer/Discarder）、Providers 配置、多仓库分组、jj 适配 | 完成（P5：`internal/scm` Provider/Undoer 接口与 git/jj 适配、Detect/MatchProvider/FindRepoRoot/Available、`scm.providers` 启用与 colocated 回退、App 全链路 provider 化、多根独立检测缓存） | P5 | 双 provider 夹具 |
 
 ### 12.7 T7 语言支持、LSP 与工具链（→ P6；语法数据/基础在 P6 统一验收）
 
@@ -1705,7 +1754,7 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 | T11-09 | 对齐验收门禁：§12 全部编号勾选、自动化测试优先、手工冒烟脚本编号化、未勾选不得发 v1.0 | 无 | P10 | 验收看板/清单 |
 | T11-10 | 文档与社区：README、截图/GIF、插件作者指南与 API 参考、快捷键帮助、ttt 对照文档 | 部分 | P10 | 文档站/README 完整 |
 
-### 12.12 当前已完成资产对照（P0–P5 第三批）
+### 12.12 当前已完成资产对照（P0–P5 第四批）
 
 - `已有`：`core`/`editor` 文档模型、撤销、选区、智能括号配对、CRLF/BOM 原子保存（T1-01/T1-02 等基础）；
   `internal/search`（rg + Go 回退）与工作区实时 grep 浮层（T4-01 原型）；`editor` 查找替换原语；
@@ -1732,7 +1781,15 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   Changes/Full 缺口展开、语法高亮叠加、高对比、gutter 高亮/符号/行号色、折行、滚动条 marks、双侧查找、导航与
   Diff Views/Git Files 选项菜单；合并冲突编辑器（Text/Two Column/Three Column、Results 可编辑、reviewed 计数、
   冲突导航/复选框/批量接受、Swap Order、Keep Neither、Mark Resolved、Reset、Finish+stage、`ttt:edited-result`
-  草稿保存与重开恢复、工具栏位置、F6/Space/Undo）。余项 T6-14..T6-17 见 §8 P5。
+  草稿保存与重开恢复、工具栏位置、F6/Space/Undo）。
+- P5 第四批（T6-14..T6-17）：`internal/scm` 提供者抽象（Provider 组合 Baseline/Change/History/Revision/Committer/
+  Discarder 接口 + Undoer，Detect/MatchProvider/FindRepoRoot/Available，git 与 jj 适配器，`scm.providers` 过滤、
+  colocated 优先 jj、非 colocated `.jj` 忽略）；App 全链路 provider 化（Changes/提交/丢弃/分支/远端/Blame/
+  gutter/diff/合并完成/忽略规则，jj 单区面板、`jj ·` 前缀、change ID/bookmarks 历史、`jj commit`/`jj restore`/
+  `jj undo`、git-only 操作禁用与专用菜单/帮助）；`internal/github`（Client、ResolveToken 环境变量/`gh`、PR URL 解析、
+  GetPR/ListPRFiles/FileContent、APIError 限流与认证提示、ParseRemote/Permalink/BuildPermalink）；GitHub PR 评审
+  （`OpenPRURL` 异步加载、Changes 面板 PR 头/meta/文件行与 ✕、聚合 PR diff 标签双侧原文与二进制判定、命令/菜单/
+  右键/CLI PR URL）；Copy/Open GitHub Permalink（选区行区间、错误 toast）。P5（T6-01..T6-17）全部完成。
 - 迁移提示：P2 起把 `internal/app` 中硬编码的 LazyVim/Neovim 式交互（leader/which-key/grep 浮层等）替换为
   §6.3 默认键位 + `ttt` 键位预设；已提交的查找替换原语与搜索服务分别在 T1-13/T4 中复用；P1 夹具插件持续作为回归基线。
 

@@ -95,10 +95,16 @@ $ make build && ./bin/oen .
     buffers untouched with a warning. Commands: `search.clear`,
     `search.collapseAll`, `search.expandAll`, `search.help`,
     `search.configureDebounce`.
-  - **Source Control** — current branch and changed files with badges; `Enter`
-    or click opens the file; `r` refreshes (`Ctrl+Shift+G`). In multi-root
-    workspaces each repository is listed under its own folder header and the
-    status-bar branch follows the active tab's repository.
+  - **Source Control** — per-repository groups (Staged/Changes, list or tree
+    view), commit box with history recall, history paging and commit details,
+    stage/unstage/discard/commit, Pull/Push/Sync/New Branch, conflict editor
+    entry, GitHub pull request reviews (PR header/meta/file rows and an
+    aggregated PR diff tab), GitHub permalinks, and Jujutsu repositories
+    (single Changes section, `jj commit`/`jj restore`/`jj undo`, change IDs
+    and bookmarks in history). `Enter` or click opens the file or diff; `r`
+    refreshes (`Ctrl+Shift+G`). In multi-root workspaces each repository is
+    listed under its own folder header and the status-bar branch follows the
+    active tab's repository.
   - **Run and Debug** — placeholder with P7 debugger entry points.
   - **Extensions** — installed plugins with state dots and versions; `Enter`
     or click enables/disables; `r` reloads; `Ctrl+Shift+X`.
@@ -232,7 +238,10 @@ $ make build && ./bin/oen .
   popups, go-to-definition, and pushed diagnostics in the gutter and status line.
 - **Git** — branch pill (follows the active tab's folder in multi-root
   workspaces), per-file badges and added/modified/deleted gutter bars computed
-  against `HEAD`, and *Git: Clone Repository…*.
+  against `HEAD`, *Git: Clone Repository…*, GitHub permalinks (*GitHub: Copy
+  Permalink* / *Open Permalink in Browser*, selection line range included),
+  pull request review from the command palette or `oen <PR URL> [dir]`, and
+  Jujutsu (`jj`) repositories via the SCM provider layer (`scm.providers`).
 - **Command registry & palettes** — every action goes through one command
   registry; fuzzy file finder, buffer switcher, command palette (with live
   shortcut hints, plugin commands merged), editable keymap palette and settings
@@ -537,7 +546,12 @@ internal/editor  buffer: multi-cursor, selection, smart auto-indent/pairs, line 
                  transforms, comments, brackets, folds, find/replace, .editorconfig
 internal/syntax  TextMate highlighter with per-line span cache
 internal/lsp     JSON-RPC over stdio, LSP client (completion, hover, definition, diagnostics)
-internal/git     branch, porcelain status, HEAD baseline line diffs
+internal/git     branch, porcelain status, HEAD baseline line diffs, staging/commit/
+                 history/remote/blame, metadata stamps, line diff model
+internal/scm     SCM provider abstraction: git and Jujutsu (jj) adapters, detection,
+                 repository root discovery, provider filtering (scm.providers)
+internal/github  GitHub REST client (PR metadata, PR files, raw contents), token
+                 resolution (env or gh CLI), PR URL parsing, remote/permalink builders
 internal/finder  workspace walk and fuzzy matcher with match positions
 internal/search  workspace text search (regex/case/globs, replace in files; rg + Go fallback)
 internal/trash   move files/dirs to the OS trash (Win32 SHFileOperation, Finder, XDG Trash)
@@ -627,9 +641,19 @@ truth (the numbered parity matrix lives in §12). Phases:
   File: Open Current File With…, bindable `App:` palette commands, Open in
   Terminal, running-instance focus and process-group cleanup. T5-01..T5-13
   signed off in plan.md (T5-08 border tokens follow the P8 theme tokens).
-- **P5** source control, diff, merge and PR (T6): staging/commit/history/blame,
-  editable unified/split/current-changes diffs, merge conflict editor, GitHub PR
-  review, Jujutsu, SCM providers
+- **P5** source control, diff, merge and PR (T6) — **done (2026-12-27)**:
+  1) SCM core, Changes panel, gutter and Blame (staging/commit/history/blame,
+  multi-root groups, diff view family, merge conflict editor);
+  2) GitHub PR review (asynchronous PR load, Changes panel PR rows, aggregated
+  PR diff with raw base/head contents, close/reopen, CLI PR URL);
+  3) GitHub permalinks built from the origin remote at the baseline commit,
+  GitHub API client with `GITHUB_TOKEN`/`GH_TOKEN`/`gh auth token` resolution
+  and rate-limit/auth error messages; 4) Jujutsu support (auto-detection,
+  colocated preference, single Changes section, `jj commit`/`jj restore`/
+  `jj undo`, change IDs/bookmarks, git-only operations disabled, non-colocated
+  `.jj` ignored) built on the `internal/scm` provider abstraction (`Detect`,
+  `MatchProvider`, `scm.providers`, git and jj adapters). T6-01..T6-17 signed
+  off in plan.md.
 - **P6** languages, LSP and toolchain (T7): 120+ grammars, full LSP method set
   and multi-server merge, Language Tools catalog, formatting, code actions,
   inlay hints, outline, Markdown preview
