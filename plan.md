@@ -1419,7 +1419,10 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 - 验收：`gopls` 集成测试（不存在则 Skip）；用测试内假 LSP 服务器覆盖多服务器合并、inlay hints、pull diagnostics、
   格式化、code actions、rename、references、signatureHelp；T7 编号勾选。
 - **P6 状态**：第一批已落地（语法注册表与 120+ 语法、外部语法、语言模式选择器、状态栏语言与 LSP 指示、LSP 协议方法全集
-  与假服务器测试；见下方记录与 §12.7 T7-01..T7-06）；T7-07..T7-22 待后续批次。
+  与假服务器测试；见下方记录与 §12.7 T7-01..T7-06）；第二批已落地（autocomplete 设置、补全实时过滤/resolve/snippet/
+  路径补全、Signature Help 浮层与重载循环、多结果导航下拉与 implementation/typeDefinition 命令；见下方记录与
+  §12.7 T7-08/T7-09/T7-11）。T7-07、T7-10、T7-12..T7-22 待后续批次。另附输入卡顿性能修复（git 基线缓存、gutter diff
+  防抖、MetadataStamp 免 spawn git）。
 
 #### P6 第一批：语法注册表、语言模式选择器与 LSP 协议层
 
@@ -1481,6 +1484,49 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   顺序、shutdown/exit、重启与启动/初始化失败）；gopls 集成测试仍通过。`go test ./internal/syntax ./internal/config
   ./internal/lsp` 全过；`go test ./internal/app` 仅 Windows TempDir 清理竞态 1 例偶发（`TestMouseAltClickAddsCursor`
   单跑通过）。
+
+### P6 第二批：补全体验、Signature Help 与多目标导航
+
+- **输入卡顿修复（性能）**：定位到已跟踪 Git 文件中每次按键都会在 `afterEdit → updateGitDiff` 同步 spawn `git show`
+  （Windows 实测 ~140ms/键）。`Tab` 新增 `gitBaseline`/`gitBaselineKey`/`gitBaselineOK` 缓存 index/HEAD 基线，
+  `updateGitDiff` 命中缓存不再 spawn git；`refreshGitWith`/`refreshGitAsync(changed)` 通过 `invalidateGitBaselines`
+  清空缓存。编辑路径改走 `scheduleGitDiff` 120ms 防抖，`needsTimer`/`tick` 统一 `flushPendingGitDiff`，gutter diff
+  离开按键关键路径。`git.MetadataStamp` 改为 `resolveGitDir` 文件系统向上查找 `.git` 目录/工作树 `gitdir:` 文件，
+  避免每秒 `gitTick` 同步 spawn `git rev-parse`，仅在异常布局回退 git。复测按键耗时 ~141ms → ~37µs。
+- **配置（`internal/config`）**：新增 `AutocompleteSettings{autoSuggest,signatureHelp,pathCompletion,debounce}`（布尔缺省
+  true、debounce 默认 150ms，限制 10..2000ms）与 `Settings.Autocomplete`；工作区 overlay 合并/保存差分
+  （`autocompleteOverlay`/`autocompleteSave`/`autocompleteDiff`）；schema 测试把结构化 `autocomplete` 列入 excluded。
+- **补全 UX（T7-08，`internal/app/completion.go`/`snippet.go`/`path_completion.go`/`lsp.go`）**：
+  - 自动弹出使用 `autocomplete.debounce`（默认 150ms）并受 `autocomplete.autoSuggest` 开关控制；弹窗打开期间
+    `lspFlushEdit` 只同步文档不重新请求；`Ctrl+Space`/`Ctrl+U` 仍触发/关闭。
+  - 实时过滤：输入标识符字符与退格不关闭弹窗，`afterEditOverlays → refilterCompletion` 按当前 token 对 `Completion.all`
+    做大小写不敏感过滤（前缀优先、其次子序列），零匹配时保留弹窗与 `all`，继续输入/退格可恢复；上下键/PgUp/PgDn/
+    Enter/Tab/Esc 与鼠标命中照旧。
+  - `Completion` 保存未截断的 `lspItems`/`all`/`client`/`resolving`；显示选中项时若缺文档且有 `Data` 则以 500ms 超时请求
+    `completionItem/resolve`，成功后回填当前项与匹配 `origin` 的可见项，失败/超时静默保留原有详情。
+  - Snippet 展开：客户端能力 `snippetSupport: true`；`expandSnippet` 支持 `${1:default}`、`$1`、`${1}`、`${1|a,b|}`、
+    `$0` 与 `\$ \} \\` 转义，接受后插入纯文本并把光标放到首个 tabstop（多行 offset 换算行/列），整次替换仍为单个
+    撤销步骤。
+  - 路径补全：`autocomplete.pathCompletion` 开关；识别 `./`、`../`、`/`、`~/`、Windows 盘符开头的 token，列出目录项
+    （目录优先排序、`/` 或 `\` 尾缀、fileicons 图标），支持继续输入实时过滤、接受后替换整个 path token，目录可再续写。
+- **Signature Help（T7-09，`internal/app/signature.go`）**：`(`/`,`（服务器声明 triggerCharacters 时按其集合，无声明默认
+  `(`/`,`）在 `afterEditOverlays` 立即触发 `handleSignatureTrigger`：先把当前文档 `DidChange` 同步给服务器（避免等防抖
+  空档），再按序尝试 `clientsForTab` 中存活服务器的 `textDocument/signatureHelp`（2s 超时；先非空结果胜出），
+  `applySignatureHelp` 校验 `sigSeq`/活动标签/`editSeq`/文档版本丢弃过期回复，归一化 `activeSignature`/`activeParameter`。
+  浮层显示签名 label、文档、参数文档与 `n/N` 重载指示；`Alt+Up/Down` 切换重载并夹取 activeParameter，Esc 关闭，输入
+  `)`/`;`/`{`/`}` 或换行自动关闭；受 `autocomplete.signatureHelp` 开关控制。测试钩子 `signatureHelpFn` 覆盖无服务器
+  场景的重载切换与关闭。
+- **导航（T7-11，`internal/app/navigation.go`）**：`gotoDefinition`/`goToImplementation`/`goToTypeDefinition` 统一经
+  `navigateTo(kind)` 调用 `DefinitionLocations`/`Implementation`/`TypeDefinition`（2s 超时；`navSeq` 丢弃过期回复，
+  路径 clean/绝对化并去重）；单结果直接跳转（打开文件并定位到 line/col 夹取），多结果打开 `LocationPicker` 下拉
+  （标题 Definitions/Implementations/Type Definitions、相对路径 `path:line:col` + 行预览、↑↓/PgUp/PgDn/Enter/Tab/Esc
+  与鼠标点击行），注册 `editor.goToImplementation`/`editor.goToTypeDefinition` 命令，配合既有
+  F12/Shift+F12/Ctrl+Shift+F12 绑定。多服务器 grace period 待 T7-07 多服务器聚合后接入。
+- **测试**：`internal/config/autocomplete_test.go`（默认值/加载/夹取/workspace overlay 与 SaveScoped 差分）、
+  `internal/app/p6_batch2_test.go`（snippet 展开表、实时过滤/退格恢复/接受撤销、snippet 光标与撤销、路径补全过滤/
+  接受/目录/关闭、Signature 触发/重载夹取/关闭/开关、多结果 picker 键盘/渲染/单结果直跳/implementation+typeDefinition/
+  过期回复丢弃）；更新 `internal/lsp` snippetSupport 断言；`git_diff_cache_test.go` 覆盖基线缓存与防抖刷新；
+  `internal/git/scm_test.go` 覆盖无 git PATH 下 MetadataStamp 解析；gopls 集成测试通过。
 
 ### P7 调试器 DAP（T8）
 
@@ -1724,10 +1770,10 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 | T7-05 | LSP 传输与生命周期：JSON-RPC 2.0 Content-Length/stdio、initialize/initialized/shutdown/exit、didOpen/didChange（全量）/didClose/didSave | 完成（P6 第一批：`StartWithOptions`/`Start`/`Close`、完整客户端能力广告、`Capabilities()`/`ServerInfo()` 解析、窗口/工作区服务器请求与通知分发；假 LSP 进程测试覆盖握手/shutdown/exit/重启/失败） | P6 | 假服务器握手/重启测试 |
 | T7-06 | LSP 方法全集：completion、completionItem/resolve + additionalTextEdits、signatureHelp、hover、definition、implementation、typeDefinition、references、rename（workspace edits）、formatting、rangeFormatting、codeAction、inlayHint、inlayHint/resolve、workspace/inlayHint/refresh、publishDiagnostics、pull diagnostics、workspace diagnostics | 完成（P6 第一批协议层：`protocol.go`/`methods.go` 全方法 + `WorkspaceEdit` 本地路径归一化，服务器 refresh/applyEdit/configuration 钩子，in-process 假服务器逐一覆盖；对应 UI 在 T7-08..T7-20） | P6 | 假 LSP 覆盖每个方法 |
 | T7-07 | 多服务器聚合：order/primary、合并补全/诊断/hover/导航/references/outline/code actions、providerGracePeriod、签名帮助按序回退、每服务器独立诊断与重启清理、编辑所有权检查 | 无 | P6 | 双假服务器聚合测试 |
-| T7-08 | 补全 UX：autoSuggest、debounce 150ms、live filtering、文档/类型/函数详情、snippet 展开与撤销分组、resolve 500ms 回退、Ctrl+Space/Ctrl+U、路径补全 `./`/`../`/绝对路径（可关）、autocomplete 设置 | 部分（基础 popup） | P6 | snippet 撤销/路径补全测试 |
-| T7-09 | Signature Help：`(`/`,` 字符触发（无 triggers 默认）、多服务器按序回退、autocomplete.signatureHelp 开关与浮层 | 无 | P6 | 假服务器签名切换测试 |
+| T7-08 | 补全 UX：autoSuggest、debounce 150ms、live filtering、文档/类型/函数详情、snippet 展开与撤销分组、resolve 500ms 回退、Ctrl+Space/Ctrl+U、路径补全 `./`/`../`/绝对路径（可关）、autocomplete 设置 | 完成（P6 第二批：`autocomplete` 设置块与 overlay、debounce 150ms/autoSuggest 开关、标识符/退格实时过滤与零匹配恢复、详情文档展示 + `completionItem/resolve` 500ms 超时回退、snippet 展开（`${n:…}`/`$n`/choice/转义）与单步撤销/首 tabstop 光标、`./`/`../`/绝对路径/盘符/`~/` 路径补全可关、Ctrl+Space/Ctrl+U） | P6 | snippet 撤销/路径补全测试 |
+| T7-09 | Signature Help：`(`/`,` 字符触发（无 triggers 默认）、多服务器按序回退、autocomplete.signatureHelp 开关与浮层 | 部分（P6 第二批：`(`/`,` 触发并即时同步文档、服务器 triggerCharacters 尊重/默认、`clientsForTab` 按序回退框架、2s 超时与过期丢弃、label/文档/参数/`n/N` 浮层、Alt+↑↓ 切换 overload 并夹取参数、Esc/`)`/`;` 关闭、`autocomplete.signatureHelp` 开关、signatureHelpFn 测试；多服务器真实聚合待 T7-07） | P6 | 假服务器签名切换测试 |
 | T7-10 | 诊断 UX：行内 squiggle 范围标记、Problems 面板分组计数、hover 内诊断、状态栏错误/警告计数、文件关闭清理、未打开文件 workspace diagnostics、多服务器合并 | 部分（gutter 符号/计数原型） | P6 | 多服务器诊断合并快照 |
-| T7-11 | 导航：F12 定义、Shift+F12/Ctrl+L I 实现、Ctrl+L T 类型定义、多结果下拉选择、grace period 等待主服务器、延迟回复丢弃 | 部分（definition 原型） | P6 | 多目标下拉测试 |
+| T7-11 | 导航：F12 定义、Shift+F12/Ctrl+L I 实现、Ctrl+L T 类型定义、多结果下拉选择、grace period 等待主服务器、延迟回复丢弃 | 部分（P6 第二批：definition/implementation/typeDefinition 全部走 `DefinitionLocations`/`Implementation`/`TypeDefinition`，单结果直跳 line/col、多结果 `LocationPicker` 下拉（键盘+鼠标、相对路径+预览、去重）、`navSeq` 延迟回复丢弃、注册 `editor.goToImplementation`/`editor.goToTypeDefinition`；多服务器 grace period 待 T7-07） | P6 | 多目标下拉测试 |
 | T7-12 | 引用：Ctrl+L R Find All References、References 面板、合并去重、10s 共享超时、部分失败保留成功结果 | 无 | P6 | 假服务器超时/失败测试 |
 | T7-13 | 重命名：F2 跨文件重命名、workspace edits 应用到未打开文件、saveOnRename、冲突/失败提示 | 无 | P6 | 多文件编辑夹具 |
 | T7-14 | Code Actions：Ctrl+. 交互选择、多服务器前缀、只发送自身诊断、source.organizeImports、source.fixAll、codeActionsOnSave、保存时动作、primary 所有权 | 无 | P6 | 假服务器 code action 测试 |
@@ -1817,7 +1863,7 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 | T11-09 | 对齐验收门禁：§12 全部编号勾选、自动化测试优先、手工冒烟脚本编号化、未勾选不得发 v1.0 | 无 | P10 | 验收看板/清单 |
 | T11-10 | 文档与社区：README、截图/GIF、插件作者指南与 API 参考、快捷键帮助、ttt 对照文档 | 部分 | P10 | 文档站/README 完整 |
 
-### 12.12 当前已完成资产对照（P0–P6 第一批）
+### 12.12 当前已完成资产对照（P0–P6 第二批）
 
 - `已有`：`core`/`editor` 文档模型、撤销、选区、智能括号配对、CRLF/BOM 原子保存（T1-01/T1-02 等基础）；
   `internal/search`（rg + Go 回退）与工作区实时 grep 浮层（T4-01 原型）；`editor` 查找替换原语；
@@ -1865,6 +1911,14 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   formatting/rangeFormatting、codeAction、inlayHints/resolve、publish/pull document/workspace diagnostics，
   服务器 refresh/applyEdit/configuration/workspaceFolders 请求钩子与 showMessage/logMessage 通知）。T7-01..T7-06
   完成（T7-02 插件安装复制/卸载清理待插件系统批次）；T7-07..T7-22 待 P6 后续批次。
+- P6 第二批（T7-08/T7-09/T7-11 部分）：`config.AutocompleteSettings`（autoSuggest/signatureHelp/pathCompletion/debounce，
+  工作区 overlay 与保存差分）；补全 UX（150ms 可配 debounce、autoSuggest 开关、实时过滤/退格恢复、resolve 500ms 回退、
+  snippet 展开与单步撤销/首 tabstop 光标、`./`/`../`/绝对路径/盘符/`~/` 路径补全可关、`snippetSupport: true`）；
+  Signature Help（`(`/`,` 触发、即时文档同步、服务器 triggerCharacters、多客户端顺序回退框架、2s 超时与过期丢弃、
+  浮层与 Alt+↑↓ overload 切换、Esc/`)` 关闭、开关）；导航（definition/implementation/typeDefinition 单结果直跳、
+  多结果 `LocationPicker` 键盘+鼠标下拉、优先路径与预览、去重、`navSeq` 过期丢弃）；附带输入卡顿修复（git baseline
+  缓存、gutter diff 120ms 防抖、MetadataStamp 免 spawn git）。T7-07 多服务器聚合、T7-10 诊断 UX、T7-12..T7-22
+  待后续批次；T7-09/T7-11 的多服务器部分待 T7-07 后收尾。
 - 迁移提示：P2 起把 `internal/app` 中硬编码的 LazyVim/Neovim 式交互（leader/which-key/grep 浮层等）替换为
   §6.3 默认键位 + `ttt` 键位预设；已提交的查找替换原语与搜索服务分别在 T1-13/T4 中复用；P1 夹具插件持续作为回归基线。
 

@@ -245,20 +245,30 @@ $ make build && ./bin/oen .
   session), without touching LSP or wrap overrides, and is refused while
   `syntaxHighlight` is off.
 - **LSP** — lazily launched per language (`gopls` by default for Go):
-  auto-completion popup with kind icons and a documentation pane, hover
-  popups, go-to-definition, and pushed diagnostics in the gutter and status
-  line. The status bar shows an LSP indicator (`LSP ` ready, `LSP… `
-  starting, `LSP ! ` failed); clicking it opens Output on the `lsp` channel.
-  The client library (`internal/lsp`) covers the full protocol method set —
-  completion (trigger characters, `completionItem/resolve` with additional
-  text edits), signature help, hover, definition/implementation/type
-  definition (locations and location links), references, rename with
-  normalized `WorkspaceEdit`s, formatting/range formatting, code actions,
-  inlay hints with resolve, pushed diagnostics and pull document/workspace
-  diagnostics — plus server-initiated `workspace/applyEdit`,
-  `workspace/configuration`, `workspace/workspaceFolders` and
-  `workspace/*/refresh` requests. UI wiring for the newer methods lands in the
-  following P6 batches.
+  auto-completion popup with kind icons, live filtering while you type or
+  backspace, a documentation pane with 500ms `completionItem/resolve`
+  fallback, snippet expansion (`${1:…}`, `$1`, choices, escapes) that lands
+  the cursor on the first tabstop in a single undo step, and file path
+  completion for `./`, `../`, absolute, drive-letter and `~/` paths; hover
+  popups; signature help triggered on `(`/`,` (or server trigger characters)
+  showing the active overload/parameter, cycled with `Alt+Up`/`Alt+Down`;
+  go-to-definition/implementation/type-definition with a keyboard and mouse
+  location picker when a request returns several targets; and pushed
+  diagnostics in the gutter and status line. Completion debounce (150ms),
+  auto-suggest, signature help and path completion are controlled by the
+  `autocomplete` settings block (workspace-overridable). The status bar shows
+  an LSP indicator (`LSP ` ready, `LSP… ` starting, `LSP ! ` failed); clicking
+  it opens Output on the `lsp` channel. The client library (`internal/lsp`)
+  covers the full protocol method set — completion (trigger characters,
+  `completionItem/resolve` with additional text edits, snippet support),
+  signature help, hover, definition/implementation/type definition (locations
+  and location links), references, rename with normalized `WorkspaceEdit`s,
+  formatting/range formatting, code actions, inlay hints with resolve, pushed
+  diagnostics and pull document/workspace diagnostics — plus server-initiated
+  `workspace/applyEdit`, `workspace/configuration`, `workspace/workspaceFolders`
+  and `workspace/*/refresh` requests. References/rename/code actions/formatting
+  UI, multi-server merge, diagnostic UX, inlay hints and Outline land in the
+  next P6 batches.
 - **Git** — branch pill (follows the active tab's folder in multi-root
   workspaces), per-file badges and added/modified/deleted gutter bars computed
   against `HEAD`, *Git: Clone Repository…*, GitHub permalinks (*GitHub: Copy
@@ -402,7 +412,11 @@ Keyboard Shortcuts* (`Ctrl+K ?`) shows the resolved binding table.
 | `Ctrl+K ←/→/↑/↓` | Focus editor group in that direction |
 | `F6` / `Shift+F6` | Cycle editor groups → sidebar → panel |
 | `Ctrl+Q` | Quit (press twice when there are unsaved changes) |
-| `Ctrl+Space` | Trigger completion |
+| `Ctrl+Space` / `Ctrl+U` (ttt) | Trigger completion |
+| `F12` / `Shift+F12` / `Ctrl+Shift+F12` | Go to Definition / Implementation / Type Definition |
+| `Ctrl+L I` / `Ctrl+L T` (ttt) | Go to Implementation / Type Definition |
+| While completion popup is open: `↑/↓`/`PgUp/PgDn`, `Enter`/`Tab`, `Esc` | Navigate / accept / dismiss completion |
+| While signature help is open: `Alt+Up`/`Alt+Down`, `Esc` | Cycle overloads / dismiss signature help |
 | `Alt+Shift+M` | Toggle the menu strip |
 | `Ctrl+K B` | Toggle bottom panel |
 | `Esc` | Close popup/find bar, collapse cursors, clear selection, cancel tab drag |
@@ -444,6 +458,12 @@ are accepted). Every key is optional.
     "typescript": "typescript-language-server --stdio",
     "tsx": "typescript-language-server --stdio",
     "python": "pyright-langserver --stdio"
+  },
+  "autocomplete": {
+    "autoSuggest": true,     // pop completion automatically after identifiers
+    "signatureHelp": true,   // show signature help on "(" / ","
+    "pathCompletion": true,  // complete ./ ../ / ~/ and drive-letter paths
+    "debounce": 150          // ms, clamped to 10..2000
   }
 }
 ```
@@ -696,10 +716,16 @@ truth (the numbered parity matrix lives in §12). Phases:
   definition/implementation/typeDefinition, references, rename workspace
   edits, formatting/range formatting, code actions, inlay hints + resolve,
   pull document/workspace diagnostics, server refresh/applyEdit/configuration
-  requests) with fake-server tests. T7-01..T7-06 signed off; remaining:
-  multi-server merge, completion/signature UX, diagnostics UX/Problems,
-  navigation/references UI, rename/code actions/formatting UI, inlay hint
-  rendering, Language Tools catalog, Outline and Markdown preview
+  requests) with fake-server tests. Second batch landed: the `autocomplete`
+  settings block (workspace overlay + save diffing), live-filtered completion
+  with 500ms resolve fallback and snippet expansion, path completion, signature
+  help overlay with overload cycling, a multi-result definition/implementation/
+  type-definition location picker, and a typing-latency fix (cached Git
+  baselines, 120ms debounced gutter diff, filesystem `.git` discovery for
+  `MetadataStamp`). T7-08 completed; T7-09/T7-11 complete apart from
+  multi-server aggregation; T7-01..T7-06 signed off; remaining: multi-server
+  merge, diagnostics UX/Problems, references, rename/code actions/formatting
+  UI, inlay hints, Language Tools catalog, Outline and Markdown preview
 - **P7** DAP debugger (T8): launch/attach, breakpoints, stepping, call stack,
   variables/watch/evaluate, disassembly/registers
 - **P8** themes, appearance, welcome/help/update (T9): 22 bundled ttt themes +
