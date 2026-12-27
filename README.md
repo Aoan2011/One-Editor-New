@@ -261,8 +261,16 @@ $ make build && ./bin/oen .
   triggered on `(`/`,` (or server trigger characters) showing the active
   overload/parameter, cycled with `Alt+Up`/`Alt+Down`;
   go-to-definition/implementation/type-definition with a keyboard and mouse
-  location picker when a request returns several targets; and pushed
-  diagnostics in the gutter and status line. Completion debounce (150ms),
+  location picker when a request returns several targets; and diagnostics with
+  inline range underlines, gutter signs, clickable error/warning counts in the
+  status bar, and a Problems panel grouped by file with per-severity totals.
+  Workspace diagnostics (`workspace/diagnostic`, result ids and refresh) list
+  findings for unopened files; closing a file clears its diagnostics. Hover
+  shows diagnostics before multi-server documentation (markdown cleaned to
+  wrapped text); pointer hover runs after `lspHoverDelay` (default 300ms) and
+  can be disabled with `lspHover: false`. Find All References merges servers,
+  dedupes locations, uses a shared 10s timeout and keeps successful results
+  when another server fails. Completion debounce (150ms),
   auto-suggest, signature help and path completion are controlled by the
   `autocomplete` settings block (workspace-overridable). The status bar shows
   an LSP indicator (`LSP ` ready, `LSP… ` starting, `LSP ! ` failed; ready
@@ -275,8 +283,8 @@ $ make build && ./bin/oen .
   formatting, code actions, inlay hints with resolve, pushed diagnostics and
   pull document/workspace diagnostics — plus server-initiated
   `workspace/applyEdit`, `workspace/configuration`, `workspace/workspaceFolders`
-  and `workspace/*/refresh` requests. References/rename/code actions/formatting
-  UI, diagnostic UX, inlay hints and Outline land in the next P6 batches.
+  and `workspace/*/refresh` requests. Rename/code actions/formatting UI, inlay
+  hints, server operations and Outline land in the next P6 batches.
 - **Git** — branch pill (follows the active tab's folder in multi-root
   workspaces), per-file badges and added/modified/deleted gutter bars computed
   against `HEAD`, *Git: Clone Repository…*, GitHub permalinks (*GitHub: Copy
@@ -480,6 +488,8 @@ are accepted). Every key is optional.
     }
   ],
   "lspProviderGracePeriod": 500, // ms to wait for primary before falling back
+  "lspHover": true,             // pointer/keyboard hover popups (default on)
+  "lspHoverDelay": 300,         // ms pointer must rest before hover (0..5000)
   "autocomplete": {
     "autoSuggest": true,     // pop completion automatically after identifiers
     "signatureHelp": true,   // show signature help on "(" / ","
@@ -748,10 +758,16 @@ truth (the numbered parity matrix lives in §12). Phases:
   order/primary/env/init options, `lspProviderGracePeriod`, per-server
   document versions, merged completion/hover/navigation/references, ordered
   signature fallback, per-server diagnostics with restart cleanup, edit
-  ownership checks) with dual fake-server tests. T7-07/T7-08 completed;
-  T7-09/T7-11 complete; T7-01..T7-06 signed off; remaining: diagnostics
-  UX/Problems, references UI polish, rename/code actions/formatting UI, inlay
-  hints, Language Tools catalog, Outline and Markdown preview
+  ownership checks) with dual fake-server tests. Fourth batch added diagnostic
+  UX (inline range underlines, Problems file grouping with severity counts,
+  hover diagnostics, workspace diagnostics for unopened files, clickable
+  status counts, close cleanup), hover consolidation (`lspHover`/`lspHoverDelay`,
+  diagnostics before provider-ordered server docs, markdown cleanup) and
+  References hardening (merge dedupe, shared 10s timeout, partial-failure
+  tolerance). T7-07/T7-08 completed; T7-09/T7-11/T7-10/T7-12/T7-17 complete;
+  T7-01..T7-06 signed off; remaining: rename/code actions/formatting UI, inlay
+  hints, server operations, Language Tools catalog, Outline and Markdown
+  preview
 - **P7** DAP debugger (T8): launch/attach, breakpoints, stepping, call stack,
   variables/watch/evaluate, disassembly/registers
 - **P8** themes, appearance, welcome/help/update (T9): 22 bundled ttt themes +
