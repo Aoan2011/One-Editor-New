@@ -123,9 +123,14 @@ $ make build && ./bin/oen .
   `path:line[:col]` file references; Ctrl+click opens the browser or the file
   at that line/column. With `"linksNative": true` web URLs are emitted as
   OSC 8 terminal hyperlinks (the outer terminal handles hover/click while file
-  references still open in the editor). Right-clicking a tab or the editor opens a context menu
-  (split, close variants, pin, move, copy path, cut/copy/paste, find, go to
-  definition, command palette). Tabs can be dragged within and across groups.
+  references still open in the editor). Right-clicking a tab, the editor area,
+  a panel tab or an Explorer/Source Control row opens a context menu. The
+  editor menu exposes Cut/Copy/Paste/Select All, Go to Definition, Find All
+  References, Rename Symbol…, Show Code Actions…, Organize Imports, Fix All,
+  **Format** and **Transform** submenus, Find/Replace, Go to Line and Command
+  Palette; right-click first moves the caret to the clicked cell (and keeps an
+  existing selection when clicking inside it). Tabs can be dragged within and
+  across groups.
 - **Bottom/right panel** — `Ctrl+K B` toggles the docked panel with
   **Problems** (diagnostics aggregated across open tabs with severity icons,
   location and message; `Enter` or double-click jumps to the file position),
@@ -283,8 +288,23 @@ $ make build && ./bin/oen .
   formatting, code actions, inlay hints with resolve, pushed diagnostics and
   pull document/workspace diagnostics — plus server-initiated
   `workspace/applyEdit`, `workspace/configuration`, `workspace/workspaceFolders`
-  and `workspace/*/refresh` requests. Rename/code actions/formatting UI, inlay
-  hints, server operations and Outline land in the next P6 batches.
+  and `workspace/*/refresh` requests. The editing toolchain is wired too:
+  `F2` rename (defaults to the identifier under the caret, applies multi-file
+  workspace edits to open tabs in one undo step and to unopened files,
+  optionally saves with `lspSaveOnRename`, and reports failures); `Ctrl+.` code
+  actions palette (multi-server `[lang:id]` prefixes, preferred actions first,
+  only the server's own diagnostics sent as context, `codeAction/resolve`,
+  `workspace/executeCommand`, primary-only workspace edits), Organize Imports
+  / Fix All source actions and `lspCodeActionsOnSave`; Format Document /
+  Format Selection through LSP or external `formatters` (language/extension
+  match, stdin to stdout, `{file}`/`{dir}`/`{workspace}` argument expansion,
+  5s timeout, empty-output rejection, external-first with LSP fallback) plus
+  `formatOnSave`; and inlay hints (off by default; `inlayHints`,
+  `inlayHintsByLanguage` and per-server `inlayHints`; `inlayHint/resolve`
+  tooltips, `workspace/inlayHint/refresh`, inline rendering with caret/copy/
+  mouse mapping avoidance and hover tooltips). `lspEnabled: false` skips
+  starting servers. Server operations (Restart/Show Log), the Language Tools
+  catalog, Outline and Markdown preview land in the next P6 batches.
 - **Git** — branch pill (follows the active tab's folder in multi-root
   workspaces), per-file badges and added/modified/deleted gutter bars computed
   against `HEAD`, *Git: Clone Repository…*, GitHub permalinks (*GitHub: Copy
@@ -411,7 +431,7 @@ Keyboard Shortcuts* (`Ctrl+K ?`) shows the resolved binding table.
 | `Ctrl+D` / `Ctrl+K L` / `Ctrl+K U` | Add next occurrence / select all occurrences / undo cursor |
 | `Alt+Click` / `Alt+Shift+↑/↓` / `Alt+Shift+I` | Add cursor / add cursor above-below / split selection into lines |
 | `Ctrl+K [` / `Ctrl+K 0` / `Ctrl+K 9` | Toggle fold / fold all / unfold all |
-| Right-click tab / editor | Tab / editor context menus |
+| Right-click tab / editor | Tab / editor context menus (editor menu includes LSP actions, Format/Transform submenus; click positions caret) |
 | `Ctrl+hover` / `Ctrl+click` | Underline and open URLs and `path:line:col` references |
 | `Ctrl+F` / `Ctrl+R` / `Ctrl+H` | Find / replace (bar), `F3` / `Shift+F3` next-previous |
 | `Alt+C` / `Alt+R` / `Alt+X` (in find bar) | Toggle case-sensitive / regex |
@@ -488,8 +508,17 @@ are accepted). Every key is optional.
     }
   ],
   "lspProviderGracePeriod": 500, // ms to wait for primary before falling back
+  "lspEnabled": true,            // false skips starting language servers
   "lspHover": true,             // pointer/keyboard hover popups (default on)
   "lspHoverDelay": 300,         // ms pointer must rest before hover (0..5000)
+  "lspSaveOnRename": false,     // save modified open tabs after an LSP rename
+  "lspCodeActionsOnSave": [],   // e.g. ["source.organizeImports", "source.fixAll"]
+  "formatOnSave": false,        // format through external formatter or LSP on save
+  "formatters": [               // external formatters matched by language/extensions
+    {"language": "go", "extensions": ["go"], "command": "gofmt", "args": []}
+  ],
+  "inlayHints": false,          // global default off
+  "inlayHintsByLanguage": {"go": true}, // per-language override
   "autocomplete": {
     "autoSuggest": true,     // pop completion automatically after identifiers
     "signatureHelp": true,   // show signature help on "(" / ","
@@ -764,10 +793,17 @@ truth (the numbered parity matrix lives in §12). Phases:
   status counts, close cleanup), hover consolidation (`lspHover`/`lspHoverDelay`,
   diagnostics before provider-ordered server docs, markdown cleanup) and
   References hardening (merge dedupe, shared 10s timeout, partial-failure
-  tolerance). T7-07/T7-08 completed; T7-09/T7-11/T7-10/T7-12/T7-17 complete;
-  T7-01..T7-06 signed off; remaining: rename/code actions/formatting UI, inlay
-  hints, server operations, Language Tools catalog, Outline and Markdown
-  preview
+  tolerance). Fifth batch completed the LSP editing toolchain: rename across
+  open/unopened files with `lspSaveOnRename`, the `Ctrl+.` code actions palette
+  (multi-server prefixes, own-diagnostics context, resolve/executeCommand,
+  organize imports/fix all, `lspCodeActionsOnSave`), Format Document/Selection
+  and external `formatters` with `formatOnSave`, inlay hints (opt-in via
+  `inlayHints`/`inlayHintsByLanguage`/per-server, resolve, refresh, inline
+  rendering and mapping avoidance), `lspEnabled`, and an expanded editor
+  right-click menu with caret placement. T7-07/T7-08 completed;
+  T7-09/T7-11/T7-10/T7-12/T7-17 complete; T7-13..T7-16 complete;
+  T7-01..T7-06 signed off; remaining: server operations (restart/show log),
+  Language Tools catalog, Outline and Markdown preview
 - **P7** DAP debugger (T8): launch/attach, breakpoints, stepping, call stack,
   variables/watch/evaluate, disassembly/registers
 - **P8** themes, appearance, welcome/help/update (T9): 22 bundled ttt themes +

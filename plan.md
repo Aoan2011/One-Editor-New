@@ -1426,8 +1426,14 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   诊断 UX：行内下划线范围标记、Problems 按文件分组计数与未打开文件 workspace diagnostics、hover 诊断优先、状态栏计数
   点击打开 Problems、关闭文件清理；T7-12 References 合并去重/10s 共享超时/部分失败保留成功；T7-17 Hover 综合：鼠标
   hoverDelay 与 lspHover 开关、诊断优先于多服务器文档、Markdown 渲染；T7-18 的 lspHover/lspHoverDelay 设置已落地）。
-  T7-13..T7-16、T7-18（余项）..T7-22 待后续批次。另附输入卡顿性能修复（git 基线缓存、gutter diff 防抖、MetadataStamp
-  免 spawn git）。
+  第五批已落地（T7-13 Rename：F2 跨文件重命名、workspace edits 应用到未打开文件、lspSaveOnRename；T7-14 Code
+  Actions：Ctrl+. 交互菜单、多服务器前缀与 primary 所有权、只发送自身诊断、source.organizeImports/source.fixAll、
+  lspCodeActionsOnSave；T7-15 格式化：LSP Format Document/Selection、formatOnSave、外部 formatter（按语言/扩展名、
+  stdin/stdout、占位符参数、5s 超时、空输出拒绝、失败通知、外部优先回退 LSP）；T7-16 Inlay Hints：默认关闭、
+  inlayHints/inlayHintsByLanguage/server inlayHints 覆盖、resolve tooltip、refresh、行内渲染与光标/复制/鼠标映射避让；
+  lspEnabled/lspSaveOnRename/lspCodeActionsOnSave 设置与工作区 overlay 同步落地；编辑器右键菜单新增上述 LSP 操作、
+  Format/Transform 子菜单，右键点击先定位光标并保留已有选区）。T7-18（余项 Restart Server/Show Log/notify/崩溃恢复）、
+  T7-19..T7-22 待后续批次。另附输入卡顿性能修复（git 基线缓存、gutter diff 防抖、MetadataStamp 免 spawn git）。
 
 #### P6 第一批：语法注册表、语言模式选择器与 LSP 协议层
 
@@ -1603,6 +1609,74 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   `go test ./internal/config`、目标 app 回归（gopls 集成、多服务器、Problems/Output、References、语言选择器、状态栏
   LSP、Diff 回归）与 `go build ./...`、`go vet`、`gofmt -l` 通过；全量 app 测试结果见 `.workbuddy` 日志（Windows
   TempDir 清理竞态单独复跑确认）。
+
+### P6 第五批：重命名、Code Actions、格式化与 Inlay Hints（T7-13..T7-16）
+
+- **配置（`internal/config`）**：新增 `tools.go`：`FormatterConfig{Language,Extensions,Command,Args,Env}` 与
+  `Settings.FormatterFor(lang,path)`（语言小写 trim、扩展名小写加点去重、去空命令；返回克隆）；Settings 新增
+  `lspEnabled`（默认 true，`LSPEnabledOn()`）、`lspSaveOnRename`（默认 false，`LSPSaveOnRenameOn()`）、
+  `lspCodeActionsOnSave`（去空去重，`CodeActionsOnSaveKinds()`）、`formatOnSave`、`formatters`、`inlayHints`、
+  `inlayHintsByLanguage`（空语言键丢弃、小写）；`LSPServerConfig.InlayHints *bool`；`InlayHintsOn(lang)`/
+  `InlayHintsForServer(lang,id)` 优先级为服务器覆盖 > 按语言 > 全局。工作区 overlay/save/diff 支持全部新键：
+  formatters 整体替换，inlayHintsByLanguage 合并覆盖，清空 formatters 写 `"formatters": []` 以覆盖用户基线，
+  与用户基线相同的 false 布尔值省略；`schema_test` 排除新键。
+- **LSP 补充（`internal/lsp`）**：`RuneCol(line, utf16Col)`（UTF-16 列→rune 列）；`ServerCapabilities.CodeActionResolve()`；
+  `parseCodeActions` 复用并新增 `CodeActionResolve`、`ExecuteCommand`、`workspaceEditToWire`。
+- **Workspace Edit（`internal/app/workspace_edit.go`）**：`applyWorkspaceEdit` 支持 `documentChanges`
+  （create/rename/delete 文件操作）与 `changes`，文本编辑按 UTF-16→rune clamp；开放标签走 `editor.Edit` 单撤销步并
+  `afterEdit`，未打开文件 Load→ApplyEdits→Save；先准备与校验未打开文件，再应用开放标签，再写盘，最后
+  refreshTree/refreshGit；`saveTabQuiet` 仅保存脏标签并更新 mtime/diskChanged/语言、发送 didSave，不弹 toast 且不跑
+  save hooks；`workspaceEditSummary` 记录 Files/Open/Written/Created/Renamed/Deleted/SavedTabs。
+- **重命名（`rename.go`）**：`editor.rename` / F2 弹出输入框（初始值为光标处标识符），空名/未改名守卫；10s
+  `textDocument/rename` 异步请求，seq 与标签存活校验；应用 workspace edit，`lspSaveOnRename` 控制是否静默保存
+  被修改的开放标签；空编辑/无变化/服务端失败 toast + 日志；成功 toast `Renamed to <new>: N file(s) updated`。
+  服务器发起的 `workspace/applyEdit` 也走同一路径（非 primary 拒绝并 warn，UI 线程应用，5s 回执等待）。
+- **Code Actions（`codeactions.go`）**：`editor.codeActions`（Ctrl+.）打开交互 palette（多服务器项带 `[lang:id]`
+  前缀，preferred 稳定排前，Detail 显示 kind/preferred）；请求时每个服务器只收到其自身 source 且与当前范围重叠的
+  诊断；`editor.organizeImports`/`editor.fixAll` 通过 `source.organizeImports`/`source.fixAll` 直接执行；
+  `lspCodeActionsOnSave` 在保存时按 kind 过滤请求（triggerKind=2、跳过非 primary 并日志）；支持
+  `codeAction/resolve`（5s 异步、版本/序号校验）与命令型动作 `workspace/executeCommand`；非 primary 的 workspace
+  edit 拒绝并 toast `Ignored workspace edit from non-primary server ...`；过期版本提示重新打开菜单；执行成功 toast
+  `Applied: <Title>`。
+- **格式化（`formatting.go`）**：`editor.formatDocument`/`editor.formatSelection`（空选区提示）/`editor.formatExternal`；
+  `beginFormat` 统一驱动：非 selection 且匹配外部 formatter 时优先外部，否则 LSP；外部 formatter 通过 stdin→stdout，
+  Args 展开 `{file}`/`{dir}`/`{workspace}`，工作目录为文件目录，Env 追加环境变量，默认 5s 超时
+  （`formatterTimeoutOr`/App.formatterTimeout 可注入），空白 stdout 拒绝为 `formatter produced empty output`，
+  非零退出带截断 stderr，失败写日志+toast；非 external-only 失败且 primary 支持 formatting 时回退 LSP 并 toast
+  `External formatter failed; falling back to LSP`；成功归一 BOM/CRLF，整文相同则 `Already formatted`，否则整文
+  单撤销步；`formatOnSave` 与 `lspCodeActionsOnSave` 由 `runOnSaveHooks` 在 `afterSave` 中依次执行（无 formatOnSave
+  时先静默保存 code action 编辑）。
+- **Inlay Hints（`inlay.go` / `draw_editor.go` / `wrap.go`）**：默认关闭；`lspOpen` 开头受 `lspEnabled` 控制；
+  `requestInlayHints` 按 `InlayHintsForServer` 过滤 alive+enabled+`inlayHint` 能力服务器，请求全文范围（3s），
+  过滤空 label/负行、按 `serverKey|line|char|label` 去重、上限 500，seq/tabOpen/version 过期丢弃；
+  `inlayHint/resolve` 支持 Tooltip/有 Data 且能力开启时 2s 异步解析并校验序号/位置/label；处理
+  `workspace/inlayHint/refresh` 按语言刷新；非 wrap 模式在 rune 前/行尾用 PopupMuted 斜体绘制并裁剪，记录
+  `geom.inlayHints` 命中矩形；光标位于提示位置时隐藏且不占宽；`bufferScreenPos`/`bufferPosAt`/`ensureVisible`
+  避让提示宽度；hover 命中提示时直接展示 tooltip 不请求 LSP；关闭标签/切语言清空 hints 并自增 seq。
+- **右键菜单（`contextmenu.go` / `mouse.go`）**：编辑器右键菜单扩展为 Cut/Copy/Paste/Select All、Go to Definition、
+  Find All References、Rename Symbol…、Show Code Actions…、Organize Imports、Fix All、Format 子菜单（Document/
+  Selection/with External Formatter）、Toggle Line Comment、Transform 子菜单（Uppercase/Lowercase/Sort Lines
+  Ascending/Unique Lines/Trim Trailing Whitespace）、Find…/Find and Replace…/Go to Line…/Command Palette；右键先
+  将光标定位到点击单元格，若点击落在现有选区内则保留选区（Copy/Format Selection 可用）。菜单高度 22 行适配
+  24 行终端。
+- **测试**：`internal/config/tools_test.go`（默认值、加载归一化、FormatterFor 语言/扩展名、inlay 优先级、工作区
+  overlay/保存差分）；扩展 `TestHelperAppLSPProcess` 支持 rename/formatting/rangeFormatting/codeAction/
+  codeAction-resolve/executeCommand/inlayHint/inlayHint-resolve 及 refresh、自身诊断来源校验与失败注入；新增
+  `p6_edit_format_inlay_test.go`、`p6_context_menu_test.go`：
+  * `TestLSPRenameAcrossOpenAndUnopenedFilesAndSaveOnRename`：跨开放/未打开文件重命名、未开 saveOnRename 时脏
+    缓冲且磁盘不变、开启后全部保存、未改名与服务端失败提示。
+  * `TestLSPCodeActionsInteractiveResolveOwnershipAndSave`：双服务器 palette 前缀与 preferred 排序、只发送自身
+    诊断、Quickfix/Resolved Action/Command 执行、非 primary edit 拒绝、organizeImports/fixAll 与 codeActionsOnSave。
+  * `TestLSPFormattingSelectionAndFormatOnSave`：LSP 整文/选区格式化与 formatOnSave。
+  * `TestExternalFormatterSuccessArgsEmptyFailureAndTimeout`：占位符参数、stdin/stdout、空输出拒绝、外部专用失败、
+    超时、失败回退 LSP。
+  * `TestInlayHintsOffByDefaultRenderMappingTooltipRefreshAndClose`、`TestInlayHintsByLanguageAndServerOverride`、
+    `TestExternalFormatterMissingAndLSPDisabled`：默认关闭、resolve tooltip、渲染命中与坐标映射避让、光标隐藏、
+    保存触发 refresh、关闭清理、按语言/服务器覆盖、无 formatter 提示、lspEnabled=false 不启动服务器。
+  * `TestEditorContextMenuLSPActionsCaretPlacementAndSubmenus`：菜单项/子菜单、右键定位光标、选区保留/折叠、
+    菜单项触发命令。
+  `go vet ./...`、`go test ./internal/config ./internal/lsp`、全量 `internal/app` 回归日志见 `.workbuddy`
+  （`vet-batch5.log`/`unit-batch5.log`/`app-full-batch5.log`）。
 
 ### P7 调试器 DAP（T8）
 
@@ -1851,12 +1925,12 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 | T7-10 | 诊断 UX：行内 squiggle 范围标记、Problems 面板分组计数、hover 内诊断、状态栏错误/警告计数、文件关闭清理、未打开文件 workspace diagnostics、多服务器合并 | 完成（P6 第四批：行内诊断范围下划线着色（多行/单字符/最严重级别）、Problems 按文件分组计数头与 `(workspace)` 未打开文件条目、悬停诊断优先于多服务器文档、gutter 符号与状态栏计数且计数可点击打开 Problems、关闭文件清空标签与无共享 per-server 诊断/workspace previous id、`workspace/diagnostic` 拉取（10s/resultId unchanged/refresh）与 `diagnosticProvider` 能力判断、多服务器 provider 顺序合并去重） | P6 | 多服务器诊断合并快照 |
 | T7-11 | 导航：F12 定义、Shift+F12/Ctrl+L I 实现、Ctrl+L T 类型定义、多结果下拉选择、grace period 等待主服务器、延迟回复丢弃 | 完成（P6 第二批 + 第三批：definition/implementation/typeDefinition 全部走 `DefinitionLocations`/`Implementation`/`TypeDefinition`，所有服务器结果按 order 合并去重，单结果直跳 line/col、多结果 `LocationPicker` 下拉（键盘+鼠标、相对路径+预览、去重）、`queryLSPClients` + providerGracePeriod 等待主服务器并丢弃晚到回复、`navSeq` 过期丢弃、注册 `editor.goToImplementation`/`editor.goToTypeDefinition`、双假服务器 grace 回退测试） | P6 | 多目标下拉测试 |
 | T7-12 | 引用：Ctrl+L R Find All References、References 面板、合并去重、10s 共享超时、部分失败保留成功结果 | 完成（P6 第四批：References 面板与快捷键已有；`requestReferences` 聚合全部服务器、10s 共享超时且可注入、按 provider 顺序合并后在 `applyReferences` 按绝对路径+line+col 去重、部分失败保留成功结果、全部 Dropped 报 deadline exceeded；假服务器部分失败/去重/超时测试） | P6 | 假服务器超时/失败测试 |
-| T7-13 | 重命名：F2 跨文件重命名、workspace edits 应用到未打开文件、saveOnRename、冲突/失败提示 | 无 | P6 | 多文件编辑夹具 |
-| T7-14 | Code Actions：Ctrl+. 交互选择、多服务器前缀、只发送自身诊断、source.organizeImports、source.fixAll、codeActionsOnSave、保存时动作、primary 所有权 | 无 | P6 | 假服务器 code action 测试 |
-| T7-15 | 格式化：LSP Format Document（Ctrl+L E）/Format Selection（Ctrl+L S）、formatOnSave、外部 formatter（按扩展名、stdin/stdout、{file}、5s 超时、空输出拒绝、失败通知）、外部优先回退 LSP | 无 | P6 | 外部 formatter 夹具（含超时/空输出） |
-| T7-16 | Inlay Hints：默认关闭、inlayHints/inlayHintsByLanguage/全局覆盖、resolve tooltip、refresh 请求、行内渲染与光标/复制避让 | 无 | P6 | 假服务器 inlay 测试 |
+| T7-13 | 重命名：F2 跨文件重命名、workspace edits 应用到未打开文件、saveOnRename、冲突/失败提示 | 完成（P6 第五批：`editor.rename`/F2 输入框默认光标处标识符、10s `textDocument/rename`、seq/标签校验、`applyWorkspaceEdit`（UTF-16→rune、开放标签单撤销步、未打开文件 Load/ApplyEdits/Save、documentChanges create/rename/delete）、`lspSaveOnRename` 静默保存、空编辑/无变化/失败提示与成功文件计数 toast、服务器 `workspace/applyEdit` 同一路径且非 primary 拒绝） | P6 | 多文件编辑夹具 |
+| T7-14 | Code Actions：Ctrl+. 交互选择、多服务器前缀、只发送自身诊断、source.organizeImports、source.fixAll、codeActionsOnSave、保存时动作、primary 所有权 | 完成（P6 第五批：`editor.codeActions` Ctrl+. palette（多服务器 label 前缀、preferred 排前、kind detail）、只发送自身 source 且与范围重叠诊断、`organizeImports`/`fixAll` source actions、`codeAction/resolve` 5s 异步与版本过期提示、`workspace/executeCommand`、`lspCodeActionsOnSave` triggerKind=2 保存时按 kind 过滤、非 primary workspace edit 拒绝并 toast；双假服务器测试） | P6 | 假服务器 code action 测试 |
+| T7-15 | 格式化：LSP Format Document（Ctrl+L E）/Format Selection（Ctrl+L S）、formatOnSave、外部 formatter（按扩展名、stdin/stdout、{file}、5s 超时、空输出拒绝、失败通知）、外部优先回退 LSP | 完成（P6 第五批：`editor.formatDocument`/`formatSelection`/`formatExternal`、LSP formatting/rangeFormatting 整文单撤销步、`formatOnSave` 保存钩子；`formatters` 配置按语言/扩展名匹配、stdin/stdout、`{file}`/`{dir}`/`{workspace}` 参数展开、5s 超时可注入、空输出拒绝、非零退出 stderr 日志+toast、非外部专用失败回退 LSP；测试假 formatter 覆盖） | P6 | 外部 formatter 夹具（含超时/空输出） |
+| T7-16 | Inlay Hints：默认关闭、inlayHints/inlayHintsByLanguage/全局覆盖、resolve tooltip、refresh 请求、行内渲染与光标/复制避让 | 完成（P6 第五批：默认关闭、`inlayHints`/`inlayHintsByLanguage`/server `inlayHints` 优先级、`textDocument/inlayHint` 3s 超时去重上限 500、`inlayHint/resolve` 2s tooltip、`workspace/inlayHint/refresh` 刷新、非 wrap 行内斜体渲染+命中矩形、光标隐藏不占宽、`bufferScreenPos`/`bufferPosAt`/ensureVisible 避让、hover 直接显示 tooltip、关闭/切语言清理；假服务器测试） | P6 | 假服务器 inlay 测试 |
 | T7-17 | Hover 综合：Ctrl+K I、鼠标 hoverDelay 开关、优先级（诊断/调试值 > LSP 多服务器）、保持服务器顺序、markdown 渲染 | 完成（P6 第四批：Ctrl+K I、鼠标 hoverDelay（默认 300ms/0..5000ms）与 `lspHover` 开关（均工作区可覆盖）、悬停单元格延迟调度与点击/修饰键取消、诊断（按严重度）优先于多服务器 LSP 文档并按 provider 顺序合并、`hoverSeq` 过期丢弃、Markdown 标题/引用/列表/强调/代码/链接清理折行；调试值优先级待 P7 DAP 接入） | P6 | 综合 hover 快照 |
-| T7-18 | 服务器运维：LSP: Restart Server、Show Server Log、LSP 指示、notifyAvailability/notifyMissingServer、lsp.enabled、崩溃/断连恢复、lsp.hover/providerGracePeriod/hoverDelay/saveOnRename/codeActionsOnSave 设置 | 部分（P6 第四批已落地 `lspHover`/`lspHoverDelay` 设置与既有 `lspProviderGracePeriod`/LSP 指示/日志通道；Restart Server、Show Server Log 命令、notifyAvailability/Missing、lsp.enabled、崩溃恢复、saveOnRename/codeActionsOnSave 待后续） | P6 | 重启后功能恢复测试 |
+| T7-18 | 服务器运维：LSP: Restart Server、Show Server Log、LSP 指示、notifyAvailability/notifyMissingServer、lsp.enabled、崩溃/断连恢复、lsp.hover/providerGracePeriod/hoverDelay/saveOnRename/codeActionsOnSave 设置 | 部分（P6 第四批：`lspHover`/`lspHoverDelay` 设置、既有 `lspProviderGracePeriod`/LSP 指示/日志通道；P6 第五批：`lspEnabled`（默认开，关闭时不启动服务器）、`lspSaveOnRename`、`lspCodeActionsOnSave` 设置与工作区 overlay；Restart Server/Show Server Log 命令、notifyAvailability/Missing、崩溃恢复待后续） | P6 | 重启后功能恢复测试 |
 | T7-19 | Language Tools 目录：23+ LSP 服务器配置与启用、detected/Not found/安装链接、languages 扩展名映射、rootMarkers、initializationOptions/settings、inlayHints、overrides；formatter/debug adapter 目录入口 | 无（仅 gopls 内置） | P6 | 目录数据校验 + 启用写 settings |
 | T7-20 | Outline 侧栏：多服务器 documentSymbol 合并去重、父子与源码排序、点击跳转、刷新、与命令面板联动 | 无 | P6 | 假服务器符号树测试 |
 | T7-21 | Markdown 预览：同标签切换、未保存内容实时渲染、滚动/选择/复制/折叠 details、rememberViewState 跨重启默认、wrapWidth、源视图光标/滚动/选区/撤销保留、搜索跳转强制源视图且不改记忆、图片按终端图形协议支持 | 无 | P6 | 预览/源切换状态测试 |
@@ -1939,7 +2013,7 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 | T11-09 | 对齐验收门禁：§12 全部编号勾选、自动化测试优先、手工冒烟脚本编号化、未勾选不得发 v1.0 | 无 | P10 | 验收看板/清单 |
 | T11-10 | 文档与社区：README、截图/GIF、插件作者指南与 API 参考、快捷键帮助、ttt 对照文档 | 部分 | P10 | 文档站/README 完整 |
 
-### 12.12 当前已完成资产对照（P0–P6 第四批）
+### 12.12 当前已完成资产对照（P0–P6 第五批）
 
 - `已有`：`core`/`editor` 文档模型、撤销、选区、智能括号配对、CRLF/BOM 原子保存（T1-01/T1-02 等基础）；
   `internal/search`（rg + Go 回退）与工作区实时 grep 浮层（T4-01 原型）；`editor` 查找替换原语；
@@ -2008,6 +2082,18 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   Hover 诊断优先 + 多服务器文档按序合并 + Markdown 清理、`lspHover`/`lspHoverDelay` 设置与鼠标延迟 hover；
   References 10s 共享超时、去重、部分失败保留成功；`p6_diag_hover_refs_test.go` 假服务器测试覆盖。余项：T7-13..T7-16、
   T7-18 其余运维项、T7-19..T7-22 待后续批次。
+- P6 第五批（T7-13..T7-16 完成，T7-18 部分）：`config/tools.go`（`FormatterConfig`/`FormatterFor`、`lspEnabled`、
+  `lspSaveOnRename`、`lspCodeActionsOnSave`、`formatOnSave`、`formatters`、`inlayHints`、`inlayHintsByLanguage`、
+  server `inlayHints` 优先级与工作区 overlay/差分）；`lsp` `RuneCol`/`CodeActionResolve`/`CodeActionResolve` 方法/
+  `ExecuteCommand`/`workspaceEditToWire`；`workspace_edit.go`（WorkspaceEdit 跨开放/未打开文件应用、documentChanges
+  create/rename/delete、`saveTabQuiet`、服务器 `workspace/applyEdit` 统一路径）；`rename.go`（F2 Rename Symbol）；
+  `codeactions.go`（Ctrl+. 多服务器 palette、自身诊断过滤、organizeImports/fixAll、codeAction/resolve、
+  executeCommand、codeActionsOnSave、primary 编辑所有权）；`formatting.go`（LSP 整文/选区格式化、外部 formatter
+  参数展开/stdin-stdout/超时/空输出拒绝/回退 LSP、formatOnSave）；`inlay.go` + `draw_editor.go`/`wrap.go`/`render.go`
+  （默认关闭、按语言/服务器开关、resolve tooltip、refresh、行内渲染/命中/坐标映射避让/光标隐藏/hover tooltip）；
+  `registry.go` 7 个命令；编辑器右键菜单新增 LSP/Format/Transform 分组与右键定位光标；`config/tools_test.go`、
+  `p6_edit_format_inlay_test.go`、`p6_context_menu_test.go` 及 `TestHelperAppLSPProcess` 协议分支测试。余项：T7-18
+  其余运维项、T7-19..T7-22 待后续批次。
 - 迁移提示：P2 起把 `internal/app` 中硬编码的 LazyVim/Neovim 式交互（leader/which-key/grep 浮层等）替换为
   §6.3 默认键位 + `ttt` 键位预设；已提交的查找替换原语与搜索服务分别在 T1-13/T4 中复用；P1 夹具插件持续作为回归基线。
 
