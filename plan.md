@@ -1215,6 +1215,141 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 - GitHub PR 评审（CLI URL / URL+本地目录、Changes 面板、diff、PR 打开/关闭、永久链接、认证/错误提示）。
 - Jujutsu：自动检测、单区 Changes、jj commit/restore/undo、历史/change id/bookmarks、gutter/diff 基线、
   不支持的 Git 操作禁用；SCM provider 抽象（Baseline/Change/History/Revision/Committer/Discarder）。
+- **P5 状态**：T6-01..T6-13 已实现并完成测试（见下方三批记录与 §12.6 矩阵）；T6-14..T6-17（GitHub PR 评审、
+  永久链接与认证、Jujutsu、SCM 提供者抽象）待后续批次。
+
+#### P5 第一批：SCM 内核、Changes 面板、gutter 与 Blame
+
+- **Git SCM 内核（`internal/git/scm.go`）**：`RepoRoot`/`HasHead`/`Head`/`ShortHead`、`Changes`（`Change{Path,
+  OrigPath, X, Y, Code, Staged, Unstaged, Untracked, Unmerged}`，porcelain v1 `-z --untracked-files=all`）、
+  `IsUnmergedPath`、`Stage`/`Unstage`/`StageAll`/`UnstageAll`（unborn 仓库也可用）、`DiscardPath`（未跟踪删除、
+  已跟踪恢复 index 版本）、`CreateCommit`（空消息拒绝）、`Log(dir, limit, skip)` 分页（短哈希/作者/邮箱/时间/父/
+  主题）、`CommitFiles`/`CommitDiff`/`FirstParent`、`ShowIndex`/`ShowRef`/`FileAt`（index/HEAD/任意提交基线）、
+  `CreateBranch`、`Pull`/`Push`/`Fetch`（`classifyNet` 规范化输出，`IsAuthFailure` 识别认证/权限/限流错误）、
+  `RemoteURL`、`Blame`（作者/邮箱/时间/摘要/哈希）、`RelativeTime`（just now / N days ago 等）、`MetadataStamp`
+  （index、HEAD、FETCH_HEAD、packed-refs、logs/HEAD 及 refs/logs 遍历的大小+mtime 戳）。
+- **Diff 模型（`internal/git/diff.go`）**：`DiffText(old, new)` 产出 `DiffRow{Kind: DiffEqual/DiffAdd/DiffDelete,
+  OldNo, NewNo, OldText, NewText}` 的统一行序列；`DiffStats`、`CollapseDiff(full, context)`（把连续未变行折叠为
+  `DiffGap{FullStart, FullEnd, Gap}` 缺口行，首尾同样折叠）、`SplitRows`（左右配对，缺口/空行占位对齐）、
+  `HunkStarts`、`Similarity`；`LineDiff`/`DiffLines` 保留给编辑器 gutter。
+- **结构化配置与主题**：`config/scm.go` 增加 `editor`（`diffMode` split/unified、`diffContext` changes/full、
+  `diffWordWrap`、`diffHighContrast`、`diffEmphasizeCollapsedRows`、`diffSigns`、`diffSignsColor`、`diffGutterHighlight`、
+  `diffColorGutterNumbers`、`diffScrollbarGitMarks`、`gitGutter`、`scrollbarGitMarks`、`mergeConflictView` text/
+  two-column/three-column、`mergeToolbarPosition` top-left/top-right/bottom-left/bottom-right）、`explorer`（`gitStatusColors`、
+  `dimStagedGitColors`、`showHidden`、`showGitIgnored`、`autoReveal`、`compactFolders`、`useTrash`）、`git`
+  （`fileView` list/tree、`pollInterval` 秒）、`scm`（`providers`，`ProviderEnabled` 语义）；默认值函数与指针可空
+  布尔（默认 true）保持 ttt 语义；schema 新增对应键 + `schema_test` 归类 nestedKeys；工作区 overlay 支持 `editor`/
+  `explorer`/`git`/`scm` 逐字段合并；`theme.go` 新增 `GitConflict`、Diff/合并/Blame 令牌（`DiffAddedBg`/
+  `DiffRemovedBg`/`DiffAddedFg`/`DiffRemovedFg`/`DiffAddedGutterBg`/`DiffRemovedGutterBg`/`DiffAddedSign`/
+  `DiffRemovedSign`/`DiffGap`/`DiffGapEmph`/`DiffHunkHeader`/`DiffCurrent*`/`DiffIncoming*`/`Blame`/`BlameAuthor`）
+  与 `blendHex` 线性混色。
+- **Source Control 面板（`changes.go`/`changes_draw.go`/`workbench_shell.go`）**：`changeModel()` 生成行模型：
+  每仓库分组（多根独立、等待同步/加载显示）、仓库级提交框（每仓库独立 `commitMsgs`/`commitCursors`）、Staged /
+  Changes 两组（始终显示标题与计数、折叠状态 `changeCollapsed` 持久化）、文件行（`list` 平铺 / `tree` 目录树
+  `changeTreeOpen` 记住展开，文件夹聚合后代）、最近 10 条提交（`Load older commits` 行分页，不自动加载，
+  HEAD 变化重算）、冲突标记提示。提交框：Enter 提交 staged（空消息提示且保持焦点），Up/Down 翻阅历史提交消息
+  （跨页时自动 `loadOlderCommits`，到最旧边界停住），编辑消息后停止循环并记住原稿，提交成功后清空并刷新；
+  另一仓库有 staged 时给提示。暂存/取消暂存：Space/按钮/右键、目录批量、`a` 全部暂存、`u` 全部取消；未合并文件
+  暂存需输入 `y` 确认；丢弃：`d` 行/目录、`D` 当前仓库 Changes 全部、✕ 按钮、右键，均二次确认（未跟踪删除、
+  已跟踪恢复，unmerged 跳过）。远端与分支：Pull/Push/Sync/New Branch…/Refresh、每组与侧栏标题 `⋮` 菜单、
+  命令面板 `git.*`、成功/失败 toast 与认证错误提示、同步后重载相关标签与历史；`?` 帮助浮层。键盘 j/k/Up/Down/
+  PgUp/PgDn/Home/End、Enter/Space、←/→ 折叠展开、Tab 焦点在提交框/列表、鼠标点击/双击/右键/按钮命中矩形。
+- **仓库监听与 gutter/Blame/Explorer**：`workspace.go` 每根 `rootGitState{branch, head, isGit, entries, changes,
+  commits, historyLoaded, historyDone, stamp}`，`refreshGitWith` 同步、`refreshGitAsync` 异步、`applyActiveGitState`
+  让多根状态随活动标签切换；`gitTick` 每秒检查 `MetadataStamp` 变化立即异步刷新，可见 Changes 侧栏或 diff 标签时
+  另按 `git.pollInterval` 轮询工作区；HEAD 变化时重置并重载历史。`updateGitDiff` 采用 index 基线：未跟踪全加、
+  unmerged 对 HEAD、其他 `ShowIndex` 回退 `ShowRef HEAD`，暂存后工作树==index 自动清空 gutter 标记，编辑后即时
+  重算。编辑器 gutter 受 `gitGutter` 控制；右侧 1 列滚动条（可点击跳转/拖动轨道）在 `scrollbarGitMarks` 下用
+  1/8 子格方块绘制 add/modify/delete 标记并记录 `editorScrollMarks`（点击标记跳行）。Explorer 行按
+  `explorerGitStatus` 着色（M/A/U/D/R/! → 语义色，文件夹取优先级最高的后代状态，`dimStaged` 临时变暗），文件仍
+  保留徽标列；`blame.go` 按 root/路径/行缓存并异步调用 `git blame`（>2MB 跳过），状态栏在当前文件标签后显示
+  作者 · 相对时间 · 提交摘要，光标移动刷新。
+- **测试**：`internal/git/scm_test.go`（stage/unstage/discard/commit、空提交/空消息、分页、提交文件与 diff、
+  ShowIndex/ShowRef、分支、blame、metadata stamp、认证错误识别、diff 文本/折叠/分割/hunk/统计/相对时间）；
+  `internal/app/p5_changes_test.go`（Changes 面板渲染与暂存全流程、提交框、丢弃确认与 unmerged 跳过、gutter index
+  基线/滚动条标记/Blame、历史分页与提交框翻阅、轮询检测外部修改、本地 bare remote 远端操作与认证错误、Explorer
+  状态色与 dimStaged、目录级操作）；旧 `p2c_test.go`/`p3b_test.go` 适配新行模型。
+
+#### P5 第二批：Diff 视图、Current Changes 与提交详情
+
+- **Diff 标签与模型（`diffview.go`）**：`Tab.Diff *diffState` 表示四类视图：`diffWorktree`（工作树—index，标签
+  `name (diff)`，附着在文件自身标签上、可编辑并可随时关闭）、`diffStaged`（index 内容独立标签 `name (staged)`，
+  与 `(diff)` 可并存）、`diffCommit`（只读提交详情）、`diffCurrentChanges`（只读 Current Changes 聚合）。每文件
+  `diffFile` 保存 base/cur、统一 diff 行、二进制/缺失标记、`expanded` 缺口集合、`collapsed` 折叠与两侧独立的
+  语法高亮器；`refreshDiffData` 重建数据同时保留每文件 UI 状态；`ensureDiff` 生成缓存显示模型 `displayRow`
+  （meta 头、工具条、文件头、缺口、diff 行、二进制提示）与 `diffControl` 列表（Collapse all、Expand all、文件头、
+  缺口），支持每标签覆盖 layout/context/wordWrap/highContrast 与全局设置/上下文行数。
+- **渲染（`diffdraw.go`）**：Unified：旧/新双行号栏、`+`/`−` 符号或 legacy 竖条（`diffSigns`/`diffSignsColor`）、
+  `diffGutterHighlight` 行号/gutter 底色、`diffColorGutterNumbers`、高对比语义前景、语法 Span 叠加 diff 底色、
+  当前行标记、搜索命中（当前项加粗下划线）；Split：左右两栏 + 分隔线、各自语法高亮、等宽换行（`wrapDiffRuneRanges`
+  按显示宽度切段，两侧行高取最大并补齐）、可编辑侧光标位置；`diffEmphasizeCollapsedRows` 强化缺口；折行/滚动条
+  列（滑块 + `diffScrollbarGitMarks` 1/8 子格变更标记并记录可点击 `scrollMarks`）；几何 `rowRects`/`hitControls`/
+  `splitX`/`scrollRect`/`cursorX/Y` 供鼠标与终端光标使用。
+- **编辑、导航与查找（`diffkeys.go`）**：可编辑 diff 的新侧直接编辑真实缓冲区（删除行只读并提示），在缺口行输入
+  会先展开再落键；保存/重载/暂存后自动重算 diff；切换行/分屏/保存/恢复已处理。方向键/PgUp/PgDn/Home/End 移动
+  显示行并同步缓冲区光标（split 左栏聚焦时只读导航，点击左栏或越界提示）；只读标签 Tab/Shift+Tab 循环控件、
+  Enter/Space 激活（Collapse all / Expand all / 文件头折叠 / 缺口展开）、Esc 清除选择、j/k/h/l 行/文件导航；
+  `diff.nextChange`/`prevChange`（跨缺口与增删行）、`nextFile`/`prevFile`；查找条在 diff 标签内搜索两侧
+  （`diffSearchFiles` 支持大小写/正则等 FindOptions），双侧匹配高亮、跳转保持两侧行号映射，替换在 diff 中禁用
+  并提示；鼠标命中：控件按下、文件头折叠、缺口展开、行选择、左/右栏聚焦、滚动条标记跳转。
+- **聚合视图、提交详情与命令**：`openCurrentChanges` 以 HEAD 为基线聚合全部未提交文件（重命名、未跟踪、删除、
+  缺失/二进制处理）；`openCommitDetailsView` 打开 `Commit <short>` 只读标签，meta 头为 `hash  author · subject`，
+  文件头带状态与 `+n −n` 统计，可折叠/展开缺口并支持工具条/控件/键盘/鼠标导航；`toggleInlineDiff` 在文件标签
+  上开关 `(diff)`；`openFileFromDiff`/`diff.open`/`diff.currentChanges` 等命令、View 菜单条目、Options →
+  `Diff Views`（Layout/Context 单选 + Word Wrap/High Contrast/Emphasize/Gutter Highlight/Signs/Colored Signs/
+  Color Numbers/Diff Scrollbar Marks + Merge Conflict View/Toolbar Position 子菜单）与 `Git Files`（List/Tree、
+  Git Gutter、Scrollbar Git Marks、Explorer Git Status Colors、Dim Staged、Poll Interval）菜单，设置变更与
+  标签级开关经 `invalidateDiffViews` 重排全部 diff 标签；命令面板上限 200→500 以容纳新增/插件/动态应用命令。
+- **测试**：`internal/app/p5_diff_test.go`（(diff)/(staged) 标签开关与标题、编辑保存重算、缺口展开与 full/changes
+  切换、在缺口上输入先展开、导航与 Current Changes 聚合、提交详情控件、双侧查找与跳转、语法/高亮/符号/滚动条
+  渲染断言、Diff Options 菜单与内联开关、只读标签控件与鼠标）。
+
+#### P5 第三批：合并冲突编辑器
+
+- **模型与草稿格式（`mergeview.go`）**：`Tab.Merge *mergeState`，`parseMergeLines` 解析 >=7 宽度的冲突标记、
+  可选 `|||||||` base 区与 `ttt:edited-result` 草稿区（`base-lines=N` 定位被搬移的 `%%%%%%%` base 区并恢复
+  base 行）；`mergeBlock` 保存 `current`/`incoming`/`base`、`selCurrent`/`selIncoming`/`neither`/`incomingFirst`/
+  `custom`/`manualEdited`/`reviewed` 与标签；`mergeBlockResult` 规则：未选时 Results 显示 Current，只选一侧取
+  该侧，两侧都选按 `incomingFirst` 顺序拼接，`neither` 为空，`custom` 使用手改结果；`buildPreview` 计算
+  `previewLines` 与每块行区间 `ranges`；`mergeBlockMarkers`/`serializeLines` 写回标记并内嵌 `ttt:edited-result`
+  草稿（含 `base-lines` 与 `%%%%%%%` 原始 base 区，无损往返）；`writeMergeBuffer` 把序列化结果同步到真实文件
+  缓冲区（dirty，普通 Save 保留标记与草稿）；`flushMergeResultEdits` 把 Results 缓冲区手工编辑按前缀/后缀与
+  块边界映射回块/段落，标记 `custom`/`manualEdited`、清 `reviewed`、重建 ranges；`syncMergeResultBuf` 刷新
+  Results 缓冲区并保持光标；`mergeSnapshot`/`pushUndo`/`mergeUndoAction` 每次动作前快照（上限 200）；`mergeReset`
+  回到打开时初始快照（块、段落、预览、区间、cur/focus/滚动）。`openMergeConflict`（Changes 面板 Enter/点击冲突
+  行触发）读文件并打开标签，二进制拒绝并提示，缺少标记提示并以普通文件打开，视图取 `mergeConflictView` 默认
+  （two-column），toast 提示冲突数与视图/工具栏位置。
+- **三视图渲染（`mergedraw.go`）**：工具栏按 `mergeToolbarPosition`（top/bottom × left/right）绘制 `View ▾`/
+  `↶ 重置`/`✓ Finish`/`⋮` 按钮并登记命中。Two Column：上方左右为完整文件投影的 Incoming / Current 面板
+  （普通段+各块替换、冲突块着色、每块首行 gutter 复选框表示是否选中该侧、标题栏 `☑/☐ Incoming <label>` /
+  `Current <label>` 作为全选状态与 Accept All 命中、聚焦面板高亮、自动滚动跟随当前冲突），下方 Results 面板：
+  标题行 `Results`（聚焦显示 `Results*`）、`n/m reviewed`、`◀ 当前/总数 ▶` 切换箭头、`Mark Resolved`/`✓ Resolved`
+  按钮，正文带行号、当前冲突区间底色、可编辑光标。Three Column：Incoming | Results | Current 三栏并排（各自
+  自动滚动、聚焦高亮、分隔线）。Text：内联显示原始区段，冲突行按 current/incoming 着色，标记行上渲染
+  `Accept Current` / `Accept Incoming` 按钮（已选带 ✓），可滚动。仅渲染一条路径，命中信息 `hits`、`srcRects`、
+  `resRect`/`textRect` 记录供鼠标与光标定位。
+- **交互与命令（`mergekeys.go`）**：Results 聚焦时按缓冲区编辑键处理（字符/换行/Tab/退格/删除/选区方向键等，
+  每次编辑前快照、编辑后 `flushMergeResultEdits`，光标移动同步当前冲突）；Incoming/Current 聚焦时 j/k/Up/Down/
+  PgUp/PgDn 切换或滚动，Space/Enter 切换当前块该侧选中；`F6`/`Shift+F6` 在两列（Incoming→Current→Results）
+  或三列（Incoming→Results→Current）间轮转，到边界后交回应用原有 F6 焦点循环；工具栏 View/⋮ 菜单打开
+  Text/Two/Three、Undo、Mark Resolved、Accept Both、Swap Order、Keep Neither、Reset、View 子菜单、Toolbar
+  Position 子菜单、Complete Merge；鼠标支持工具栏按钮、Results 头部箭头与 Mark Resolved、头部 Accept All、
+  内联 Accept 按钮、来源面板点击选块与 gutter 复选框切换、Results 点击定位行列、Text 视图滚动、滚轮按聚焦
+  面板滚动；`editor.undo`/`editor.redo` 经 `undoCommand`/`redoCommand` 路由到合并快照；复制/剪切/粘贴作用于
+  Results 缓冲区并走快照与映射；Save = `mergeSave`（写回带标记/草稿的文件并刷新 git），
+  `mergeFinish`（只把 Results 写入磁盘、保存并 `git.Stage`，清空 `Tab.Merge`，刷新状态与历史）；
+  `mergeAcceptSide`/`mergeToggleSide`/`mergeAcceptAll`（全选侧再按一次变为 Keep Neither）/`mergeSwapOrder`/
+  `mergeKeepNeither`/`mergeMarkResolved`/`mergeReset`/`mergeReviewedCount`；命令 `merge.prevConflict`/
+  `nextConflict`/`acceptCurrent`/`acceptIncoming`/`acceptBoth`/`acceptAllCurrent`/`acceptAllIncoming`/`swapOrder`/
+  `keepNeither`/`markResolved`/`reset`/`finish`/`complete`/`viewText`/`viewTwo`/`viewThree`；Options → Diff Views
+  内 Merge Conflict View / Merge Toolbar Position 子菜单即时生效。
+- **降级**：二进制冲突提示并在普通文件视图处理；无冲突标记文件提示；缺失一侧显示空投影；文件不在工作区报错；
+  `mergeFinish` 仅限合并标签，非合并标签仍走普通保存。
+- **测试**：`internal/app/p5_merge_test.go`（打开默认两列与所见行/计数、Text 内联 Accept 按钮、三列布局顺序、
+  reviewed 计数、Accept All Incoming/Current 全选与再点清除、Finish 保存并暂存后文件与 git 状态、gutter 复选框/
+  Swap Order 顺序/双向选择/Keep Neither/Undo/Reset 与 Undo 反转/Mark Resolved/手改 Results 草稿与 Save 盘上
+  `ttt:edited-result`、重开恢复草稿、Accept 覆盖草稿、无标记与二进制降级、工具栏位置与 F6 轮转、Text 视图重置）。
+
 - 验收：在真实 git 仓库（含多根、冲突、重命名、未跟踪、子目录）与 jj 仓库夹具上跑通；PR 用本地 HTTP 夹具或录制的
   GitHub API 响应测试；T6 编号勾选。
 
@@ -1448,19 +1583,19 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 
 | 编号 | ttt 功能 | 现状 | 阶段 | 验收要点 |
 | --- | --- | --- | --- | --- |
-| T6-01 | 变更面板（Ctrl+K C）：Staged/Changes 分组、文件与目录树、徽标、Space/按钮暂存/取消暂存、a 全部暂存、u 全部取消、目录级操作、帮助 | 部分（仅 branch/status/gutter 原型） | P5 | 真实仓库 staging 全流程 |
-| T6-02 | 丢弃更改：d 文件/目录、D 当前组全部、✕ 按钮、未跟踪删除/已跟踪恢复 HEAD、二次确认、unmerged 跳过 | 无 | P5 | 不可逆操作确认与错误 |
-| T6-03 | 内联提交框：每仓库分组独立、Enter 提交 staged、上下翻阅历史提交消息（分页加载）、编辑后停止循环、提交后清空 | 无 | P5 | 历史消息循环边界测试 |
-| T6-04 | 远端与分支：Pull/Push/Sync/New Branch、Refresh、每组与全局菜单、进行中/成功/失败通知、认证错误提示 | 无 | P5 | 本地 bare remote 集成测试 |
-| T6-05 | 仓库监听与刷新：watch index/HEAD/reflogs/refs、外部或终端操作即时反映、可见时轮询回退、HEAD 变更重载历史、手动刷新强制刷新 | 无 | P5 | watcher + 轮询双路径 |
-| T6-06 | 提交历史：每仓库最近 10 条、Load older commits 分页、不自动加载、HEAD 变刷新、点击打开详情 | 无 | P5 | 分页边界测试 |
-| T6-07 | 提交详情：文件树、逐文件 diff、展开/折叠、上下文缺口、Tab/Shift+Tab 控件选择、Enter/Space 激活、Esc 清除、选择保持 | 无 | P5 | 键盘/鼠标两路径 |
-| T6-08 | 差异视图模型：同标签 `(diff)`/`(staged)`、可编辑保存、实时/保存/重载/暂存后重算、Unified/Split、Changes Only/Full File、上下文缺口 `⋯ N lines ⋯` 展开、语法高亮叠加 diff 背景、+/− 行号颜色、双侧 Find、Word Wrap、High Contrast、Gutter Highlight/Signs/Colored Signs、滚动条 marks、Compact/Extended diff | 无 | P5 | 与 ttt git.md 全部验收点对照 |
-| T6-09 | Diff 导航与聚合：Next/Prev changed file、Next/Prev hunk、Current Changes 聚合视图、Open Changes/Current File/Full File/Show changes only、Toggle Inline Diff、默认布局/上下文/换行/高对比/useSplit/useUnified/useFullFile/useChangesOnly 选项 | 无 | P5 | 命令与 Options 开关均生效 |
-| T6-10 | Git gutter：index 基线、未跟踪全加、unmerged 对 HEAD、staged 后清空、滚动条 1/8 格 marks 可点击、legacy 字形、toggle git gutter/scrollbar marks | 部分（HEAD 基线原型） | P5 | 与暂存状态联动测试 |
-| T6-11 | Explorer git 状态颜色/徽标：M A D R U、文件夹取最关注后代、dimStaged 开关、gitStatusColors 开关 | 部分（徽标原型） | P5 | 颜色映射使用主题语义色 |
-| T6-12 | Git Blame：状态栏当前行作者/相对时间/提交摘要、异步刷新、大文件限流 | 无 | P5 | 光标移动更新时间 |
-| T6-13 | 合并冲突编辑器：Text 内联 Accept Current/Incoming、Two Column/Three Column、Results 可编辑、reviewed 计数、▲/▼ 冲突导航、gutter checkbox、批量接受、Swap Order、Keep Neither、Mark Resolved、Reset、Finish 保存并 stage、`ttt:edited-result` 草稿恢复、工具栏位置、布局默认设置、F6/Space/Undo 行为、缺失版本/二进制/jj 降级 | 无 | P5 | 冲突夹具三视图对照 |
+| T6-01 | 变更面板（Ctrl+K C）：Staged/Changes 分组、文件与目录树、徽标、Space/按钮暂存/取消暂存、a 全部暂存、u 全部取消、目录级操作、帮助 | 完成（P5：多根仓库分组、提交框、Staged/Changes 两组、list/tree、Space/按钮/右键暂存与取消、目录级、a/u、? 帮助） | P5 | 真实仓库 staging 全流程 |
+| T6-02 | 丢弃更改：d 文件/目录、D 当前组全部、✕ 按钮、未跟踪删除/已跟踪恢复 HEAD、二次确认、unmerged 跳过 | 完成（P5：d/D/✕/右键、未跟踪删除、已跟踪恢复、y 二次确认、unmerged 跳过提示） | P5 | 不可逆操作确认与错误 |
+| T6-03 | 内联提交框：每仓库分组独立、Enter 提交 staged、上下翻阅历史提交消息（分页加载）、编辑后停止循环、提交后清空 | 完成（P5：每仓库独立提交框、Enter 提交、空消息保持焦点、上下翻阅历史（分页加载）、编辑后停止循环、提交后清空） | P5 | 历史消息循环边界测试 |
+| T6-04 | 远端与分支：Pull/Push/Sync/New Branch、Refresh、每组与全局菜单、进行中/成功/失败通知、认证错误提示 | 完成（P5：Pull/Push/Sync/New Branch/Refresh、每组与标题菜单、成功/失败/认证错误提示、本地 bare remote 测试） | P5 | 本地 bare remote 集成测试 |
+| T6-05 | 仓库监听与刷新：watch index/HEAD/reflogs/refs、外部或终端操作即时反映、可见时轮询回退、HEAD 变更重载历史、手动刷新强制刷新 | 完成（P5：MetadataStamp 检测 index/HEAD/refs + 可见时按 git.pollInterval 轮询、HEAD 变化重载历史、手动刷新） | P5 | watcher + 轮询双路径 |
+| T6-06 | 提交历史：每仓库最近 10 条、Load older commits 分页、不自动加载、HEAD 变刷新、点击打开详情 | 完成（P5：每仓库最近 10 条、Load older commits 分页、不自动加载、HEAD 变化刷新、点击打开详情） | P5 | 分页边界测试 |
+| T6-07 | 提交详情：文件树、逐文件 diff、展开/折叠、上下文缺口、Tab/Shift+Tab 控件选择、Enter/Space 激活、Esc 清除、选择保持 | 完成（P5：Commit 详情标签、meta 头、文件头/工具条控件、Tab/Shift+Tab/Enter/Space/Esc、折叠与缺口、鼠标） | P5 | 键盘/鼠标两路径 |
+| T6-08 | 差异视图模型：同标签 `(diff)`/`(staged)`、可编辑保存、实时/保存/重载/暂存后重算、Unified/Split、Changes Only/Full File、上下文缺口 `⋯ N lines ⋯` 展开、语法高亮叠加 diff 背景、+/− 行号颜色、双侧 Find、Word Wrap、High Contrast、Gutter Highlight/Signs/Colored Signs、滚动条 marks、Compact/Extended diff | 完成（P5：(diff)/(staged) 可编辑保存重算、Unified/Split、Changes/Full、缺口展开、语法叠加、+/− 行号与符号、双侧 Find、Wrap/High Contrast/Highlight/Signs/Colored/Scrollbar） | P5 | 与 ttt git.md 全部验收点对照 |
+| T6-09 | Diff 导航与聚合：Next/Prev changed file、Next/Prev hunk、Current Changes 聚合视图、Open Changes/Current File/Full File/Show changes only、Toggle Inline Diff、默认布局/上下文/换行/高对比/useSplit/useUnified/useFullFile/useChangesOnly 选项 | 完成（P5：Next/Prev change 与 file、Current Changes 聚合、Open Changes/Show Original/Show changes only/Toggle Inline、Diff Views 与 Git Files 选项菜单） | P5 | 命令与 Options 开关均生效 |
+| T6-10 | Git gutter：index 基线、未跟踪全加、unmerged 对 HEAD、staged 后清空、滚动条 1/8 格 marks 可点击、legacy 字形、toggle git gutter/scrollbar marks | 完成（P5：index 基线、未跟踪全加、unmerged 回退 HEAD、暂存后清空、滚动条 1/8 标记可点击跳转、legacy 字形、两个开关） | P5 | 与暂存状态联动测试 |
+| T6-11 | Explorer git 状态颜色/徽标：M A D R U、文件夹取最关注后代、dimStaged 开关、gitStatusColors 开关 | 完成（P5：M/A/D/R/U/! 语义色、文件夹取最高优先级后代、dimStaged 与 gitStatusColors 开关、文件徽标） | P5 | 颜色映射使用主题语义色 |
+| T6-12 | Git Blame：状态栏当前行作者/相对时间/提交摘要、异步刷新、大文件限流 | 完成（P5：状态栏当前行作者/相对时间/提交摘要、异步刷新与缓存、>2MB 跳过） | P5 | 光标移动更新时间 |
+| T6-13 | 合并冲突编辑器：Text 内联 Accept Current/Incoming、Two Column/Three Column、Results 可编辑、reviewed 计数、▲/▼ 冲突导航、gutter checkbox、批量接受、Swap Order、Keep Neither、Mark Resolved、Reset、Finish 保存并 stage、`ttt:edited-result` 草稿恢复、工具栏位置、布局默认设置、F6/Space/Undo 行为、缺失版本/二进制/jj 降级 | 完成（P5：Text/Two Column/Three Column、Results 可编辑、reviewed 计数与箭头、gutter 复选框、Accept All/Current/Incoming/Both、Swap Order、Keep Neither、Mark Resolved、Reset、Finish+stage、ttt:edited-result 草稿恢复、工具栏位置、布局默认、F6/Space/Undo、二进制/缺失降级） | P5 | 冲突夹具三视图对照 |
 | T6-14 | GitHub PR 评审：CLI PR URL、URL+本地目录、Changes 面板列出 PR 文件、diff 语法高亮、Open PR Diff、Close PR、PR 元数据/状态 | 无 | P5 | HTTP 夹具或录制响应测试 |
 | T6-15 | GitHub 永久链接与认证：Copy GitHub Permalink、GitHub API 调用、token/gh 认证、限流/错误提示 | 无 | P5 | 错误恢复不影响编辑 |
 | T6-16 | Jujutsu（jj）：自动检测/colocated 优先、单区 Changes、jj commit、jj restore（可 jj undo）、历史祖先与 change ID、gutter/diff 对 working-copy parent、状态栏 bookmark/change ID、禁用 git-only 操作、非 colocated ignored 行为 | 无 | P5 | jj 仓库夹具（无 jj 时 Skip） |
@@ -1570,7 +1705,7 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 | T11-09 | 对齐验收门禁：§12 全部编号勾选、自动化测试优先、手工冒烟脚本编号化、未勾选不得发 v1.0 | 无 | P10 | 验收看板/清单 |
 | T11-10 | 文档与社区：README、截图/GIF、插件作者指南与 API 参考、快捷键帮助、ttt 对照文档 | 部分 | P10 | 文档站/README 完整 |
 
-### 12.12 当前已完成资产对照（P0–P4 第一批）
+### 12.12 当前已完成资产对照（P0–P5 第三批）
 
 - `已有`：`core`/`editor` 文档模型、撤销、选区、智能括号配对、CRLF/BOM 原子保存（T1-01/T1-02 等基础）；
   `internal/search`（rg + Go 回退）与工作区实时 grep 浮层（T4-01 原型）；`editor` 查找替换原语；
@@ -1588,6 +1723,16 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 - P4 第一批（部分，T5）：`internal/terminal`（xterm-go + go-pty、Palette/键编码/Session/LoopbackBackend）、
   `terminal.*` 设置与工作区 overlay、主题派生的 ANSI 16 色、终端面板（Ctrl+T 半屏 / Alt+T 全屏 / 竖排标签 /
   新建重命名关闭 / 滚动条拖拽 / 滚轮与 Shift+PgUp/PgDn / 鼠标选区复制粘贴 / 退出重启 / padding_x）。余项见 §8 P4。
+- P5 第一至三批（T6-01..T6-13）：`internal/git` 扩展 SCM（暂存/丢弃/提交/分页日志/分支/远端/Blame/index·HEAD 基线/
+  MetadataStamp）与 diff 模型（LCS 行、上下文折叠、split 配对、hunk、相似度）；`config` 新增 `editor`/`explorer`/
+  `git`/`scm` 结构化块与 overlay、schema 键；主题新增 diff/merge/blame 语义令牌；重写 Source Control 面板
+  （多根分组、提交框与历史翻阅、Staged/Changes、list/tree、暂存/丢弃/目录级/确认、远端操作、历史分页）；
+  编辑器 gutter 改 index 基线、滚动条 1/8 标记可点击、Explorer 状态着色与 dim-staged、状态栏异步 Blame、
+  MetadataStamp+轮询刷新；Diff 标签族（(diff)/(staged) 可编辑、Current Changes、提交详情）含 Unified/Split、
+  Changes/Full 缺口展开、语法高亮叠加、高对比、gutter 高亮/符号/行号色、折行、滚动条 marks、双侧查找、导航与
+  Diff Views/Git Files 选项菜单；合并冲突编辑器（Text/Two Column/Three Column、Results 可编辑、reviewed 计数、
+  冲突导航/复选框/批量接受、Swap Order、Keep Neither、Mark Resolved、Reset、Finish+stage、`ttt:edited-result`
+  草稿保存与重开恢复、工具栏位置、F6/Space/Undo）。余项 T6-14..T6-17 见 §8 P5。
 - 迁移提示：P2 起把 `internal/app` 中硬编码的 LazyVim/Neovim 式交互（leader/which-key/grep 浮层等）替换为
   §6.3 默认键位 + `ttt` 键位预设；已提交的查找替换原语与搜索服务分别在 T1-13/T4 中复用；P1 夹具插件持续作为回归基线。
 
