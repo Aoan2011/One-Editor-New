@@ -1,5 +1,23 @@
 package config
 
+import (
+	"path/filepath"
+	"strings"
+)
+
+// GrammarConfig is one editor.grammars entry: an external TextMate grammar
+// JSON file. Path may be absolute or relative to the workspace root; Language
+// is the language id (defaults to the file name); FileTypes lists file names,
+// extensions or "*.ext" globs. Plugin names the contributing plugin, if any.
+type GrammarConfig struct {
+	Path      string   `json:"path"`
+	Language  string   `json:"language,omitempty"`
+	Scope     string   `json:"scope,omitempty"`
+	FileTypes []string `json:"fileTypes,omitempty"`
+	Aliases   []string `json:"aliases,omitempty"`
+	Plugin    string   `json:"plugin,omitempty"`
+}
+
 // EditorOptions mirrors the diff/git/merge portions of the ttt "editor" block
 // (plus the existing flat editor keys, which stay unchanged for compatibility).
 type EditorOptions struct {
@@ -17,6 +35,8 @@ type EditorOptions struct {
 	ScrollbarGitMarks          *bool  `json:"scrollbarGitMarks,omitempty"`
 	MergeConflictView          string `json:"mergeConflictView"`
 	MergeToolbarPosition       string `json:"mergeToolbarPosition"`
+	// Grammars lists external TextMate grammars (ttt editor.grammars[]).
+	Grammars []GrammarConfig `json:"grammars,omitempty"`
 }
 
 // DefaultEditorOptions returns the built-in diff/merge defaults.
@@ -150,4 +170,70 @@ func defaultSCMBlocks(s *Settings) {
 		}
 		s.SCM.Providers = out
 	}
+	if len(s.Editor.Grammars) > 0 {
+		out := make([]GrammarConfig, 0, len(s.Editor.Grammars))
+		for _, g := range s.Editor.Grammars {
+			g.Path = strings.TrimSpace(g.Path)
+			if g.Path == "" {
+				continue
+			}
+			g.Language = strings.ToLower(strings.TrimSpace(g.Language))
+			g.Scope = strings.TrimSpace(g.Scope)
+			g.Plugin = strings.TrimSpace(g.Plugin)
+			g.FileTypes = cleanGrammarList(g.FileTypes)
+			g.Aliases = cleanGrammarList(g.Aliases)
+			out = append(out, g)
+		}
+		s.Editor.Grammars = out
+	}
+}
+
+func cleanGrammarList(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(in))
+	for _, v := range in {
+		if v = strings.TrimSpace(v); v != "" {
+			out = append(out, v)
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func cloneGrammarConfig(g GrammarConfig) GrammarConfig {
+	g.FileTypes = append([]string(nil), g.FileTypes...)
+	g.Aliases = append([]string(nil), g.Aliases...)
+	return g
+}
+
+func cloneGrammarConfigs(in []GrammarConfig) []GrammarConfig {
+	if in == nil {
+		return nil
+	}
+	out := make([]GrammarConfig, len(in))
+	for i, g := range in {
+		out[i] = cloneGrammarConfig(g)
+	}
+	return out
+}
+
+// GrammarsForWorkspace returns Editor.Grammars with relative paths resolved
+// against root (absolute paths are kept as written).
+func (o EditorOptions) GrammarsForWorkspace(root string) []GrammarConfig {
+	if len(o.Grammars) == 0 {
+		return nil
+	}
+	out := make([]GrammarConfig, 0, len(o.Grammars))
+	for _, g := range o.Grammars {
+		cp := cloneGrammarConfig(g)
+		if cp.Path != "" && root != "" && !filepath.IsAbs(cp.Path) {
+			cp.Path = filepath.Join(root, cp.Path)
+		}
+		out = append(out, cp)
+	}
+	return out
 }

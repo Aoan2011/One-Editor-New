@@ -1,6 +1,7 @@
-// Package lsp implements a small Language Server Protocol client: JSON-RPC
-// framing over stdio plus the subset of LSP the editor uses (completion,
-// hover, definition and pushed diagnostics).
+// Package lsp implements a Language Server Protocol client: JSON-RPC framing
+// over stdio plus the editor's method set (completion and resolve, signature
+// help, hover, navigation, references, rename, formatting, code actions,
+// inlay hints, pushed and pull diagnostics).
 package lsp
 
 import (

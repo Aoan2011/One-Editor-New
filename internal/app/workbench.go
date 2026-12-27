@@ -403,6 +403,9 @@ func (a *App) openKeybindingsJSON() {
 func (a *App) reloadSettings() {
 	prevForward := a.cfg.Terminal.ForwardShortcutsOn()
 	a.cfg = config.LoadScoped(a.root)
+	// Grammar files in editor.grammars may have changed on disk.
+	a.syntaxReg = a.buildSyntaxRegistry()
+	a.refreshAllTabLanguages()
 	a.invalidateDiffViews()
 	if a.cfg.Terminal.ForwardShortcutsOn() != prevForward {
 		// A changed saved default replaces the per-session Ctrl+F6 override.

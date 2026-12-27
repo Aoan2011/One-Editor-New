@@ -13,6 +13,7 @@ const (
 	outputChannelFormatter = "formatter"
 	outputChannelUpdate    = "update"
 	outputChannelPlugins   = "plugins"
+	outputChannelSyntax    = "syntax"
 )
 
 // outputDebugChannel returns the debug channel for a target (ttt uses

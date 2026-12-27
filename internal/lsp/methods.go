@@ -1,0 +1,649 @@
+package lsp
+
+import (
+	"context"
+	"encoding/json"
+	"sort"
+	"strings"
+)
+
+// Location is one source location returned by navigation and reference
+// queries. Line and Col are zero-based; Col is a UTF-16 column as reported by
+// the server.
+type Location struct {
+	Path            string
+	Line, Col       int
+	EndLine, EndCol int
+}
+
+// Completion requests candidates at the caret as an invoked completion.
+func (c *Client) Completion(ctx context.Context, path string, line, runeCol int, lineText string) ([]CompletionItem, error) {
+	return c.CompletionTrigger(ctx, path, line, runeCol, lineText, "")
+}
+
+// CompletionTrigger requests candidates at the caret. A non-empty triggerChar
+// marks the request as character-triggered (triggerKind 2).
+func (c *Client) CompletionTrigger(ctx context.Context, path string, line, runeCol int, lineText, triggerChar string) ([]CompletionItem, error) {
+	params := c.positionParams(path, line, runeCol, lineText)
+	if triggerChar != "" {
+		params["context"] = map[string]any{"triggerKind": 2, "triggerCharacter": triggerChar}
+	} else {
+		params["context"] = map[string]any{"triggerKind": 1}
+	}
+	var raw json.RawMessage
+	if err := c.conn.Call(ctx, "textDocument/completion", params, &raw); err != nil {
+		return nil, err
+	}
+	return parseCompletionResult(raw), nil
+}
+
+func parseCompletionResult(raw json.RawMessage) []CompletionItem {
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil
+	}
+	var items []wireCompletionItem
+	if raw[0] == '[' {
+		_ = json.Unmarshal(raw, &items)
+	} else {
+		var list struct {
+			Items []wireCompletionItem `json:"items"`
+		}
+		_ = json.Unmarshal(raw, &list)
+		items = list.Items
+	}
+	out := make([]CompletionItem, 0, len(items))
+	for _, it := range items {
+		out = append(out, completionItemFromWire(it))
+	}
+	return out
+}
+
+// ResolveCompletion asks the server to fill in documentation and additional
+// text edits for a completion item (completionItem/resolve).
+func (c *Client) ResolveCompletion(ctx context.Context, item CompletionItem) (CompletionItem, error) {
+	req := map[string]any{"label": item.Label}
+	if item.Kind != 0 {
+		req["kind"] = item.Kind
+	}
+	if item.Detail != "" {
+		req["detail"] = item.Detail
+	}
+	if item.InsertText != "" {
+		req["insertText"] = item.InsertText
+	}
+	if item.InsertTextFormat != 0 {
+		req["insertTextFormat"] = item.InsertTextFormat
+	}
+	if item.FilterText != "" {
+		req["filterText"] = item.FilterText
+	}
+	if item.SortText != "" {
+		req["sortText"] = item.SortText
+	}
+	if len(item.AdditionalTextEdits) > 0 {
+		req["additionalTextEdits"] = item.AdditionalTextEdits
+	}
+	if len(item.Data) > 0 {
+		req["data"] = item.Data
+	}
+	var raw json.RawMessage
+	if err := c.conn.Call(ctx, "completionItem/resolve", req, &raw); err != nil {
+		return item, err
+	}
+	if len(raw) == 0 || string(raw) == "null" {
+		return item, nil
+	}
+	var w wireCompletionItem
+	if err := json.Unmarshal(raw, &w); err != nil {
+		return item, err
+	}
+	resolved := completionItemFromWire(w)
+	out := item
+	if resolved.Documentation != "" {
+		out.Documentation = resolved.Documentation
+	}
+	if resolved.Detail != "" {
+		out.Detail = resolved.Detail
+	}
+	if w.AdditionalTextEdits != nil {
+		out.AdditionalTextEdits = resolved.AdditionalTextEdits
+	}
+	if resolved.TextEdit != nil {
+		out.TextEdit = resolved.TextEdit
+	}
+	if w.InsertText != "" || resolved.TextEdit != nil {
+		out.InsertText = resolved.InsertText
+	}
+	if resolved.InsertTextFormat != 0 {
+		out.InsertTextFormat = resolved.InsertTextFormat
+	}
+	if len(w.Data) > 0 {
+		out.Data = w.Data
+	}
+	return out, nil
+}
+
+// Hover returns documentation text at the caret.
+func (c *Client) Hover(ctx context.Context, path string, line, runeCol int, lineText string) (string, error) {
+	var raw json.RawMessage
+	if err := c.conn.Call(ctx, "textDocument/hover", c.positionParams(path, line, runeCol, lineText), &raw); err != nil {
+		return "", err
+	}
+	if len(raw) == 0 || string(raw) == "null" {
+		return "", nil
+	}
+	var res struct {
+		Contents json.RawMessage `json:"contents"`
+	}
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return "", nil
+	}
+	return hoverContents(res.Contents), nil
+}
+
+func hoverContents(raw json.RawMessage) string {
+	if len(raw) == 0 {
+		return ""
+	}
+	var s string
+	if err := json.Unmarshal(raw, &s); err == nil {
+		return s
+	}
+	var mc struct {
+		Value string `json:"value"`
+	}
+	if err := json.Unmarshal(raw, &mc); err == nil && mc.Value != "" {
+		return mc.Value
+	}
+	var many []json.RawMessage
+	if err := json.Unmarshal(raw, &many); err == nil {
+		parts := make([]string, 0, len(many))
+		for _, m := range many {
+			if t := hoverContents(m); t != "" {
+				parts = append(parts, t)
+			}
+		}
+		return strings.Join(parts, "\n\n")
+	}
+	return ""
+}
+
+func locationsFromRaw(raw json.RawMessage) []Location {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return nil
+	}
+	if trimmed[0] == '[' {
+		var items []json.RawMessage
+		if err := json.Unmarshal(raw, &items); err != nil {
+			return nil
+		}
+		var out []Location
+		for _, it := range items {
+			out = append(out, locationsFromRaw(it)...)
+		}
+		return out
+	}
+	var loc wireLocation
+	if err := json.Unmarshal(raw, &loc); err == nil && loc.URI != "" {
+		p := URIToPath(loc.URI)
+		if p == "" {
+			return nil
+		}
+		return []Location{{
+			Path:    p,
+			Line:    loc.Range.Start.Line,
+			Col:     loc.Range.Start.Character,
+			EndLine: loc.Range.End.Line,
+			EndCol:  loc.Range.End.Character,
+		}}
+	}
+	var link wireLocationLink
+	if err := json.Unmarshal(raw, &link); err == nil && link.TargetURI != "" {
+		p := URIToPath(link.TargetURI)
+		if p == "" {
+			return nil
+		}
+		r := link.TargetSelectionRange
+		if r.IsZero() {
+			r = link.TargetRange
+		}
+		return []Location{{
+			Path:    p,
+			Line:    r.Start.Line,
+			Col:     r.Start.Character,
+			EndLine: r.End.Line,
+			EndCol:  r.End.Character,
+		}}
+	}
+	return nil
+}
+
+type wireLocation struct {
+	URI   string `json:"uri"`
+	Range Range  `json:"range"`
+}
+
+type wireLocationLink struct {
+	TargetURI            string `json:"targetUri"`
+	TargetRange          Range  `json:"targetRange"`
+	TargetSelectionRange Range  `json:"targetSelectionRange"`
+}
+
+func (c *Client) navigate(ctx context.Context, method, path string, line, runeCol int, lineText string) ([]Location, error) {
+	var raw json.RawMessage
+	if err := c.conn.Call(ctx, method, c.positionParams(path, line, runeCol, lineText), &raw); err != nil {
+		return nil, err
+	}
+	return locationsFromRaw(raw), nil
+}
+
+// DefinitionLocations resolves every definition location of the symbol at the
+// caret (textDocument/definition).
+func (c *Client) DefinitionLocations(ctx context.Context, path string, line, runeCol int, lineText string) ([]Location, error) {
+	return c.navigate(ctx, "textDocument/definition", path, line, runeCol, lineText)
+}
+
+// Definition resolves the first definition location of the symbol at the
+// caret. It keeps the original convenience signature.
+func (c *Client) Definition(ctx context.Context, path string, line, runeCol int, lineText string) (string, int, bool) {
+	locs, err := c.DefinitionLocations(ctx, path, line, runeCol, lineText)
+	if err != nil || len(locs) == 0 {
+		return "", 0, false
+	}
+	return locs[0].Path, locs[0].Line, true
+}
+
+// Implementation resolves implementations of the symbol at the caret.
+func (c *Client) Implementation(ctx context.Context, path string, line, runeCol int, lineText string) ([]Location, error) {
+	return c.navigate(ctx, "textDocument/implementation", path, line, runeCol, lineText)
+}
+
+// TypeDefinition resolves type definitions of the symbol at the caret.
+func (c *Client) TypeDefinition(ctx context.Context, path string, line, runeCol int, lineText string) ([]Location, error) {
+	return c.navigate(ctx, "textDocument/typeDefinition", path, line, runeCol, lineText)
+}
+
+// References asks the server for every reference to the symbol at the caret.
+func (c *Client) References(ctx context.Context, path string, line, runeCol int, lineText string) ([]Location, error) {
+	var raw json.RawMessage
+	params := c.positionParams(path, line, runeCol, lineText)
+	params["context"] = map[string]any{"includeDeclaration": true}
+	if err := c.conn.Call(ctx, "textDocument/references", params, &raw); err != nil {
+		return nil, err
+	}
+	return locationsFromRaw(raw), nil
+}
+
+// Rename asks the server for a workspace edit renaming the symbol at the
+// caret to newName. A null result means the server declined the rename.
+func (c *Client) Rename(ctx context.Context, path string, line, runeCol int, lineText, newName string) (*WorkspaceEdit, error) {
+	params := c.positionParams(path, line, runeCol, lineText)
+	params["newName"] = newName
+	var raw json.RawMessage
+	if err := c.conn.Call(ctx, "textDocument/rename", params, &raw); err != nil {
+		return nil, err
+	}
+	return parseWorkspaceEdit(raw)
+}
+
+func formattingOptions(opts FormattingOptions) map[string]any {
+	tab := opts.TabSize
+	if tab <= 0 {
+		tab = 4
+	}
+	return map[string]any{"tabSize": tab, "insertSpaces": opts.InsertSpaces}
+}
+
+// Formatting requests edits that format the whole document.
+func (c *Client) Formatting(ctx context.Context, path string, opts FormattingOptions) ([]TextEdit, error) {
+	params := map[string]any{
+		"textDocument": map[string]any{"uri": PathToURI(path)},
+		"options":      formattingOptions(opts),
+	}
+	return c.textEditsCall(ctx, "textDocument/formatting", params)
+}
+
+// RangeFormatting requests edits that format rng only.
+func (c *Client) RangeFormatting(ctx context.Context, path string, rng Range, opts FormattingOptions) ([]TextEdit, error) {
+	params := map[string]any{
+		"textDocument": map[string]any{"uri": PathToURI(path)},
+		"range":        rng,
+		"options":      formattingOptions(opts),
+	}
+	return c.textEditsCall(ctx, "textDocument/rangeFormatting", params)
+}
+
+func (c *Client) textEditsCall(ctx context.Context, method string, params any) ([]TextEdit, error) {
+	var raw json.RawMessage
+	if err := c.conn.Call(ctx, method, params, &raw); err != nil {
+		return nil, err
+	}
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	var edits []TextEdit
+	if err := json.Unmarshal(raw, &edits); err != nil {
+		return nil, err
+	}
+	return edits, nil
+}
+
+// SignatureHelp requests signature information at the caret. A non-empty
+// triggerChar marks the request as character-triggered.
+func (c *Client) SignatureHelp(ctx context.Context, path string, line, runeCol int, lineText, triggerChar string) (*SignatureHelp, error) {
+	params := c.positionParams(path, line, runeCol, lineText)
+	if triggerChar != "" {
+		params["context"] = map[string]any{"triggerKind": 2, "isRetrigger": false, "triggerCharacter": triggerChar}
+	}
+	var raw json.RawMessage
+	if err := c.conn.Call(ctx, "textDocument/signatureHelp", params, &raw); err != nil {
+		return nil, err
+	}
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	var res struct {
+		Signatures []struct {
+			Label         string          `json:"label"`
+			Documentation json.RawMessage `json:"documentation"`
+			Parameters    []struct {
+				Label         json.RawMessage `json:"label"`
+				Documentation json.RawMessage `json:"documentation"`
+			} `json:"parameters"`
+		} `json:"signatures"`
+		ActiveSignature int `json:"activeSignature"`
+		ActiveParameter int `json:"activeParameter"`
+	}
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return nil, err
+	}
+	out := &SignatureHelp{ActiveSignature: res.ActiveSignature, ActiveParameter: res.ActiveParameter}
+	for _, s := range res.Signatures {
+		si := SignatureInformation{Label: s.Label, Documentation: documentationText(s.Documentation)}
+		for _, p := range s.Parameters {
+			pi := ParameterInformation{Documentation: documentationText(p.Documentation)}
+			var str string
+			if err := json.Unmarshal(p.Label, &str); err == nil {
+				pi.Label = str
+			} else {
+				var offs [2]int
+				if err := json.Unmarshal(p.Label, &offs); err == nil {
+					pi.Label = u16Slice(s.Label, offs[0], offs[1])
+				}
+			}
+			si.Parameters = append(si.Parameters, pi)
+		}
+		out.Signatures = append(out.Signatures, si)
+	}
+	return out, nil
+}
+
+// CodeAction requests code actions for rng with the given diagnostics. only
+// optionally restricts the action kinds; triggerKind is 0 (unspecified),
+// 1 (invoked) or 2 (automatic).
+func (c *Client) CodeAction(ctx context.Context, path string, rng Range, diags []Diagnostic, only []string, triggerKind int) ([]CodeAction, error) {
+	ctxObj := map[string]any{"diagnostics": diagnosticsToWire(diags)}
+	if len(only) > 0 {
+		ctxObj["only"] = only
+	}
+	if triggerKind != 0 {
+		ctxObj["triggerKind"] = triggerKind
+	}
+	params := map[string]any{
+		"textDocument": map[string]any{"uri": PathToURI(path)},
+		"range":        rng,
+		"context":      ctxObj,
+	}
+	var raw json.RawMessage
+	if err := c.conn.Call(ctx, "textDocument/codeAction", params, &raw); err != nil {
+		return nil, err
+	}
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return nil, err
+	}
+	out := make([]CodeAction, 0, len(items))
+	for _, item := range items {
+		var probe struct {
+			Title       string          `json:"title"`
+			Kind        string          `json:"kind"`
+			IsPreferred bool            `json:"isPreferred"`
+			Edit        json.RawMessage `json:"edit"`
+			Command     json.RawMessage `json:"command"`
+			Data        json.RawMessage `json:"data"`
+		}
+		if err := json.Unmarshal(item, &probe); err != nil {
+			continue
+		}
+		// A plain Command literal has command as a string; a CodeAction's
+		// command property is an object.
+		if strings.HasPrefix(strings.TrimSpace(string(probe.Command)), `"`) {
+			var cmd Command
+			if err := json.Unmarshal(item, &cmd); err == nil && cmd.Command != "" {
+				out = append(out, CodeAction{Title: cmd.Title, Command: &cmd})
+			}
+			continue
+		}
+		action := CodeAction{
+			Title:       probe.Title,
+			Kind:        probe.Kind,
+			IsPreferred: probe.IsPreferred,
+			Data:        probe.Data,
+		}
+		if len(probe.Edit) > 0 {
+			if we, err := parseWorkspaceEdit(probe.Edit); err == nil {
+				action.Edit = we
+			}
+		}
+		if len(probe.Command) > 0 && strings.HasPrefix(strings.TrimSpace(string(probe.Command)), "{") {
+			var cmd Command
+			if err := json.Unmarshal(probe.Command, &cmd); err == nil {
+				action.Command = &cmd
+			}
+		}
+		out = append(out, action)
+	}
+	return out, nil
+}
+
+type wireInlayHint struct {
+	Position     Position        `json:"position"`
+	Label        json.RawMessage `json:"label"`
+	Kind         int             `json:"kind"`
+	Tooltip      json.RawMessage `json:"tooltip"`
+	PaddingLeft  bool            `json:"paddingLeft"`
+	PaddingRight bool            `json:"paddingRight"`
+	TextEdits    []TextEdit      `json:"textEdits"`
+	Data         json.RawMessage `json:"data"`
+}
+
+func inlayHintFromWire(w wireInlayHint) InlayHint {
+	h := InlayHint{
+		Position:     w.Position,
+		Kind:         w.Kind,
+		Tooltip:      documentationText(w.Tooltip),
+		PaddingLeft:  w.PaddingLeft,
+		PaddingRight: w.PaddingRight,
+		TextEdits:    w.TextEdits,
+		Data:         w.Data,
+	}
+	var s string
+	if err := json.Unmarshal(w.Label, &s); err == nil {
+		h.Label = s
+		return h
+	}
+	var parts []struct {
+		Value   string          `json:"value"`
+		Tooltip json.RawMessage `json:"tooltip"`
+	}
+	if err := json.Unmarshal(w.Label, &parts); err == nil {
+		var b strings.Builder
+		var tips []string
+		for _, p := range parts {
+			b.WriteString(p.Value)
+			if t := documentationText(p.Tooltip); t != "" {
+				tips = append(tips, t)
+			}
+		}
+		h.Label = b.String()
+		if h.Tooltip == "" && len(tips) > 0 {
+			h.Tooltip = strings.Join(tips, "\n")
+		}
+	}
+	return h
+}
+
+// InlayHints requests inlay hints for rng (textDocument/inlayHint).
+func (c *Client) InlayHints(ctx context.Context, path string, rng Range) ([]InlayHint, error) {
+	params := map[string]any{
+		"textDocument": map[string]any{"uri": PathToURI(path)},
+		"range":        rng,
+	}
+	var raw json.RawMessage
+	if err := c.conn.Call(ctx, "textDocument/inlayHint", params, &raw); err != nil {
+		return nil, err
+	}
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	var items []wireInlayHint
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return nil, err
+	}
+	out := make([]InlayHint, 0, len(items))
+	for _, it := range items {
+		out = append(out, inlayHintFromWire(it))
+	}
+	return out, nil
+}
+
+// ResolveInlayHint fills in tooltip and text edits for a hint
+// (inlayHint/resolve).
+func (c *Client) ResolveInlayHint(ctx context.Context, hint InlayHint) (InlayHint, error) {
+	req := map[string]any{
+		"position": hint.Position,
+		"label":    hint.Label,
+	}
+	if hint.Kind != 0 {
+		req["kind"] = hint.Kind
+	}
+	if hint.Tooltip != "" {
+		req["tooltip"] = hint.Tooltip
+	}
+	if hint.PaddingLeft {
+		req["paddingLeft"] = true
+	}
+	if hint.PaddingRight {
+		req["paddingRight"] = true
+	}
+	if len(hint.TextEdits) > 0 {
+		req["textEdits"] = hint.TextEdits
+	}
+	if len(hint.Data) > 0 {
+		req["data"] = hint.Data
+	}
+	var raw json.RawMessage
+	if err := c.conn.Call(ctx, "inlayHint/resolve", req, &raw); err != nil {
+		return hint, err
+	}
+	if len(raw) == 0 || string(raw) == "null" {
+		return hint, nil
+	}
+	var w wireInlayHint
+	if err := json.Unmarshal(raw, &w); err != nil {
+		return hint, err
+	}
+	res := inlayHintFromWire(w)
+	out := hint
+	if res.Tooltip != "" {
+		out.Tooltip = res.Tooltip
+	}
+	if res.TextEdits != nil {
+		out.TextEdits = res.TextEdits
+	}
+	if res.Label != "" {
+		out.Label = res.Label
+	}
+	if len(res.Data) > 0 {
+		out.Data = res.Data
+	}
+	return out, nil
+}
+
+// DocumentDiagnostic requests pull diagnostics for one document
+// (textDocument/diagnostic). previousResultID may be empty on first request.
+func (c *Client) DocumentDiagnostic(ctx context.Context, path, previousResultID string) (*DocumentDiagnosticReport, error) {
+	params := map[string]any{"textDocument": map[string]any{"uri": PathToURI(path)}}
+	if previousResultID != "" {
+		params["previousResultId"] = previousResultID
+	}
+	var raw json.RawMessage
+	if err := c.conn.Call(ctx, "textDocument/diagnostic", params, &raw); err != nil {
+		return nil, err
+	}
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	var res struct {
+		Kind     string           `json:"kind"`
+		ResultID string           `json:"resultId"`
+		Items    []wireDiagnostic `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return nil, err
+	}
+	report := &DocumentDiagnosticReport{Kind: res.Kind, ResultID: res.ResultID}
+	if res.Kind != "unchanged" {
+		report.Items = diagnosticsFromWire(res.Items)
+	}
+	return report, nil
+}
+
+// WorkspaceDiagnostic requests pull diagnostics for the whole workspace
+// (workspace/diagnostic). previous maps local paths to earlier result IDs.
+func (c *Client) WorkspaceDiagnostic(ctx context.Context, previous map[string]string) (*WorkspaceDiagnosticReport, error) {
+	paths := make([]string, 0, len(previous))
+	for p := range previous {
+		paths = append(paths, p)
+	}
+	sort.Strings(paths)
+	prev := make([]map[string]string, 0, len(paths))
+	for _, p := range paths {
+		prev = append(prev, map[string]string{"uri": PathToURI(p), "value": previous[p]})
+	}
+	var raw json.RawMessage
+	if err := c.conn.Call(ctx, "workspace/diagnostic", map[string]any{"previousResultIds": prev}, &raw); err != nil {
+		return nil, err
+	}
+	if len(raw) == 0 || string(raw) == "null" {
+		return nil, nil
+	}
+	var res struct {
+		Items []struct {
+			URI      string           `json:"uri"`
+			Kind     string           `json:"kind"`
+			ResultID string           `json:"resultId"`
+			Items    []wireDiagnostic `json:"items"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(raw, &res); err != nil {
+		return nil, err
+	}
+	report := &WorkspaceDiagnosticReport{Items: make([]WorkspaceDocumentDiagnosticReport, 0, len(res.Items))}
+	for _, it := range res.Items {
+		p := URIToPath(it.URI)
+		if p == "" {
+			continue
+		}
+		entry := WorkspaceDocumentDiagnosticReport{Path: p, Kind: it.Kind, ResultID: it.ResultID}
+		if it.Kind != "unchanged" {
+			entry.Items = diagnosticsFromWire(it.Items)
+		}
+		report.Items = append(report.Items, entry)
+	}
+	return report, nil
+}

@@ -26,6 +26,8 @@ type sessionTab struct {
 	Col    int    `json:"col"`
 	Top    int    `json:"top"`
 	Pinned bool   `json:"pinned,omitempty"`
+	// Lang is the tab's manual language mode ("" = auto detect).
+	Lang string `json:"lang,omitempty"`
 }
 
 type sessionGroup struct {
@@ -137,6 +139,7 @@ func (a *App) saveSession() {
 				Col:    t.Buf.Cursor.Col,
 				Top:    t.Top,
 				Pinned: t.Pinned,
+				Lang:   t.LangManual,
 			})
 		}
 		if len(tabs) == 0 {
@@ -330,6 +333,10 @@ func (a *App) RestoreSession() bool {
 				}
 			}
 			t := a.newTab(buf)
+			if st.Lang != "" {
+				t.LangManual = st.Lang
+				a.applyTabLanguage(t)
+			}
 			t.mtime = info.ModTime()
 			mb := info.Size() / (1024 * 1024)
 			if a.cfg.LargeFileHighlightMB > 0 && mb >= int64(a.cfg.LargeFileHighlightMB) {

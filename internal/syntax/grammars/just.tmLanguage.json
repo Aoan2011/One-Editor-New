@@ -1,0 +1,77 @@
+{
+  "name": "Just",
+  "scopeName": "source.just",
+  "fileTypes": ["just", "justfile"],
+  "patterns": [
+    { "include": "#comment" },
+    { "include": "#string" },
+    { "include": "#attribute" },
+    { "include": "#setting" },
+    { "include": "#recipe" },
+    { "include": "#assignment" }
+  ],
+  "repository": {
+    "comment": {
+      "patterns": [
+        { "name": "comment.line.number-sign.just", "match": "#.*$" }
+      ]
+    },
+    "string": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.just",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            { "name": "constant.character.escape.just", "match": "\\\\." }
+          ]
+        },
+        {
+          "name": "string.quoted.single.just",
+          "begin": "'",
+          "end": "'"
+        }
+      ]
+    },
+    "attribute": {
+      "name": "entity.other.attribute-name.just",
+      "match": "^\\[[A-Za-z_][A-Za-z0-9_(),. \\t-]*\\]"
+    },
+    "setting": {
+      "patterns": [
+        {
+          "match": "^\\s*(set)\\s+([A-Za-z_][A-Za-z0-9_-]*)",
+          "captures": {
+            "1": { "name": "keyword.control.just" },
+            "2": { "name": "variable.other.just" }
+          }
+        },
+        {
+          "match": "^\\s*(alias)\\s+([A-Za-z_][A-Za-z0-9_-]*)\\s*(:=)\\s*([A-Za-z_][A-Za-z0-9_-]*)",
+          "captures": {
+            "1": { "name": "keyword.control.just" },
+            "2": { "name": "entity.name.function.just" },
+            "3": { "name": "keyword.operator.assignment.just" },
+            "4": { "name": "entity.name.function.just" }
+          }
+        }
+      ]
+    },
+    "recipe": {
+      "match": "^(@?[A-Za-z_][A-Za-z0-9_-]*)(?:\\s+([^:#\\n][^:\\n]*))?:(?!=)(.*)$",
+      "captures": {
+        "1": { "name": "entity.name.function.just" },
+        "2": { "name": "variable.parameter.just" },
+        "3": { "name": "storage.type.just" }
+      }
+    },
+    "assignment": {
+      "match": "^\\s*(?:(export)\\s+)?([A-Za-z_][A-Za-z0-9_-]*)\\s*(:=|\\+=|\\?=|=)",
+      "captures": {
+        "1": { "name": "storage.modifier.just" },
+        "2": { "name": "variable.other.just" },
+        "3": { "name": "keyword.operator.assignment.just" }
+      }
+    }
+  }
+}

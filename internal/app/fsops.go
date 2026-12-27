@@ -7,8 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/one-editor-new/one-editor-new/internal/syntax"
 )
 
 // explorerRow returns the selected tree row, if any.
@@ -219,8 +217,9 @@ func (a *App) retargetTabs(oldPath, newPath string) {
 			}
 			np := newPath + strings.TrimPrefix(p, oldPath)
 			t.Buf.Doc.Path = np
-			t.Syn = syntax.ForPath(np)
-			t.Lang = syntax.LanguageForPath(np)
+			// A manual language mode is kept across rename; auto-detected tabs
+			// switch to the grammar of the new name.
+			a.applyTabLanguage(t)
 			a.configureTab(t)
 			a.updateGitDiff(t)
 		}

@@ -64,14 +64,18 @@ type Diagnostic struct {
 
 // Tab is one open buffer with its view state.
 type Tab struct {
-	Buf     *editor.Buffer
-	Syn     *syntax.Highlighter
-	Lang    string
-	Top     int
-	Left    int
-	Diags   []Diagnostic
-	GitDiff git.LineDiff
-	HasGit  bool
+	Buf  *editor.Buffer
+	Syn  *syntax.Highlighter
+	Lang string
+	// LangManual is the language mode chosen through Change Language Mode:
+	// "" auto-detects from the path, "plaintext" disables syntax for the tab,
+	// any other value selects a language id. It survives Save As and rename.
+	LangManual string
+	Top        int
+	Left       int
+	Diags      []Diagnostic
+	GitDiff    git.LineDiff
+	HasGit     bool
 	// Pinned tabs stay open in Close Others.
 	Pinned bool
 	// placeholder marks an untouched untitled document created by a split;
@@ -127,6 +131,8 @@ type App struct {
 	scr *term.Screen
 	th  *theme.Theme
 	cfg config.Settings
+	// syntaxReg resolves grammars from the bundled set plus editor.grammars.
+	syntaxReg *syntax.Registry
 
 	root string // primary workspace folder (roots[0])
 	// Multi-root workspace folders, display names and optional workspace file.
@@ -408,6 +414,8 @@ type geometry struct {
 	appsAddRect        Rect
 	appsSearchRect     Rect
 	statusIndentRect   Rect
+	statusLangRect     Rect
+	statusLSPRect      Rect
 	editorScrollRect   Rect
 	editorScrollMarks  []scrollMark
 	editorX, editorY   int
@@ -511,6 +519,7 @@ func NewWithOptions(scr *term.Screen, cfg config.Settings, root string, opts Opt
 	if a.panelDock != "right" {
 		a.panelDock = "bottom"
 	}
+	a.syntaxReg = a.buildSyntaxRegistry()
 	a.loadState()
 	a.keyres = a.loadKeymap()
 	if opts.SettingsNotice != "" {
@@ -677,7 +686,8 @@ func (a *App) newTab(buf *editor.Buffer) *Tab {
 	buf.AutoDedent = a.cfg.AutoDedentOn()
 	buf.AutoClose = a.cfg.AutoCloseOn()
 	path := buf.Doc.Path
-	t := &Tab{Buf: buf, Syn: syntax.ForPath(path), Lang: syntax.LanguageForPath(path), lspVersion: -1}
+	lang, syn := a.resolveLanguage(path, "")
+	t := &Tab{Buf: buf, Syn: syn, Lang: lang, lspVersion: -1}
 	a.configureTab(t)
 	a.updateGitDiff(t)
 	return t
@@ -857,8 +867,7 @@ func (a *App) afterSave(t *Tab) {
 		}
 	}
 	t.diskChanged = false
-	t.Syn = syntax.ForPath(t.Buf.Doc.Path)
-	t.Lang = syntax.LanguageForPath(t.Buf.Doc.Path)
+	a.applyTabLanguage(t)
 	a.toast("Saved "+filepath.Base(t.Buf.Doc.Path), toastInfo)
 	a.lspDidSave(t)
 	a.refreshGit()

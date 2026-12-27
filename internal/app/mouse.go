@@ -116,6 +116,16 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 		a.openIndentPalette()
 		return
 	}
+	// Clicking the language item opens the language mode picker; clicking the
+	// LSP indicator opens the Output panel on the LSP channel.
+	if btn&tcell.Button1 != 0 && a.geom.statusLangRect.Contains(mx, my) {
+		a.openLanguagePicker()
+		return
+	}
+	if btn&tcell.Button1 != 0 && a.geom.statusLSPRect.Contains(mx, my) {
+		a.openLSPOutput()
+		return
+	}
 	if a.findBar != nil {
 		if btn&tcell.Button1 != 0 && !a.geom.findRect.Contains(mx, my) {
 			a.closeFindBar()

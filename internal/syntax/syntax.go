@@ -3,12 +3,9 @@
 package syntax
 
 import (
-	"path/filepath"
-	"strings"
 	"time"
 
 	textmate "github.com/eugenioenko/textmate-go"
-	"github.com/eugenioenko/textmate-go/grammars"
 )
 
 // Span is a rune range [Start, End) on one line carrying a token category.
@@ -21,8 +18,10 @@ type Span struct {
 type Highlighter struct {
 	scope   string
 	lang    string
+	name    string
 	doc     *textmate.Document
 	version int
+	synced  bool
 	cache   map[int]cachedLine
 }
 
@@ -30,11 +29,6 @@ type cachedLine struct {
 	text  string
 	spans []Span
 }
-
-var registry = textmate.NewRegistry(textmate.RegistryOptions{
-	LoadGrammar: grammars.Load,
-	HasGrammar:  grammars.Has,
-})
 
 var tokenizeOptions = textmate.TokenizeOptions{
 	TimeLimit:    100 * time.Millisecond,
@@ -44,51 +38,18 @@ var tokenizeOptions = textmate.TokenizeOptions{
 // ForPath selects the grammar registered for a file name, or nil when the
 // format has no bundled grammar.
 func ForPath(path string) *Highlighter {
-	scope := grammars.ScopeForFilename(path)
-	if scope == "" {
-		return nil
-	}
-	return New(scope)
+	return DefaultRegistry().ForPath(path)
 }
 
 // ForLanguage selects a grammar by canonical language id or alias (for example
 // "go" or "typescript").
 func ForLanguage(lang string) *Highlighter {
-	if info, ok := grammars.InfoForID(strings.ToLower(lang)); ok {
-		return New(info.ScopeName)
-	}
-	if info, ok := grammars.InfoForAlias(strings.ToLower(lang)); ok {
-		return New(info.ScopeName)
-	}
-	if info, ok := grammars.InfoForFilename("x." + strings.ToLower(lang)); ok {
-		return New(info.ScopeName)
-	}
-	return nil
+	return DefaultRegistry().ForLanguage(lang)
 }
 
 // New loads the grammar for a TextMate scope name.
 func New(scope string) *Highlighter {
-	if scope == "" {
-		return nil
-	}
-	g, err := registry.LoadGrammar(scope)
-	if err != nil || g == nil {
-		return nil
-	}
-	lang := "text"
-	if info, ok := grammars.InfoForScope(scope); ok {
-		if info.ID != "" {
-			lang = info.ID
-		} else if info.DisplayName != "" {
-			lang = strings.ToLower(info.DisplayName)
-		}
-	}
-	return &Highlighter{
-		scope: scope,
-		lang:  lang,
-		doc:   textmate.NewDocument(g, textmate.DocumentOptions{TokenizeOptions: tokenizeOptions}),
-		cache: map[int]cachedLine{},
-	}
+	return DefaultRegistry().ForScope(scope)
 }
 
 // Language returns the short language id shown in the status line.
@@ -97,6 +58,20 @@ func (h *Highlighter) Language() string {
 		return "text"
 	}
 	return h.lang
+}
+
+// ID returns the canonical language id of the grammar (same as Language).
+func (h *Highlighter) ID() string { return h.Language() }
+
+// Name returns the grammar's display name (for example "Go" or "Just").
+func (h *Highlighter) Name() string {
+	if h == nil {
+		return "Plain Text"
+	}
+	if h.name != "" {
+		return h.name
+	}
+	return displayNameForID(h.lang)
 }
 
 // Scope returns the TextMate scope name.
@@ -109,24 +84,18 @@ func (h *Highlighter) Scope() string {
 
 // Sync hands the current buffer lines to the tokenizer when version changed.
 func (h *Highlighter) Sync(lines []string, version int) {
-	if h == nil || h.version == version {
+	if h == nil || (h.synced && h.version == version) {
 		return
 	}
 	h.doc.SetLines(lines)
 	h.version = version
+	h.synced = true
 }
 
 // LanguageForPath returns a display language for the status line even when no
 // grammar is available.
 func LanguageForPath(path string) string {
-	if h := ForPath(path); h != nil {
-		return h.Language()
-	}
-	ext := strings.TrimPrefix(filepath.Ext(path), ".")
-	if len(ext) > 0 && len(ext) <= 8 {
-		return strings.ToLower(ext)
-	}
-	return "text"
+	return DefaultRegistry().LanguageForPath(path)
 }
 
 // Spans returns the highlighted spans of line index. line must be the text of

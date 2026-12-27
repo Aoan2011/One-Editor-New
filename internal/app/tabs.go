@@ -7,7 +7,6 @@ import (
 
 	"github.com/one-editor-new/one-editor-new/internal/editor"
 	"github.com/one-editor-new/one-editor-new/internal/keymap"
-	"github.com/one-editor-new/one-editor-new/internal/syntax"
 	"github.com/one-editor-new/one-editor-new/internal/theme"
 )
 
@@ -281,8 +280,8 @@ func (a *App) saveAsPrompt() {
 			a.toast("Save failed: "+err.Error(), toastError)
 			return
 		}
-		t.Syn = syntax.ForPath(abs)
-		t.Lang = syntax.LanguageForPath(abs)
+		// The tab's manual language mode (if any) wins over the new extension.
+		a.applyTabLanguage(t)
 		a.configureTab(t)
 		a.afterSave(t)
 	})

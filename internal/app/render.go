@@ -34,6 +34,8 @@ func (a *App) Render(c *ui.Canvas) {
 		a.geom.appsAddRect = Rect{}
 		a.geom.appsSearchRect = Rect{}
 		a.geom.statusIndentRect = Rect{}
+		a.geom.statusLangRect = Rect{}
+		a.geom.statusLSPRect = Rect{}
 		a.geom.sidebar = Rect{}
 		a.geom.panelRect = Rect{}
 		a.geom.panelTabRects = a.geom.panelTabRects[:0]
@@ -552,6 +554,8 @@ func terminalTabGlyph(tt *termTab) (string, string) {
 func (a *App) drawStatusline(c *ui.Canvas) {
 	th := a.th
 	a.geom.statusIndentRect = Rect{}
+	a.geom.statusLangRect = Rect{}
+	a.geom.statusLSPRect = Rect{}
 	y := c.H - 1
 	c.Fill(0, y, c.W, 1, th.StatusBar)
 	x := 0
@@ -605,9 +609,33 @@ func (a *App) drawStatusline(c *ui.Canvas) {
 		rx -= w
 	}
 	if t != nil {
+		// Language mode item: clicking it opens the language picker (T7-03).
 		ft := " " + t.Lang + " "
-		place(ft, th.StatusFiletype)
-		rx--
+		if fw := ui.Width(ft); rx-fw >= x+1 {
+			c.Put(rx-fw, y, fw, ft, th.StatusFiletype)
+			a.geom.statusLangRect = Rect{X: rx - fw, Y: y, W: fw, H: 1}
+			rx -= fw
+			rx--
+		} else {
+			rx -= 1
+		}
+		// LSP indicator: ready / starting / failed server for the language;
+		// clicking it opens the Output panel on the "lsp" channel (T7-04).
+		if state := a.lspIndicatorState(t.Lang); state != "" {
+			lspText, lspStyle := " LSP ", th.StatusInfo
+			switch state {
+			case "starting":
+				lspText, lspStyle = " LSP\u2026 ", th.StatusDiagWarn
+			case "failed":
+				lspText, lspStyle = " LSP ! ", th.StatusDiagWarn
+			}
+			if lw := ui.Width(lspText); rx-lw >= x+1 {
+				c.Put(rx-lw, y, lw, lspText, lspStyle)
+				a.geom.statusLSPRect = Rect{X: rx - lw, Y: y, W: lw, H: 1}
+				rx -= lw
+				rx--
+			}
+		}
 		// Indentation status item (toggleable from settings in ttt; here it
 		// shows the resolved .editorconfig/detected value).
 		indent := " Spaces: " + itoa(t.Buf.TabSize) + " "

@@ -25,23 +25,25 @@ type Diagnostic struct {
 	Source          string
 }
 
-// CompletionItem is a flattened completion candidate.
-type CompletionItem struct {
-	Label         string
-	Kind          int
-	Detail        string
-	Documentation string
-	InsertText    string
-}
-
-// Hooks connects a Client to its owner.
+// Hooks connects a Client to its owner. All callbacks may be nil.
 type Hooks struct {
 	OnDiagnostics func(path string, diags []Diagnostic)
 	OnLog         func(line string)
 	OnState       func(state string)
+	// OnMessage receives window/showMessage notifications.
+	OnMessage func(kind int, message string)
+	// OnRefresh receives workspace/*/refresh requests from the server; kind is
+	// "inlayHint", "semanticTokens", "codeLens" or "diagnostic".
+	OnRefresh func(kind string)
+	// OnApplyEdit applies a server-initiated workspace/applyEdit and reports
+	// whether it was applied.
+	OnApplyEdit func(edit *WorkspaceEdit) bool
+	// OnConfiguration answers one item of a workspace/configuration request.
+	OnConfiguration func(item ConfigurationItem) any
 }
 
-// Client is one running language server process.
+// Client is one running language server process (or a connection-only client
+// built on an existing Conn).
 type Client struct {
 	cmd    *exec.Cmd
 	conn   *Conn
@@ -49,13 +51,35 @@ type Client struct {
 	hooks  Hooks
 	mu     sync.Mutex
 	closed bool
+
+	caps          ServerCapabilities
+	serverInfo    ServerInfo
+	initResultRaw json.RawMessage
+}
+
+// StartOptions configures StartWithOptions.
+type StartOptions struct {
+	Command               string
+	Args                  []string
+	Root                  string
+	Hooks                 Hooks
+	Env                   []string // extra environment entries appended to os.Environ()
+	InitializationOptions any
 }
 
 // Start launches command (with args) in root and performs the initialize
 // handshake.
 func Start(ctx context.Context, command string, args []string, root string, hooks Hooks) (*Client, error) {
-	cmd := exec.Command(command, args...)
-	cmd.Dir = root
+	return StartWithOptions(ctx, StartOptions{Command: command, Args: args, Root: root, Hooks: hooks})
+}
+
+// StartWithOptions is Start with initialization options and extra environment.
+func StartWithOptions(ctx context.Context, opts StartOptions) (*Client, error) {
+	cmd := exec.Command(opts.Command, opts.Args...)
+	cmd.Dir = opts.Root
+	if len(opts.Env) > 0 {
+		cmd.Env = append(os.Environ(), opts.Env...)
+	}
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err
@@ -71,52 +95,164 @@ func Start(ctx context.Context, command string, args []string, root string, hook
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
-	c := &Client{cmd: cmd, root: root, hooks: hooks}
-	c.conn = NewConn(stdout, stdin)
-	c.conn.SetHandlers(c.handleNotify, c.handleRequest)
+	c := newConnClient(NewConn(stdout, stdin), opts.Root, opts.Hooks)
+	c.cmd = cmd
 	go c.logStderr(stderr)
 	c.conn.Start()
 
 	initCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	params := map[string]any{
-		"processId": os.Getpid(),
-		"rootUri":   PathToURI(root),
-		"workspaceFolders": []map[string]any{
-			{"uri": PathToURI(root), "name": filepath.Base(root)},
-		},
-		"capabilities": map[string]any{
-			"textDocument": map[string]any{
-				"synchronization": map[string]any{"didSave": true},
-				"completion": map[string]any{
-					"completionItem": map[string]any{
-						"snippetSupport":      false,
-						"documentationFormat": []string{"plaintext", "markdown"},
-					},
-				},
-				"hover":              map[string]any{"contentFormat": []string{"plaintext", "markdown"}},
-				"definition":         map[string]any{},
-				"references":         map[string]any{},
-				"publishDiagnostics": map[string]any{},
-			},
-			"workspace": map[string]any{"configuration": true, "workspaceFolders": true},
-			"window":    map[string]any{"workDoneProgress": true},
-		},
-		"initializationOptions": map[string]any{},
-	}
+	params := initializeParams(opts.Root, opts.InitializationOptions)
 	var initResult json.RawMessage
 	if err := c.conn.Call(initCtx, "initialize", params, &initResult); err != nil {
 		c.Close()
-		return nil, fmt.Errorf("initialize %s: %w", command, err)
+		return nil, fmt.Errorf("initialize %s: %w", opts.Command, err)
 	}
+	c.applyInitializeResult(initResult)
 	if err := c.conn.Notify("initialized", map[string]any{}); err != nil {
 		c.Close()
 		return nil, err
 	}
-	if hooks.OnState != nil {
-		hooks.OnState("ready")
+	if c.hooks.OnState != nil {
+		c.hooks.OnState("ready")
 	}
 	return c, nil
+}
+
+// newConnClient builds a Client over an existing Conn without spawning a
+// process. The caller must call conn.Start().
+func newConnClient(conn *Conn, root string, hooks Hooks) *Client {
+	c := &Client{conn: conn, root: root, hooks: hooks}
+	conn.SetHandlers(c.handleNotify, c.handleRequest)
+	return c
+}
+
+// applyInitializeResult decodes and stores the initialize result.
+func (c *Client) applyInitializeResult(raw json.RawMessage) {
+	var res struct {
+		Capabilities ServerCapabilities `json:"capabilities"`
+		ServerInfo   ServerInfo         `json:"serverInfo"`
+	}
+	if len(raw) > 0 && string(raw) != "null" {
+		_ = json.Unmarshal(raw, &res)
+	}
+	c.mu.Lock()
+	c.caps = res.Capabilities
+	c.serverInfo = res.ServerInfo
+	c.initResultRaw = append(json.RawMessage(nil), raw...)
+	c.mu.Unlock()
+}
+
+// Capabilities returns the capabilities advertised during initialize.
+func (c *Client) Capabilities() ServerCapabilities {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.caps
+}
+
+// ServerInfo returns the server name and version from initialize.
+func (c *Client) ServerInfo() ServerInfo {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.serverInfo
+}
+
+// initializeParams builds the initialize request params.
+func initializeParams(root string, initOptions any) map[string]any {
+	params := map[string]any{
+		"processId":        os.Getpid(),
+		"clientInfo":       map[string]any{"name": "one-editor-new"},
+		"rootUri":          PathToURI(root),
+		"workspaceFolders": []map[string]any{{"uri": PathToURI(root), "name": filepath.Base(root)}},
+		"capabilities":     clientCapabilities(),
+	}
+	if initOptions != nil {
+		params["initializationOptions"] = initOptions
+	} else {
+		params["initializationOptions"] = map[string]any{}
+	}
+	return params
+}
+
+// clientCapabilities returns the ClientCapabilities advertised to servers.
+func clientCapabilities() map[string]any {
+	return map[string]any{
+		"textDocument": map[string]any{
+			"synchronization": map[string]any{
+				"dynamicRegistration": false,
+				"willSave":            false,
+				"didSave":             true,
+				"willSaveWaitUntil":   false,
+			},
+			"completion": map[string]any{
+				"dynamicRegistration": false,
+				"completionItem": map[string]any{
+					"snippetSupport":      false,
+					"documentationFormat": []string{"markdown", "plaintext"},
+					"resolveSupport": map[string]any{
+						"properties": []string{"documentation", "detail", "additionalTextEdits"},
+					},
+				},
+				"completionItemKind": map[string]any{
+					"valueSet": []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25},
+				},
+			},
+			"hover": map[string]any{
+				"contentFormat": []string{"markdown", "plaintext"},
+			},
+			"signatureHelp": map[string]any{
+				"signatureInformation": map[string]any{
+					"documentationFormat":    []string{"markdown", "plaintext"},
+					"parameterInformation":   map[string]any{"labelOffsetSupport": true},
+					"activeParameterSupport": true,
+				},
+			},
+			"definition":      map[string]any{"linkSupport": true},
+			"implementation":  map[string]any{"linkSupport": true},
+			"typeDefinition":  map[string]any{"linkSupport": true},
+			"references":      map[string]any{},
+			"rename":          map[string]any{"prepareSupport": false},
+			"formatting":      map[string]any{"dynamicRegistration": false},
+			"rangeFormatting": map[string]any{"dynamicRegistration": false},
+			"codeAction": map[string]any{
+				"dynamicRegistration": false,
+				"codeActionLiteralSupport": map[string]any{
+					"codeActionKind": map[string]any{
+						"valueSet": []string{
+							"quickfix", "refactor", "source", "source.organizeImports", "source.fixAll",
+						},
+					},
+				},
+				"isPreferredSupport": true,
+				"dataSupport":        true,
+			},
+			"inlayHint": map[string]any{
+				"dynamicRegistration": false,
+				"resolveSupport":      map[string]any{"properties": []string{"tooltip", "textEdits", "label.location"}},
+			},
+			"diagnostic": map[string]any{
+				"dynamicRegistration":    false,
+				"relatedDocumentSupport": false,
+			},
+			"publishDiagnostics": map[string]any{"relatedInformation": false},
+		},
+		"workspace": map[string]any{
+			"applyEdit":              true,
+			"workspaceFolders":       true,
+			"configuration":          true,
+			"workspaceEdit":          map[string]any{"documentChanges": true},
+			"didChangeConfiguration": map[string]any{"dynamicRegistration": false},
+			"inlayHint":              map[string]any{"refreshSupport": true},
+			"diagnostic":             map[string]any{"refreshSupport": true},
+		},
+		"window": map[string]any{
+			"workDoneProgress": true,
+			"showMessage":      map[string]any{},
+		},
+		"general": map[string]any{
+			"positionEncodings": []string{"utf-16"},
+		},
+	}
 }
 
 // Alive reports whether the server process is still connected.
@@ -142,16 +278,18 @@ func (c *Client) Close() {
 	_ = c.conn.Call(ctx, "shutdown", nil, nil)
 	cancel()
 	_ = c.conn.Notify("exit", nil)
-	done := make(chan struct{})
-	go func() {
-		_ = c.cmd.Wait()
-		close(done)
-	}()
-	select {
-	case <-done:
-	case <-time.After(400 * time.Millisecond):
-		_ = c.cmd.Process.Kill()
-		<-done
+	if c.cmd != nil && c.cmd.Process != nil {
+		done := make(chan struct{})
+		go func() {
+			_ = c.cmd.Wait()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(400 * time.Millisecond):
+			_ = c.cmd.Process.Kill()
+			<-done
+		}
 	}
 	c.conn.Close()
 }
@@ -170,15 +308,57 @@ func (c *Client) handleRequest(method string, params json.RawMessage) any {
 	switch method {
 	case "workspace/configuration":
 		var p struct {
-			Items []json.RawMessage `json:"items"`
+			Items []ConfigurationItem `json:"items"`
 		}
 		_ = json.Unmarshal(params, &p)
 		out := make([]any, len(p.Items))
+		if c.hooks.OnConfiguration != nil {
+			for i, it := range p.Items {
+				out[i] = c.hooks.OnConfiguration(it)
+			}
+		}
 		return out
 	case "workspace/applyEdit":
-		return map[string]any{"applied": false}
+		var p struct {
+			Edit json.RawMessage `json:"edit"`
+		}
+		_ = json.Unmarshal(params, &p)
+		applied := false
+		if c.hooks.OnApplyEdit != nil {
+			if we, err := parseWorkspaceEdit(p.Edit); err == nil && we != nil {
+				applied = c.hooks.OnApplyEdit(we)
+			}
+		}
+		return map[string]any{"applied": applied}
+	case "workspace/inlayHint/refresh":
+		c.fireRefresh("inlayHint")
+		return nil
+	case "workspace/semanticTokens/refresh":
+		c.fireRefresh("semanticTokens")
+		return nil
+	case "workspace/codeLens/refresh":
+		c.fireRefresh("codeLens")
+		return nil
+	case "workspace/diagnostic/refresh":
+		c.fireRefresh("diagnostic")
+		return nil
+	case "workspace/workspaceFolders":
+		if c.root == "" {
+			return []any{}
+		}
+		return []map[string]any{{"uri": PathToURI(c.root), "name": filepath.Base(c.root)}}
+	case "window/workDoneProgress/create", "client/registerCapability", "client/unregisterCapability":
+		return nil
+	case "window/showMessageRequest":
+		return nil
 	default:
 		return nil
+	}
+}
+
+func (c *Client) fireRefresh(kind string) {
+	if c.hooks.OnRefresh != nil {
+		c.hooks.OnRefresh(kind)
 	}
 }
 
@@ -186,51 +366,34 @@ func (c *Client) handleNotify(method string, params json.RawMessage) {
 	switch method {
 	case "textDocument/publishDiagnostics":
 		var p struct {
-			URI         string `json:"uri"`
-			Diagnostics []struct {
-				Range struct {
-					Start struct {
-						Line      int `json:"line"`
-						Character int `json:"character"`
-					} `json:"start"`
-					End struct {
-						Line      int `json:"line"`
-						Character int `json:"character"`
-					} `json:"end"`
-				} `json:"range"`
-				Severity int    `json:"severity"`
-				Source   string `json:"source"`
-				Message  string `json:"message"`
-			} `json:"diagnostics"`
+			URI         string           `json:"uri"`
+			Diagnostics []wireDiagnostic `json:"diagnostics"`
 		}
 		if err := json.Unmarshal(params, &p); err != nil || c.hooks.OnDiagnostics == nil {
 			return
 		}
 		path := URIToPath(p.URI)
-		diags := make([]Diagnostic, 0, len(p.Diagnostics))
-		for _, d := range p.Diagnostics {
-			sev := d.Severity
-			if sev == 0 {
-				sev = 1
-			}
-			diags = append(diags, Diagnostic{
-				Line:     d.Range.Start.Line,
-				Col:      d.Range.Start.Character,
-				EndLine:  d.Range.End.Line,
-				EndCol:   d.Range.End.Character,
-				Severity: sev,
-				Message:  d.Message,
-				Source:   d.Source,
-			})
-		}
-		c.hooks.OnDiagnostics(path, diags)
+		c.hooks.OnDiagnostics(path, diagnosticsFromWire(p.Diagnostics))
 	case "window/showMessage":
 		var p struct {
+			Type    int    `json:"type"`
 			Message string `json:"message"`
 		}
 		_ = json.Unmarshal(params, &p)
+		if c.hooks.OnMessage != nil {
+			c.hooks.OnMessage(p.Type, p.Message)
+		}
 		if c.hooks.OnState != nil && p.Message != "" {
 			c.hooks.OnState(p.Message)
+		}
+	case "window/logMessage":
+		var p struct {
+			Type    int    `json:"type"`
+			Message string `json:"message"`
+		}
+		_ = json.Unmarshal(params, &p)
+		if c.hooks.OnLog != nil && p.Message != "" {
+			c.hooks.OnLog("server: " + p.Message)
 		}
 	}
 }
@@ -321,53 +484,6 @@ func (c *Client) positionParams(path string, line, runeCol int, lineText string)
 	}
 }
 
-// Completion requests candidates at the caret.
-func (c *Client) Completion(ctx context.Context, path string, line, runeCol int, lineText string) ([]CompletionItem, error) {
-	params := c.positionParams(path, line, runeCol, lineText)
-	params["context"] = map[string]any{"triggerKind": 1}
-	var raw json.RawMessage
-	if err := c.conn.Call(ctx, "textDocument/completion", params, &raw); err != nil {
-		return nil, err
-	}
-	type wireItem struct {
-		Label         string          `json:"label"`
-		Kind          int             `json:"kind"`
-		Detail        string          `json:"detail"`
-		Documentation json.RawMessage `json:"documentation"`
-		InsertText    string          `json:"insertText"`
-		TextEdit      *struct {
-			NewText string `json:"newText"`
-		} `json:"textEdit"`
-	}
-	var items []wireItem
-	if len(raw) > 0 {
-		if raw[0] == '[' {
-			_ = json.Unmarshal(raw, &items)
-		} else {
-			var list struct {
-				Items []wireItem `json:"items"`
-			}
-			_ = json.Unmarshal(raw, &list)
-			items = list.Items
-		}
-	}
-	out := make([]CompletionItem, 0, len(items))
-	for _, it := range items {
-		ins := it.InsertText
-		if it.TextEdit != nil && it.TextEdit.NewText != "" {
-			ins = it.TextEdit.NewText
-		}
-		out = append(out, CompletionItem{
-			Label:         it.Label,
-			Kind:          it.Kind,
-			Detail:        it.Detail,
-			Documentation: documentationText(it.Documentation),
-			InsertText:    ins,
-		})
-	}
-	return out, nil
-}
-
 func documentationText(raw json.RawMessage) string {
 	if len(raw) == 0 {
 		return ""
@@ -384,108 +500,4 @@ func documentationText(raw json.RawMessage) string {
 		return mc.Value
 	}
 	return ""
-}
-
-// Hover returns documentation text at the caret.
-func (c *Client) Hover(ctx context.Context, path string, line, runeCol int, lineText string) (string, error) {
-	var raw json.RawMessage
-	if err := c.conn.Call(ctx, "textDocument/hover", c.positionParams(path, line, runeCol, lineText), &raw); err != nil {
-		return "", err
-	}
-	if len(raw) == 0 || string(raw) == "null" {
-		return "", nil
-	}
-	var res struct {
-		Contents json.RawMessage `json:"contents"`
-	}
-	if err := json.Unmarshal(raw, &res); err != nil {
-		return "", nil
-	}
-	return hoverContents(res.Contents), nil
-}
-
-func hoverContents(raw json.RawMessage) string {
-	if len(raw) == 0 {
-		return ""
-	}
-	var s string
-	if err := json.Unmarshal(raw, &s); err == nil {
-		return s
-	}
-	var mc struct {
-		Value string `json:"value"`
-	}
-	if err := json.Unmarshal(raw, &mc); err == nil && mc.Value != "" {
-		return mc.Value
-	}
-	var many []json.RawMessage
-	if err := json.Unmarshal(raw, &many); err == nil {
-		parts := make([]string, 0, len(many))
-		for _, m := range many {
-			if t := hoverContents(m); t != "" {
-				parts = append(parts, t)
-			}
-		}
-		return strings.Join(parts, "\n\n")
-	}
-	return ""
-}
-
-// Location is one source location returned by references queries.
-type Location struct {
-	Path string
-	Line int // 0-based line
-	Col  int // 0-based UTF-16 column as reported by the server
-}
-
-// References asks the server for every reference to the symbol at the caret.
-func (c *Client) References(ctx context.Context, path string, line, runeCol int, lineText string) ([]Location, error) {
-	var raw []struct {
-		URI   string `json:"uri"`
-		Range struct {
-			Start struct {
-				Line      int `json:"line"`
-				Character int `json:"character"`
-			} `json:"start"`
-		} `json:"range"`
-	}
-	params := c.positionParams(path, line, runeCol, lineText)
-	params["context"] = map[string]any{"includeDeclaration": true}
-	if err := c.conn.Call(ctx, "textDocument/references", params, &raw); err != nil {
-		return nil, err
-	}
-	out := make([]Location, 0, len(raw))
-	for _, loc := range raw {
-		p := URIToPath(loc.URI)
-		if p == "" {
-			continue
-		}
-		out = append(out, Location{Path: p, Line: loc.Range.Start.Line, Col: loc.Range.Start.Character})
-	}
-	return out, nil
-}
-
-// Definition resolves the definition location of the symbol at the caret.
-func (c *Client) Definition(ctx context.Context, path string, line, runeCol int, lineText string) (string, int, bool) {
-	var raw json.RawMessage
-	if err := c.conn.Call(ctx, "textDocument/definition", c.positionParams(path, line, runeCol, lineText), &raw); err != nil {
-		return "", 0, false
-	}
-	type loc struct {
-		URI   string `json:"uri"`
-		Range struct {
-			Start struct {
-				Line int `json:"line"`
-			} `json:"start"`
-		} `json:"range"`
-	}
-	var one loc
-	if err := json.Unmarshal(raw, &one); err == nil && one.URI != "" {
-		return URIToPath(one.URI), one.Range.Start.Line, true
-	}
-	var many []loc
-	if err := json.Unmarshal(raw, &many); err == nil && len(many) > 0 {
-		return URIToPath(many[0].URI), many[0].Range.Start.Line, true
-	}
-	return "", 0, false
 }

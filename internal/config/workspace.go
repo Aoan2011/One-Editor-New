@@ -76,20 +76,21 @@ type workspaceOverlay struct {
 }
 
 type editorOptsOverlay struct {
-	DiffMode                   *string `json:"diffMode,omitempty"`
-	DiffContext                *string `json:"diffContext,omitempty"`
-	DiffWordWrap               *bool   `json:"diffWordWrap,omitempty"`
-	DiffHighContrast           *bool   `json:"diffHighContrast,omitempty"`
-	DiffEmphasizeCollapsedRows *bool   `json:"diffEmphasizeCollapsedRows,omitempty"`
-	DiffSigns                  *bool   `json:"diffSigns,omitempty"`
-	DiffSignsColor             *bool   `json:"diffSignsColor,omitempty"`
-	DiffGutterHighlight        *bool   `json:"diffGutterHighlight,omitempty"`
-	DiffColorGutterNumbers     *bool   `json:"diffColorGutterNumbers,omitempty"`
-	DiffScrollbarGitMarks      *bool   `json:"diffScrollbarGitMarks,omitempty"`
-	GitGutter                  *bool   `json:"gitGutter,omitempty"`
-	ScrollbarGitMarks          *bool   `json:"scrollbarGitMarks,omitempty"`
-	MergeConflictView          *string `json:"mergeConflictView,omitempty"`
-	MergeToolbarPosition       *string `json:"mergeToolbarPosition,omitempty"`
+	DiffMode                   *string          `json:"diffMode,omitempty"`
+	DiffContext                *string          `json:"diffContext,omitempty"`
+	DiffWordWrap               *bool            `json:"diffWordWrap,omitempty"`
+	DiffHighContrast           *bool            `json:"diffHighContrast,omitempty"`
+	DiffEmphasizeCollapsedRows *bool            `json:"diffEmphasizeCollapsedRows,omitempty"`
+	DiffSigns                  *bool            `json:"diffSigns,omitempty"`
+	DiffSignsColor             *bool            `json:"diffSignsColor,omitempty"`
+	DiffGutterHighlight        *bool            `json:"diffGutterHighlight,omitempty"`
+	DiffColorGutterNumbers     *bool            `json:"diffColorGutterNumbers,omitempty"`
+	DiffScrollbarGitMarks      *bool            `json:"diffScrollbarGitMarks,omitempty"`
+	GitGutter                  *bool            `json:"gitGutter,omitempty"`
+	ScrollbarGitMarks          *bool            `json:"scrollbarGitMarks,omitempty"`
+	MergeConflictView          *string          `json:"mergeConflictView,omitempty"`
+	MergeToolbarPosition       *string          `json:"mergeToolbarPosition,omitempty"`
+	Grammars                   *[]GrammarConfig `json:"grammars,omitempty"`
 }
 
 type explorerOptsOverlay struct {
@@ -372,6 +373,10 @@ func applyOverlay(base Settings, ov *workspaceOverlay) Settings {
 		}
 		if p.MergeToolbarPosition != nil {
 			e.MergeToolbarPosition = *p.MergeToolbarPosition
+		}
+		if p.Grammars != nil {
+			// The workspace list replaces editor.grammars from user settings.
+			e.Grammars = cloneGrammarConfigs(*p.Grammars)
 		}
 		s.Editor = e
 	}

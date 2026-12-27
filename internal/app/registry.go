@@ -160,6 +160,7 @@ func (a *App) commandTable() []appCommand {
 		{ID: "view.cycleSidebarTitleStyle", Title: "View: Cycle Sidebar Title Style (label / label-icon / icon)", Run: a.cycleSidebarTitleStyle},
 		{ID: "view.toggleSyntaxHighlight", Title: "View: Toggle Syntax Highlighting", Run: a.toggleSyntaxHighlight},
 		{ID: "editor.changeIndentation", Title: "Change Indentation…", Run: a.openIndentPalette},
+		{ID: "editor.changeLanguageMode", Title: "Change Language Mode…", Run: a.openLanguagePicker},
 		{ID: "keymap.resetUser", Title: "Keyboard Shortcuts: Reset All Custom Keybindings…", Run: a.resetUserKeybindingsPrompt},
 		{ID: "panel.toggle", Title: "Toggle Bottom Panel", Run: a.togglePanel},
 		{ID: "panel.taller", Title: "Panel: Increase Height", Run: func() { a.adjustPanelHeight(2) }},
