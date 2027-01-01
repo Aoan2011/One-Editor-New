@@ -303,8 +303,47 @@ $ make build && ./bin/oen .
   `inlayHintsByLanguage` and per-server `inlayHints`; `inlayHint/resolve`
   tooltips, `workspace/inlayHint/refresh`, inline rendering with caret/copy/
   mouse mapping avoidance and hover tooltips). `lspEnabled: false` skips
-  starting servers. Server operations (Restart/Show Log), the Language Tools
-  catalog, Outline and Markdown preview land in the next P6 batches.
+  starting servers. Server operations are wired: *LSP: Restart Server…* lists
+  the active language's configured servers and restarts the chosen one,
+  *LSP: Show Server Log* opens Output on the `lsp` channel, a missing binary
+  raises a one-time toast/log entry with install guidance and marks the
+  indicator `LSP ! `, and an unexpected server exit is logged, retired and
+  auto-restarted up to three times (the crash counter resets on manual
+  restart; when exhausted the server stays failed with a hint to restart
+  manually). `settings` on an `lspServers` entry is delivered through
+  `workspace/didChangeConfiguration` after initialization and also answers
+  `workspace/configuration` requests, while catalog defaults for
+  `initializationOptions`/`settings` (plus per-language overrides) merge
+  beneath explicit configuration. The **Language Tools** sidebar lists the
+  full bundled language-tool catalog: 30 LSP servers (Go, TypeScript/TSX,
+  Python, C/C++, Rust, Java, C#, Lua, Ruby, PHP, Bash, YAML, JSON, CSS, HTML,
+  Markdown, Tailwind CSS, LaTeX, Terraform, Dockerfile, SQL, Elixir, Gleam,
+  Zig, Dart, Vue, Svelte, Astro, Kotlin, Swift) with languages/extensions,
+  root markers, initialization options, settings, inlay-hint defaults and
+  install links, plus Formatters (8) and Debug adapters (9) tabs. Rows show
+  PATH detection (`Found`/`Not found`) with a cached rescan (`r` or Rescan
+  PATH); *Enter* toggles an LSP server, writing a full `lspServers` entry to
+  `settings.json` (or removing it / blanking a matching legacy `lsp[lang]`
+  entry) and restarting servers for that language. Row and pane right-click
+  menus offer Enable/Disable, Copy Command, Copy Install Instructions, Open
+  Install Page and Rescan PATH. The **Outline** sidebar shows a live symbol
+  tree for the active file: hierarchical `DocumentSymbol` and legacy flat
+  `SymbolInformation` responses from every server for the tab are merged,
+  deduplicated by selection position/name, nested by parent and sorted by
+  source position. Clicking a row or pressing Enter jumps to the symbol
+  (UTF-16 columns converted to runes), arrows fold/expand children, `r`
+  rescans, and the sidebar title offers Refresh / Go to Symbol / Collapse
+  All. *Go to Symbol…* (`outline.gotoSymbol`) opens a palette over all
+  symbols (fetching symbols asynchronously when not cached); the outline also
+  refreshes on edits with a 300ms debounce. Outline rows and background have
+  right-click menus (Go to Symbol, Collapse/Expand Children, Copy Symbol Name,
+  Refresh Outline, Collapse/Expand All). Status bar LSP, language and
+  indentation items now have their own right-click menus (show/restart server,
+  hover-hints toggle, Outline/symbol entries, language mode, indentation),
+  and the View/Go menus expose Outline, Language Tools, Formatters, Debug
+  Adapters, Restart Language Server…, Show Language Server Log and Go to
+  Symbol in Editor…. Markdown preview and the remaining status/command
+  extensions land in the next P6 batches.
 - **Git** — branch pill (follows the active tab's folder in multi-root
   workspaces), per-file badges and added/modified/deleted gutter bars computed
   against `HEAD`, *Git: Clone Repository…*, GitHub permalinks (*GitHub: Copy
@@ -422,6 +461,8 @@ Keyboard Shortcuts* (`Ctrl+K ?`) shows the resolved binding table.
 | Click *Spaces: N* / *Tabs: N* in the status bar | Indentation selector (converts the buffer; one undo step) |
 | Click the language item in the status bar / *Change Language Mode…* | Per-tab language mode (Auto Detect, Plain Text, any grammar) |
 | Click the LSP indicator in the status bar | Open Output on the `lsp` channel |
+| Right-click the LSP / language / indentation status items | Server log/restart, hover hints, outline/symbol, language mode and indentation menus |
+| *Outline* sidebar / *Go to Symbol…* | Live symbol tree (Enter/click jump, arrows fold, `r` refresh); fuzzy symbol palette over all servers |
 | `Ctrl+K Ctrl+S` / `Ctrl+K ?` | Keybinding editor (Enter edit · Delete remove) |
 | `Ctrl+Shift+K` (VS Code) / `Ctrl+K K` (ttt) | Delete line |
 | `Alt+Up` / `Alt+Down` | Move line or selected lines |
@@ -431,7 +472,7 @@ Keyboard Shortcuts* (`Ctrl+K ?`) shows the resolved binding table.
 | `Ctrl+D` / `Ctrl+K L` / `Ctrl+K U` | Add next occurrence / select all occurrences / undo cursor |
 | `Alt+Click` / `Alt+Shift+↑/↓` / `Alt+Shift+I` | Add cursor / add cursor above-below / split selection into lines |
 | `Ctrl+K [` / `Ctrl+K 0` / `Ctrl+K 9` | Toggle fold / fold all / unfold all |
-| Right-click tab / editor | Tab / editor context menus (editor menu includes LSP actions, Format/Transform submenus; click positions caret) |
+| Right-click tab / editor / sidebar rows | Tab/editor menus (LSP actions, Format/Transform submenus, caret placement), Explorer, Source Control, Outline and Language Tools row/pane menus |
 | `Ctrl+hover` / `Ctrl+click` | Underline and open URLs and `path:line:col` references |
 | `Ctrl+F` / `Ctrl+R` / `Ctrl+H` | Find / replace (bar), `F3` / `Shift+F3` next-previous |
 | `Alt+C` / `Alt+R` / `Alt+X` (in find bar) | Toggle case-sensitive / regex |
@@ -504,6 +545,10 @@ are accepted). Every key is optional.
       "languages": ["go"],
       "order": 2,
       "primary": false,
+      "rootMarkers": [".git", "go.mod"],
+      "initializationOptions": {"usePlaceholders": true},
+      "settings": {"gopls": {"staticcheck": true}},
+      "inlayHints": true,
       "env": ["MY_LSP_MODE=strict"]
     }
   ],
@@ -659,7 +704,11 @@ internal/syntax  TextMate grammar registry (126 bundled grammars + embedded Just
                  external grammars, highlighter with per-line span cache
 internal/lsp     JSON-RPC framing over stdio, LSP lifecycle and capabilities, full
                  method set (completion/resolve, signature help, navigation, references,
-                 rename, formatting, code actions, inlay hints, pull diagnostics)
+                 rename, formatting, code actions, inlay hints, document symbols, pull
+                 diagnostics)
+internal/langtools bundled language-tool catalog (30 LSP servers with languages,
+                 root markers, init options, settings, inlay hints and install links,
+                 8 formatters, 9 debug adapters, validation)
 internal/git     branch, porcelain status, HEAD baseline line diffs, staging/commit/
                  history/remote/blame, metadata stamps, line diff model
 internal/scm     SCM provider abstraction: git and Jujutsu (jj) adapters, detection,
@@ -800,10 +849,19 @@ truth (the numbered parity matrix lives in §12). Phases:
   and external `formatters` with `formatOnSave`, inlay hints (opt-in via
   `inlayHints`/`inlayHintsByLanguage`/per-server, resolve, refresh, inline
   rendering and mapping avoidance), `lspEnabled`, and an expanded editor
-  right-click menu with caret placement. T7-07/T7-08 completed;
-  T7-09/T7-11/T7-10/T7-12/T7-17 complete; T7-13..T7-16 complete;
-  T7-01..T7-06 signed off; remaining: server operations (restart/show log),
-  Language Tools catalog, Outline and Markdown preview
+  right-click menu with caret placement. Sixth batch completed server
+  operations (restart palette, Show Server Log, one-time missing-server
+  notices, crash/disconnect auto-restart up to three attempts,
+  `workspace/didChangeConfiguration` settings delivery and
+  `documentSymbol` support), the Language Tools sidebar with a validated
+  30-server/8-formatter/9-debug-adapter catalog, PATH detection and
+  `lspServers` settings write-back, and the multi-server Outline sidebar with
+  merged/deduped symbol trees, folding, click/keyboard jumps, Go to Symbol
+  palette and row/pane context menus, plus status-bar LSP/language/indent
+  menus. T7-07/T7-08 completed; T7-09/T7-11/T7-10/T7-12/T7-17 complete;
+  T7-13..T7-16 complete; T7-18 complete; T7-19/T7-20 complete;
+  T7-01..T7-06 signed off; remaining: Markdown preview and status/command
+  extensions
 - **P7** DAP debugger (T8): launch/attach, breakpoints, stepping, call stack,
   variables/watch/evaluate, disassembly/registers
 - **P8** themes, appearance, welcome/help/update (T9): 22 bundled ttt themes +

@@ -1432,8 +1432,18 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   stdin/stdout、占位符参数、5s 超时、空输出拒绝、失败通知、外部优先回退 LSP）；T7-16 Inlay Hints：默认关闭、
   inlayHints/inlayHintsByLanguage/server inlayHints 覆盖、resolve tooltip、refresh、行内渲染与光标/复制/鼠标映射避让；
   lspEnabled/lspSaveOnRename/lspCodeActionsOnSave 设置与工作区 overlay 同步落地；编辑器右键菜单新增上述 LSP 操作、
-  Format/Transform 子菜单，右键点击先定位光标并保留已有选区）。T7-18（余项 Restart Server/Show Log/notify/崩溃恢复）、
-  T7-19..T7-22 待后续批次。另附输入卡顿性能修复（git 基线缓存、gutter diff 防抖、MetadataStamp 免 spawn git）。
+  Format/Transform 子菜单，右键点击先定位光标并保留已有选区）。第六批已落地（T7-18 服务器运维：`lsp.restartServer`
+  重启 palettes、`lsp.showServerLog` 打开 `lsp` 日志、缺失服务器 toast+安装提示（每服务器只提示一次）、异常断开
+  自动重启 3 次（可注入延迟）与崩溃次数耗尽标记 failed；`workspace/didChangeConfiguration` 投递 settings、
+  `workspace/configuration` 默认从 settings 按 section 取值、catalog 默认初始化选项/settings 与每语言 override
+  合并、`documentSymbol` 服务器能力；T7-19 Language Tools 侧栏：30 个 LSP 服务器目录（语言/扩展名/rootMarkers/
+  initializationOptions/settings/inlayHints/overrides/安装链接）+ 8 个 formatter + 9 个 debug adapter 目录，PATH
+  检测与缓存、启用/禁用写回 `lspServers`（清空匹配的 legacy `lsp[lang]`）并重启该语言服务器、LSP/Formatters/Debug
+  三页签与右键菜单；T7-20 Outline 侧栏：`textDocument/documentSymbol` 同时兼容层级 DocumentSymbol 与扁平
+  SymbolInformation，多服务器合并去重/父子/源码排序、缓存/300ms 编辑防抖刷新/3s 超时、折叠与键盘导航、点击/Enter
+  跳转（UTF-16→rune）、Go to Symbol palette、Outline 行/空白右键菜单；状态栏 LSP/语言/缩进右键菜单、View/Go 菜单与
+  侧栏命令）。T7-21..T7-22 待后续批次。另附输入卡顿性能修复（git 基线缓存、gutter diff 防抖、MetadataStamp 免
+  spawn git）。
 
 #### P6 第一批：语法注册表、语言模式选择器与 LSP 协议层
 
@@ -1677,6 +1687,95 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
     菜单项触发命令。
   `go vet ./...`、`go test ./internal/config ./internal/lsp`、全量 `internal/app` 回归日志见 `.workbuddy`
   （`vet-batch5.log`/`unit-batch5.log`/`app-full-batch5.log`）。
+
+### P6 第六批：服务器运维、Language Tools 目录与 Outline 侧栏（T7-18..T7-20）
+
+- **LSP 客户端（`internal/lsp`）**：
+  - `Hooks` 新增 `OnExit func(error)`；`StartWithOptions` 在启动 goroutine 中监视连接退出，非主动 `Close` 的异常断开
+    触发 `OnExit`；`StartOptions` 新增 `Settings any`，初始化完成（`initialized`）后若 Settings 非 nil 发送
+    `workspace/didChangeConfiguration`；`workspace/configuration` 请求在未提供 `OnConfiguration` 时从 Settings 对象按
+    点分 section（如 `gopls`、`typescript`）取值返回。
+  - 客户端 capabilities 增加 `documentSymbol`（`hierarchicalDocumentSymbolSupport: true` 等）；`protocol.go` 新增
+    `DocumentSymbol`（Name/Detail/Kind/Tags/Deprecated/Range/SelectionRange/Children）与 `SymbolInformation` 类型及
+    `ServerCapabilities.DocumentSymbolHierarchy()`；`methods.go` 新增 `DocumentSymbols(ctx,path)` 调用
+    `textDocument/documentSymbol`，按响应 shape 自动识别层级 `DocumentSymbol` 与扁平 `SymbolInformation`
+    （用 `location`/`selectionRange` 探测），扁平项按 `containerName` 构造父子层级并排序。
+- **服务器运维与崩溃恢复（`internal/app/lsp_ops.go`、`lsp.go`）**：
+  - `LSPManager` 新增 `crashes map[string]int`（按 `lang\0id`）与 `notifiedMissing map[string]bool`；`lspOpen`
+    二进制缺失时记录含安装提示与 install URL 的日志并 toast（每个服务器 key 仅提示一次）；启动使用合并后的
+    `effectiveLSPInitializationOptions`（catalog 默认值 + 每语言 override，再由显式配置覆盖）与
+    `effectiveLSPSettings`。
+  - `OnExit` 走 `handleLSPServerExit`：retire 实例与诊断、清各标签版本、记录断开日志；最多自动重启 3 次
+    （`lspRestartDelay` 默认 250ms，可注入），每次记录 `restarting (attempt N/3)`；达到上限标记 failed 并提示
+    手动 `LSP: Restart Server…`。成功启动后清理 failed 状态、刷新 Outline（可见时）。
+  - 命令 `lsp.restartServer` 打开重启 palette（列出当前语言已配置服务器及 `[lang:id]` 标签，选择后关闭当前实例并
+    为打开该语言的标签重开）；`lsp.showServerLog`/`openLSPOutput` 打开 Output 面板并切到 `lsp` 通道；
+    `OnRefresh` 新增 `documentSymbol` 分支触发 Outline 刷新。
+- **Language Tools 目录（`internal/langtools/catalog.go`）**：
+  - 内置 30 个 LSP 服务器：gopls、typescript-language-server、pyright、clangd、rust-analyzer、jdtls、omnisharp、
+    lua-language-server、ruby-lsp、phpactor、bash-language-server、yaml-language-server、
+    vscode-json/css/html/markdown-language-server、tailwindcss-language-server、texlab、terraform-ls、
+    dockerfile-language-server、sqls、elixir-ls、gleam、zls、dart、vue-language-server、svelte-language-server、
+    astro-ls、kotlin-language-server、sourcekit-lsp；每项包含 `Languages`（id+扩展名）、`RootMarkers`、
+    `InitializationOptions`、`Settings`、`InlayHints`、`InstallURL`、`Overrides`。
+  - API：`Servers/Find/LookupCommand/InstallURLForCommand/InstallHintForCommand`、
+    `LanguageIDs/Extensions/Executable/InitializationOptionsFor/ToConfig`、`Formatters()`（8 项）、
+    `DebugAdapters()`（9 项）、`Validate()`（≥23 服务器、唯一 id/命令/扩展名/rootMarkers、overrides 语言、
+    JSON 可序列化、https 安装 URL）。
+  - `config.LSPServerConfig` 新增 `Settings map[string]any json:"settings,omitempty"` 并在克隆时深拷贝
+    (`cloneAnyMap/cloneAny`)。
+- **Language Tools 侧栏与配置写回（`internal/app/language_tools.go`）**：
+  - 侧栏视图 `languageTools`：顶部 LSP / Formatters / Debug 三页签（Tab/Backtab/1/2/3 切换），每行显示检测点
+    （Found/Not found）与启用状态；底部详情含语言/扩展名/rootMarkers/命令，未检测到时显示安装链接。PATH 检测
+    通过 `langToolDetected` 缓存，`r` 或菜单 Rescan PATH 重扫（`langToolsLookPath` 可注入）。
+  - 启用/禁用服务器写回 settings：启用追加 `ToConfig()` 完整条目（languages/rootMarkers/initializationOptions/
+    settings/inlayHints）并清空同命令匹配的 legacy `cfg.LSP[lang]` 避免重复启动；禁用移除显式条目并清空匹配的
+    legacy 项；无条目时 `LSPServers = nil`。`saveSettings()` 后 `resetLanguageServersForLang` 关闭并重开该语言
+    服务器。
+  - 行右键菜单：Enable/Disable Server、Copy Command、Copy Install Instructions、Open Install Page、Rescan PATH；
+    空白/标题菜单含三目录模式切换、Rescan PATH、Restart Language Server…、Show Language Server Log。命令
+    `sidebar.languageTools`、`langtools.showLSP/showFormatters/showDebugAdapters`。
+- **Outline 侧栏（`internal/app/outline.go`、`workbench_shell.go`、`explorer.go`、`mouse.go`）**：
+  - 侧栏视图 `outline`：`outlineNode/outlineRow`、`mergeOutlineResults`（按 selection 起点+名字去重、合并 children、
+    每层按 Line/Col/Name/Kind 排序）、`requestOutline(t,force)`（同文档缓存/加载中跳过；无客户端时区分禁用/
+    未配置/未就绪；`queryLSPClients` 多服务器合并、3s 超时与 provider grace、seq 防过期；默认 300ms 编辑防抖；
+    ready/切换标签/侧栏切换时刷新）、折叠状态 `outlineCollapsed`、加载/错误/空状态绘制、kind 图标与行号。
+  - 交互：点击行跳转（`lsp.RuneCol` UTF-16→rune）、点折叠箭头切换；键盘 Up/Down/PgUp/PgDn、Left/Right 折叠展开、
+    Enter/o/space 跳转、r 刷新、g/l 折叠/展开全部；`outline.gotoSymbol`/Outline 标题按钮打开 Go to Symbol palette
+    （缓存不足时异步请求后自动弹出，列所有层级符号，Enter 跳转）；`view.outline` 改为打开侧栏。标题动作含
+    Refresh/Go to Symbol/Collapse All；命令 `sidebar.outline`、`outline.gotoSymbol`。
+  - Outline 行右键菜单（Go to Symbol、Collapse/Expand Children、Copy Symbol Name、Go to Symbol…、Refresh Outline）
+    与空白右键菜单（Go to Symbol…、Refresh Outline、Collapse All、Expand All）。
+- **状态栏/菜单/鼠标集成**：
+  - 鼠标右键优先命中状态栏 `statusLSPRect`/`statusLangRect`/`statusIndentRect`：分别打开 LSP 菜单（Show Language
+    Server Log、Restart Language Server…、Outline、Go to Symbol…、Language Tools、Hover Hints 开关）、语言菜单
+    （Change Language Mode…/Change Indentation…/Outline/Go to Symbol…/Language Tools/Show Language Server Log）、
+    缩进菜单（Change Indentation…/Change Language Mode…）。
+  - View 菜单新增 Outline、Language Tools、Formatters、Debug Adapters、Restart Language Server…、Show Language
+    Server Log；Go 菜单新增 Go to Symbol in Editor…；会话恢复白名单加入 outline/languageTools；无标签页与侧栏隐藏
+    分支重置 Language Tools 页签命中矩形。
+- **测试**：
+  - `internal/langtools/catalog_test.go`：目录 `Validate()`、≥23 服务器、代表性扩展名映射（Go/TS/TSX/Python/Rust/
+    C++/Java/C#/Lua/Ruby/PHP/Shell/YAML/JSON/CSS/HTML/Markdown/LaTeX/Terraform/SQL/Elixir/Zig/Dart/Vue/Svelte/
+    Astro/Kotlin/Swift）、`ToConfig` 克隆不污染目录、每语言 override 合并、命令反查与安装提示、formatter/debug 目录。
+  - `internal/app/p6_outline_langtools_test.go`：
+    * `TestLanguageToolsCatalogSidebarDetectionAndSettings`：三页签渲染、检测缓存、行右键菜单、启用写入
+      settings.json 完整字段、禁用移除显式条目、formatter/debug 目录、键盘切换与重扫、Copy Command。
+    * `TestLegacyLSPDisablePersistsBlankMapping`：默认 `lsp[go]=gopls` 禁用后写空串并重载为无服务器。
+    * `TestLSPCrashRecoveryRestartAndNotifications`：`workspace/didChangeConfiguration` 投递、首次 hover 令假服务器
+      退出后自动重启并恢复 hover、崩溃日志、手动重启 palette、Show Server Log 打开 Output `lsp` 通道。
+    * `TestMissingLSPServerNotification`：缺失二进制 toast 含 not found/Language Tools、状态 failed、日志记录。
+    * `TestOutlineMultiServerMergeClickFoldPaletteContextMenu`：双假服务器层级符号合并去重与源码排序（Foo/main/
+      shared，Foo→Bar，main→extra 合并）、渲染、点击 extra 跳转 7:2、点箭头折叠/展开、r 刷新、Left/Right 折叠、
+      Go to Symbol palette 跳转、Outline 行/空白右键菜单、状态栏 LSP/语言/缩进右键菜单。
+    * `TestOutlineFlatSymbolInformationShape`：`OEN_APP_LSP_HELPER_SYMBOLS=flat` 扁平 SymbolInformation 经
+      containerName 重建嵌套。
+  - `TestHelperAppLSPProcess` 扩展 `documentSymbolProvider`、`textDocument/documentSymbol`（层级/扁平模式）、
+    `workspace/didChangeConfiguration`、启动/设置日志 env 与一次性崩溃 marker（`OEN_APP_LSP_HELPER_CRASH_ON`/
+    `..._MARKER`、`..._SETTINGS_LOG`、`..._START_LOG`、`..._SYMBOLS`）；`p3b_test.go` 的 `view.outline` 断言更新为
+    打开 Outline 侧栏并补充 `outline.gotoSymbol` 占位提示。
+  - 测试结果：`go build ./...`、`go vet ./...` 通过；`go test ./internal/langtools ./internal/lsp ./internal/config`
+    通过；目标 app 测试 7 例 5.08s 全过；全量 `go test ./...` 日志见 `.workbuddy/full-tests-batch6.log`。
 
 ### P7 调试器 DAP（T8）
 
@@ -1930,9 +2029,9 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 | T7-15 | 格式化：LSP Format Document（Ctrl+L E）/Format Selection（Ctrl+L S）、formatOnSave、外部 formatter（按扩展名、stdin/stdout、{file}、5s 超时、空输出拒绝、失败通知）、外部优先回退 LSP | 完成（P6 第五批：`editor.formatDocument`/`formatSelection`/`formatExternal`、LSP formatting/rangeFormatting 整文单撤销步、`formatOnSave` 保存钩子；`formatters` 配置按语言/扩展名匹配、stdin/stdout、`{file}`/`{dir}`/`{workspace}` 参数展开、5s 超时可注入、空输出拒绝、非零退出 stderr 日志+toast、非外部专用失败回退 LSP；测试假 formatter 覆盖） | P6 | 外部 formatter 夹具（含超时/空输出） |
 | T7-16 | Inlay Hints：默认关闭、inlayHints/inlayHintsByLanguage/全局覆盖、resolve tooltip、refresh 请求、行内渲染与光标/复制避让 | 完成（P6 第五批：默认关闭、`inlayHints`/`inlayHintsByLanguage`/server `inlayHints` 优先级、`textDocument/inlayHint` 3s 超时去重上限 500、`inlayHint/resolve` 2s tooltip、`workspace/inlayHint/refresh` 刷新、非 wrap 行内斜体渲染+命中矩形、光标隐藏不占宽、`bufferScreenPos`/`bufferPosAt`/ensureVisible 避让、hover 直接显示 tooltip、关闭/切语言清理；假服务器测试） | P6 | 假服务器 inlay 测试 |
 | T7-17 | Hover 综合：Ctrl+K I、鼠标 hoverDelay 开关、优先级（诊断/调试值 > LSP 多服务器）、保持服务器顺序、markdown 渲染 | 完成（P6 第四批：Ctrl+K I、鼠标 hoverDelay（默认 300ms/0..5000ms）与 `lspHover` 开关（均工作区可覆盖）、悬停单元格延迟调度与点击/修饰键取消、诊断（按严重度）优先于多服务器 LSP 文档并按 provider 顺序合并、`hoverSeq` 过期丢弃、Markdown 标题/引用/列表/强调/代码/链接清理折行；调试值优先级待 P7 DAP 接入） | P6 | 综合 hover 快照 |
-| T7-18 | 服务器运维：LSP: Restart Server、Show Server Log、LSP 指示、notifyAvailability/notifyMissingServer、lsp.enabled、崩溃/断连恢复、lsp.hover/providerGracePeriod/hoverDelay/saveOnRename/codeActionsOnSave 设置 | 部分（P6 第四批：`lspHover`/`lspHoverDelay` 设置、既有 `lspProviderGracePeriod`/LSP 指示/日志通道；P6 第五批：`lspEnabled`（默认开，关闭时不启动服务器）、`lspSaveOnRename`、`lspCodeActionsOnSave` 设置与工作区 overlay；Restart Server/Show Server Log 命令、notifyAvailability/Missing、崩溃恢复待后续） | P6 | 重启后功能恢复测试 |
-| T7-19 | Language Tools 目录：23+ LSP 服务器配置与启用、detected/Not found/安装链接、languages 扩展名映射、rootMarkers、initializationOptions/settings、inlayHints、overrides；formatter/debug adapter 目录入口 | 无（仅 gopls 内置） | P6 | 目录数据校验 + 启用写 settings |
-| T7-20 | Outline 侧栏：多服务器 documentSymbol 合并去重、父子与源码排序、点击跳转、刷新、与命令面板联动 | 无 | P6 | 假服务器符号树测试 |
+| T7-18 | 服务器运维：LSP: Restart Server、Show Server Log、LSP 指示、notifyAvailability/notifyMissingServer、lsp.enabled、崩溃/断连恢复、lsp.hover/providerGracePeriod/hoverDelay/saveOnRename/codeActionsOnSave 设置 | 完成（P6 第四批：`lspHover`/`lspHoverDelay` 设置、`lspProviderGracePeriod`/LSP 指示/日志通道；第五批：`lspEnabled`、`lspSaveOnRename`、`lspCodeActionsOnSave`；第六批：`lsp.restartServer` palette、`lsp.showServerLog`/Output `lsp` 通道、缺失服务器一次性 toast+安装提示、OnExit 崩溃/断连自动重启最多 3 次与耗尽 failed、`Settings` 经 `workspace/didChangeConfiguration` 投递与 `workspace/configuration` 默认取值、catalog init/settings 合并、状态栏 LSP 右键菜单；`lsp_ops.go` 假服务器崩溃/重启/缺失测试） | P6 | 重启后功能恢复测试 |
+| T7-19 | Language Tools 目录：23+ LSP 服务器配置与启用、detected/Not found/安装链接、languages 扩展名映射、rootMarkers、initializationOptions/settings、inlayHints、overrides；formatter/debug adapter 目录入口 | 完成（P6 第六批：`internal/langtools/catalog.go` 30 个 LSP 服务器 + 8 formatter + 9 debug adapter，`Validate()` 数据校验，`ToConfig`/每语言 override/安装链接；`internal/app/language_tools.go` Language Tools 侧栏三页签、PATH 检测/缓存/rescan、Not found 安装提示、启用/禁用写回 settings（完整 lspServers 字段并清匹配 legacy）并重启该语言服务器；行/空白右键菜单、Copy Command/Install、Open Install Page；目录与启用写 settings 测试） | P6 | 目录数据校验 + 启用写 settings |
+| T7-20 | Outline 侧栏：多服务器 documentSymbol 合并去重、父子与源码排序、点击跳转、刷新、与命令面板联动 | 完成（P6 第六批：`lsp.DocumentSymbols` 兼容层级 `DocumentSymbol` 与扁平 `SymbolInformation`；`outline.go` 多服务器 `queryLSPClients` 合并去重/父子/源码排序、缓存与 300ms 编辑防抖刷新/3s 超时、侧栏渲染与折叠/键盘/鼠标跳转、Go to Symbol palette（缓存不足异步请求）、标题动作与行/空白右键菜单；`view.outline` 打开侧栏；双假服务器符号树与扁平模式测试） | P6 | 假服务器符号树测试 |
 | T7-21 | Markdown 预览：同标签切换、未保存内容实时渲染、滚动/选择/复制/折叠 details、rememberViewState 跨重启默认、wrapWidth、源视图光标/滚动/选区/撤销保留、搜索跳转强制源视图且不改记忆、图片按终端图形协议支持 | 无 | P6 | 预览/源切换状态测试 |
 | T7-22 | 状态栏/命令：changeLanguageMode、changeIndentation、changeLineEnding（LF/CRLF）、编码保真、文件类型显示 | 部分（EOL 保真已有） | P2/P6 | 命令与状态栏 picker 测试 |
 
@@ -2013,7 +2112,7 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 | T11-09 | 对齐验收门禁：§12 全部编号勾选、自动化测试优先、手工冒烟脚本编号化、未勾选不得发 v1.0 | 无 | P10 | 验收看板/清单 |
 | T11-10 | 文档与社区：README、截图/GIF、插件作者指南与 API 参考、快捷键帮助、ttt 对照文档 | 部分 | P10 | 文档站/README 完整 |
 
-### 12.12 当前已完成资产对照（P0–P6 第五批）
+### 12.12 当前已完成资产对照（P0–P6 第六批）
 
 - `已有`：`core`/`editor` 文档模型、撤销、选区、智能括号配对、CRLF/BOM 原子保存（T1-01/T1-02 等基础）；
   `internal/search`（rg + Go 回退）与工作区实时 grep 浮层（T4-01 原型）；`editor` 查找替换原语；
@@ -2094,6 +2193,17 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   `registry.go` 7 个命令；编辑器右键菜单新增 LSP/Format/Transform 分组与右键定位光标；`config/tools_test.go`、
   `p6_edit_format_inlay_test.go`、`p6_context_menu_test.go` 及 `TestHelperAppLSPProcess` 协议分支测试。余项：T7-18
   其余运维项、T7-19..T7-22 待后续批次。
+- P6 第六批（T7-18 完成，T7-19/T7-20 完成）：`internal/lsp` `OnExit` 退出监视、`Settings` 经
+  `workspace/didChangeConfiguration` 投递、配置 section 读取、`documentSymbol` 能力与
+  `DocumentSymbols`（层级/扁平兼容）；`lsp_ops.go` 缺失服务器一次性通知与安装提示、崩溃/断连自动重启（最多 3 次）、
+  手动重启 palette、Show Server Log、状态栏 LSP/语言/缩进右键菜单；`internal/langtools` 30 个 LSP 服务器 + 8
+  formatter + 9 debug adapter 目录与 `Validate`；`language_tools.go` Language Tools 侧栏三页签、PATH 检测缓存、
+  启用/禁用写回 `lspServers`（清匹配 legacy）并重启服务器、行/空白右键菜单与复制/打开安装入口；
+  `outline.go` Outline 侧栏多服务器符号合并去重/排序、缓存与防抖刷新、折叠/键盘/鼠标跳转、Go to Symbol palette、
+  行/空白右键菜单；`config.LSPServerConfig.Settings` 深拷贝；View/Go 菜单与 `sidebar.outline`/`sidebar.languageTools`/
+  `langtools.show*`/`outline.gotoSymbol`/`lsp.restartServer`/`lsp.showServerLog` 命令；`internal/langtools/catalog_test.go`
+  与 `p6_outline_langtools_test.go`、`TestHelperAppLSPProcess` 新协议分支。余项：T7-21 Markdown 预览、T7-22
+  状态栏/命令扩展仍待后续批次。
 - 迁移提示：P2 起把 `internal/app` 中硬编码的 LazyVim/Neovim 式交互（leader/which-key/grep 浮层等）替换为
   §6.3 默认键位 + `ttt` 键位预设；已提交的查找替换原语与搜索服务分别在 T1-13/T4 中复用；P1 夹具插件持续作为回归基线。
 
