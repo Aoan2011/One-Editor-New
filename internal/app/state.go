@@ -32,6 +32,9 @@ type uiState struct {
 	Expanded          map[string][]string `json:"expanded,omitempty"`
 	Favorites         []string            `json:"favoriteFolders,omitempty"`
 	SearchDebounceMs  int                 `json:"searchDebounceMs,omitempty"`
+	// MarkdownView remembers the last Markdown preview/source choice ("preview"
+	// or "source") when markdown.rememberViewState is on.
+	MarkdownView string `json:"markdownView,omitempty"`
 	// Panel layout state (T5-09): persisted tab order, active tab, dock side,
 	// visibility (restored only with panel.restoreVisibility) and sizes.
 	PanelOrder    []string `json:"panelOrder,omitempty"`
@@ -124,6 +127,12 @@ func (a *App) loadState() {
 	if st.SearchDebounceMs > 0 {
 		a.searchDebounceMs = st.SearchDebounceMs
 	}
+	switch st.MarkdownView {
+	case "preview", "source":
+		a.mdViewMode = st.MarkdownView
+	default:
+		a.mdViewMode = "source"
+	}
 	// Panel layout: dock side, tab order and sizes are restored regardless of
 	// restoreVisibility; visibility (and starting a shell for a restored
 	// Terminal tab) only when panel.restoreVisibility is enabled.
@@ -196,6 +205,7 @@ func (a *App) saveState() {
 		SidebarTitleStyle: a.sidebarTitleStyle,
 		Favorites:         append([]string(nil), a.favoriteFolders...),
 		SearchDebounceMs:  a.searchDebounceMs,
+		MarkdownView:      a.mdViewMode,
 		PanelOrder:        a.panelOrderForSave(),
 		PanelPosition:     a.panelDock,
 		PanelTab:          a.panelTabID(),

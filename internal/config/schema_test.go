@@ -32,6 +32,7 @@ func TestSchemaCoversEverySettingsJSONField(t *testing.T) {
 		"git":                    true, // structured git block
 		"scm":                    true, // structured source-control provider block
 		"autocomplete":           true, // structured autocomplete settings block
+		"markdown":               true, // structured markdown preview settings block
 	}
 	// Schema keys that edit fields inside structured blocks rather than
 	// top-level Settings fields.
@@ -42,6 +43,7 @@ func TestSchemaCoversEverySettingsJSONField(t *testing.T) {
 		"gitGutter": true, "scrollbarGitMarks": true, "mergeConflictView": true,
 		"mergeToolbarPosition": true, "gitFileView": true, "gitPollInterval": true,
 		"explorerGitStatusColors": true, "explorerDimStagedGitColors": true,
+		"markdownRememberViewState": true, "markdownWrapWidth": true,
 	}
 	typ := reflect.TypeOf(Settings{})
 	want := make(map[string]bool)
@@ -89,6 +91,7 @@ func TestSchemaCoversEverySettingsJSONField(t *testing.T) {
 	required := []string{
 		"theme", "keymapPreset", "tabSize", "useTabs", "showExplorer",
 		"explorerWidth", "wordWrap", "wordWrapColumn", "wordWrapBreak",
+		"markdownRememberViewState", "markdownWrapWidth",
 		"autoIndent", "autoDedent", "autoClose", "bracketPairColorization",
 		"fullLineSelection", "restoreTabs", "showMenuBar", "showPanel",
 		"autoReload", "autoReloadMaxMB", "largeFileHighlightMB",
@@ -375,6 +378,8 @@ func TestGetSettingValues(t *testing.T) {
 		"gitPollInterval":            "9",
 		"explorerGitStatusColors":    "Off",
 		"explorerDimStagedGitColors": "On",
+		"markdownRememberViewState":  "On",
+		"markdownWrapWidth":          "0",
 	}
 	for _, e := range Schema() {
 		expected, ok := want[e.Key]

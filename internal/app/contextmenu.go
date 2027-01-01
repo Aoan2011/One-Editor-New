@@ -330,6 +330,19 @@ func (a *App) openEditorContextMenu(t *Tab, mx, my int) {
 		{Label: "Go to Line…", Hint: "Ctrl+G", Run: a.openGotoLine},
 		{Label: "Command Palette", Hint: "Ctrl+Shift+P", Run: a.openCommandPalette},
 	}
+	if tabIsMarkdown(t) {
+		preview := a.previewContextItems(t)
+		if t.Preview {
+			// Preview is read-only: disable source-editing commands.
+			for i := range items {
+				switch items[i].Label {
+				case "Cut", "Paste", "Toggle Line Comment", "Format":
+					items[i].Disabled = true
+				}
+			}
+		}
+		items = append(preview, append([]menuItem{{Separator: true}}, items...)...)
+	}
 	a.openContextMenu(filepath.Base(tabName(t)), items, mx, my)
 }
 

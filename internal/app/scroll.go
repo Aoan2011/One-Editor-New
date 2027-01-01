@@ -10,6 +10,15 @@ func (a *App) scrollActive(dir int, moveCursor bool) {
 	if t == nil || a.focus != focusEditor {
 		return
 	}
+	if tabIsMarkdown(t) && t.Preview {
+		step := dir
+		if moveCursor {
+			h := max(1, a.geom.editorH)
+			step = dir * max(1, h/2)
+		}
+		a.previewWheel(t, step)
+		return
+	}
 	if t.wrap != nil {
 		a.scrollWrapped(t, dir, moveCursor)
 		return

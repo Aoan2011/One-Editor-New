@@ -456,6 +456,7 @@ func (a *App) jumpToOutlineNode(n *outlineNode) bool {
 	line := clampInt(n.Line, 0, max(0, t.Buf.LineCount()-1))
 	col := lsp.RuneCol(t.Buf.Line(line), n.Col)
 	col = clampInt(col, 0, t.Buf.RuneLen(line))
+	a.forceSourceView(t)
 	t.Buf.MoveTo(line, col, false)
 	t.freeScroll = false
 	a.wrapGoalX = -1

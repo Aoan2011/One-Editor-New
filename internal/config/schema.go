@@ -80,6 +80,24 @@ var schemaEntries = []SchemaEntry{
 		Default:     "On",
 	},
 	{
+		Key:         "markdownRememberViewState",
+		Section:     "editor",
+		Title:       "Markdown: Remember View State",
+		Description: "Remember the last Markdown preview/source choice across tabs and restarts.",
+		Kind:        KindBool,
+		Default:     "On",
+	},
+	{
+		Key:         "markdownWrapWidth",
+		Section:     "editor",
+		Title:       "Markdown Preview Wrap Width",
+		Description: "Column width of Markdown preview content; 0 uses the editor viewport width.",
+		Kind:        KindInt,
+		Default:     "0",
+		Min:         0,
+		Max:         500,
+	},
+	{
 		Key:         "autoDedent",
 		Section:     "editor",
 		Title:       "Auto Dedent",
@@ -485,6 +503,10 @@ func GetSetting(s Settings, key string) (string, bool) {
 		return s.WordWrapBreak, true
 	case "autoIndent":
 		return onOff(s.AutoIndentOn()), true
+	case "markdownRememberViewState":
+		return onOff(s.Markdown.RememberViewStateOn()), true
+	case "markdownWrapWidth":
+		return strconv.Itoa(s.Markdown.WrapWidth), true
 	case "autoDedent":
 		return onOff(s.AutoDedentOn()), true
 	case "autoClose":

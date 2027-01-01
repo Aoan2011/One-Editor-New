@@ -124,6 +124,16 @@ type Tab struct {
 	// originating client for inlayHint/resolve tooltips.
 	inlayHintSeq int
 	inlayHints   []inlayHintEntry
+
+	// Markdown preview (T7-21): Preview switches this tab between source and
+	// the rendered preview; previewTop/selection/collapse overrides are kept
+	// separately from the source view state (Buf.Cursor, Top, selections and
+	// undo history stay untouched while previewing).
+	Preview          bool
+	previewTop       int
+	previewCollapsed map[int]bool
+	previewSel       previewSelection
+	previewCache     *mdPreviewCache
 }
 
 // Rect is a screen rectangle.
@@ -287,6 +297,15 @@ type App struct {
 	langToolsCatalogMode string
 	langToolsDetected    map[string]bool
 	langToolsLookPath    func(string) (string, error)
+
+	// Markdown preview (T7-21): remembered source/preview choice persisted in
+	// state.json, terminal graphics capability override and per-frame queue.
+	mdViewMode           string
+	mdGraphicsProbe      func() string
+	previewGraphics      []previewGraphicSpec
+	previewGraphicsSig   string
+	previewGraphicsShown bool
+	previewGraphicsProto string
 
 	// LSP edit tools (T7-13..T7-16): rename, code actions, formatting and
 	// inlay hints.
@@ -477,8 +496,13 @@ type geometry struct {
 	appsSearchRect     Rect
 	statusIndentRect   Rect
 	statusLangRect     Rect
+	statusEOLRect      Rect
 	statusLSPRect      Rect
 	statusDiagRect     Rect
+	previewRect        Rect
+	previewTextX       int
+	previewTextW       int
+	previewScrollRect  Rect
 	editorScrollRect   Rect
 	editorScrollMarks  []scrollMark
 	editorX, editorY   int
@@ -683,6 +707,7 @@ func (a *App) draw() {
 	c.Flush(a.scr)
 	a.positionCursor()
 	a.scr.Show()
+	a.flushPreviewGraphics()
 }
 
 // positionCursor shows the terminal cursor on the editor caret, or hides it
@@ -694,6 +719,10 @@ func (a *App) positionCursor() {
 	}
 	t := a.tabs[a.active]
 	if t == nil || t.Term != nil {
+		a.scr.ShowCursor(-1, -1)
+		return
+	}
+	if t != nil && tabIsMarkdown(t) && t.Preview {
 		a.scr.ShowCursor(-1, -1)
 		return
 	}
@@ -758,6 +787,12 @@ func (a *App) newTab(buf *editor.Buffer) *Tab {
 	path := buf.Doc.Path
 	lang, syn := a.resolveLanguage(path, "")
 	t := &Tab{Buf: buf, Syn: syn, Lang: lang, lspVersion: -1}
+	if a.mdViewMode == "" {
+		a.mdViewMode = "source"
+	}
+	if a.cfg.Markdown.RememberViewStateOn() && a.mdViewMode == "preview" && tabIsMarkdown(t) {
+		t.Preview = true
+	}
 	a.configureTab(t)
 	a.updateGitDiff(t)
 	return t
@@ -1040,6 +1075,17 @@ func (a *App) cursorPos() (int, int) {
 func (a *App) scrollPercent(t *Tab) int {
 	if t == nil {
 		return 100
+	}
+	if tabIsMarkdown(t) && t.Preview {
+		if lay := a.previewLayoutFor(t); lay != nil {
+			total := len(lay.lines)
+			h := a.geom.editorH
+			if total <= 1 || (h > 0 && total <= h) {
+				return 100
+			}
+			p := t.previewTop * 100 / max(1, total-h)
+			return min(max(p, 0), 100)
+		}
 	}
 	if w := t.wrap; w != nil {
 		if w.totalRows <= 1 || (a.geom.editorH > 0 && w.totalRows <= a.geom.editorH) {

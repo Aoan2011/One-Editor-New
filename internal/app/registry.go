@@ -166,6 +166,8 @@ func (a *App) commandTable() []appCommand {
 		{ID: "view.toggleSyntaxHighlight", Title: "View: Toggle Syntax Highlighting", Run: a.toggleSyntaxHighlight},
 		{ID: "editor.changeIndentation", Title: "Change Indentation…", Run: a.openIndentPalette},
 		{ID: "editor.changeLanguageMode", Title: "Change Language Mode…", Run: a.openLanguagePicker},
+		{ID: "editor.changeLineEnding", Title: "Change Line Ending…", Run: a.openLineEndingPalette},
+		{ID: "markdown.togglePreview", Title: "Markdown: Toggle Preview", Hint: "Toggle Markdown Preview", Glyph: "\uf15c", Color: "blue", Run: a.toggleMarkdownPreview},
 		{ID: "keymap.resetUser", Title: "Keyboard Shortcuts: Reset All Custom Keybindings…", Run: a.resetUserKeybindingsPrompt},
 		{ID: "panel.toggle", Title: "Toggle Bottom Panel", Run: a.togglePanel},
 		{ID: "panel.taller", Title: "Panel: Increase Height", Run: func() { a.adjustPanelHeight(2) }},
@@ -227,7 +229,7 @@ func (a *App) commandTable() []appCommand {
 		// Editing.
 		{ID: "editor.undo", Title: "Undo", Hint: "Undo", Glyph: "\uf2ea", Color: "yellow", Run: a.undoCommand},
 		{ID: "editor.redo", Title: "Redo", Hint: "Redo", Glyph: "\uf2f9", Color: "yellow", Run: a.redoCommand},
-		{ID: "editor.selectAll", Title: "Select All", Run: eb(func(t *Tab, b *editor.Buffer) bool { b.SelectAll(); return false })},
+		{ID: "editor.selectAll", Title: "Select All", Run: a.selectAllActive},
 		{ID: "editor.copy", Title: "Copy", Run: a.copySelection},
 		{ID: "editor.cut", Title: "Cut", Run: a.cutSelection},
 		{ID: "editor.paste", Title: "Paste", Run: a.pasteClipboard},

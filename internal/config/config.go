@@ -109,6 +109,21 @@ type Settings struct {
 	// Autocomplete mirrors ttt autocomplete.* (autoSuggest, signatureHelp,
 	// pathCompletion, debounce).
 	Autocomplete AutocompleteSettings `json:"autocomplete"`
+	// Markdown configures the Markdown preview (T7-21): rememberViewState
+	// defaults to true and wrapWidth 0 wraps at the viewport width.
+	Markdown MarkdownSettings `json:"markdown"`
+}
+
+// MarkdownSettings mirrors ttt markdown.* preview options.
+type MarkdownSettings struct {
+	RememberViewState *bool `json:"rememberViewState,omitempty"`
+	WrapWidth         int   `json:"wrapWidth,omitempty"`
+}
+
+// RememberViewStateOn reports whether the last preview/source choice is
+// remembered across inputs and restarts (default true).
+func (m MarkdownSettings) RememberViewStateOn() bool {
+	return m.RememberViewState == nil || *m.RememberViewState
 }
 
 // KeyboardSettings mirrors the keyboard block of ttt settings.
@@ -430,6 +445,16 @@ func (s *Settings) normalize() {
 	if s.Links.Native != nil {
 		v := *s.Links.Native
 		s.Links.Native = &v
+	}
+	if s.Markdown.RememberViewState != nil {
+		v := *s.Markdown.RememberViewState
+		s.Markdown.RememberViewState = &v
+	}
+	if s.Markdown.WrapWidth < 0 {
+		s.Markdown.WrapWidth = 0
+	}
+	if s.Markdown.WrapWidth > 500 {
+		s.Markdown.WrapWidth = 500
 	}
 	s.Applications = normalizeApps(s.Applications)
 	normalizeAutocomplete(&s.Autocomplete)

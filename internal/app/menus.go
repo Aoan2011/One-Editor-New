@@ -202,6 +202,8 @@ func (a *App) menuItemsFor(id string) []menuItem {
 			{Label: "Tab Bar Style", Run: func() { a.cycleSetting("tabBarStyle") }},
 			{Label: "Gutter Style", Run: func() { a.cycleSetting("gutterStyle") }},
 			{Label: "Change Indentation…", Run: cmd("editor.changeIndentation")},
+			{Label: "Change Line Ending…", Run: cmd("editor.changeLineEnding")},
+			{Label: "Markdown: Toggle Preview", Hint: "Ctrl+Shift+V", Run: cmd("markdown.togglePreview")},
 			{Label: "Theme", Run: func() { a.cycleSetting("theme") }},
 		}
 	case "menu.go":

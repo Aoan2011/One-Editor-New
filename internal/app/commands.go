@@ -145,6 +145,7 @@ func (a *App) openLocationInRoot(root int, rel string, line, col int) {
 		return
 	}
 	if t := a.ActiveTab(); t != nil {
+		a.forceSourceView(t)
 		t.Buf.MoveTo(max(0, line-1), max(0, col-1), false)
 	}
 }

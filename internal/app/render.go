@@ -19,6 +19,7 @@ func (a *App) Render(c *ui.Canvas) {
 	// directly (tests, first frame) so pointer hit-testing uses the frame's
 	// geometry.
 	a.w, a.h = c.W, c.H
+	a.resetPreviewGraphics()
 	c.Fill(0, 0, c.W, c.H, th.Default)
 	if len(a.tabs) == 0 {
 		a.geom.tabY = 0
@@ -36,7 +37,11 @@ func (a *App) Render(c *ui.Canvas) {
 		a.geom.appsSearchRect = Rect{}
 		a.geom.statusIndentRect = Rect{}
 		a.geom.statusLangRect = Rect{}
+		a.geom.statusEOLRect = Rect{}
 		a.geom.statusLSPRect = Rect{}
+		a.geom.previewRect = Rect{}
+		a.geom.previewTextX, a.geom.previewTextW = 0, 0
+		a.geom.previewScrollRect = Rect{}
 		a.geom.sidebar = Rect{}
 		a.geom.panelRect = Rect{}
 		a.geom.panelTabRects = a.geom.panelTabRects[:0]
@@ -562,6 +567,7 @@ func (a *App) drawStatusline(c *ui.Canvas) {
 	th := a.th
 	a.geom.statusIndentRect = Rect{}
 	a.geom.statusLangRect = Rect{}
+	a.geom.statusEOLRect = Rect{}
 	a.geom.statusLSPRect = Rect{}
 	a.geom.statusDiagRect = Rect{}
 	y := c.H - 1
@@ -626,6 +632,14 @@ func (a *App) drawStatusline(c *ui.Canvas) {
 			rx--
 		} else {
 			rx -= 1
+		}
+		// Line ending item (T7-22): click opens the LF/CRLF picker.
+		eolText := " " + docEOLName(t.Buf.Doc) + " "
+		if ew := ui.Width(eolText); rx-ew >= x+1 {
+			c.Put(rx-ew, y, ew, eolText, th.StatusInfo)
+			a.geom.statusEOLRect = Rect{X: rx - ew, Y: y, W: ew, H: 1}
+			rx -= ew
+			rx--
 		}
 		// LSP indicator: ready / starting / failed server for the language;
 		// clicking it opens the Output panel on the "lsp" channel (T7-04).

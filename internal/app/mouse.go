@@ -119,6 +119,10 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 		a.openIndentPalette()
 		return
 	}
+	if btn&tcell.Button1 != 0 && a.geom.statusEOLRect.W > 0 && a.geom.statusEOLRect.Contains(mx, my) {
+		a.openLineEndingPalette()
+		return
+	}
 	// Clicking the language item opens the language mode picker; clicking the
 	// LSP indicator opens the Output panel on the LSP channel.
 	if btn&tcell.Button1 != 0 && a.geom.statusLangRect.Contains(mx, my) {
@@ -154,6 +158,10 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 	// Editor drag selection continues while button 1 is held.
 	if btn&tcell.Button1 != 0 && a.dragging && t != nil {
 		a.focus = focusEditor
+		if tabIsMarkdown(t) && t.Preview {
+			a.previewMouseDrag(t, mx, my)
+			return
+		}
 		a.setCursorFromMouse(t, mx, my, true)
 		return
 	}
@@ -209,6 +217,11 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 			} else {
 				m.srcTop = max(0, m.srcTop+delta/3)
 			}
+			return
+		}
+		if t != nil && tabIsMarkdown(t) && t.Preview {
+			a.focus = focusEditor
+			a.previewWheel(t, delta)
 			return
 		}
 		if t != nil {
@@ -495,6 +508,17 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 		}
 		return
 	}
+	// Markdown preview handles wheel, selection, collapse toggles and links.
+	if t != nil && tabIsMarkdown(t) && t.Preview {
+		view := Rect{X: a.geom.editorX, Y: a.geom.editorY, W: a.geom.editorW, H: a.geom.editorH}
+		if view.Contains(mx, my) {
+			a.focus = focusEditor
+			if a.previewMousePress(t, mx, my, mev.Modifiers()) {
+				a.dragging = true
+			}
+			return
+		}
+	}
 	// Editor scrollbar: clicking a git mark jumps to its line; clicking the
 	// track scrolls to that fraction of the buffer.
 	if t != nil && t.Term == nil && a.focus == focusEditor && a.geom.editorScrollRect.W > 0 &&
@@ -573,6 +597,10 @@ func (a *App) handleRightClick(mx, my int) {
 	}
 	if a.geom.statusIndentRect.W > 0 && a.geom.statusIndentRect.Contains(mx, my) {
 		a.openIndentStatusMenu(mx, my)
+		return
+	}
+	if a.geom.statusEOLRect.W > 0 && a.geom.statusEOLRect.Contains(mx, my) {
+		a.openLineEndingStatusMenu(mx, my)
 		return
 	}
 	if len(a.tabs) == 0 {
@@ -695,7 +723,9 @@ func (a *App) handleRightClick(mx, my int) {
 	}
 	a.focus = focusEditor
 	t := a.ActiveTab()
-	a.moveCaretForContextMenu(t, mx, my)
+	if !(tabIsMarkdown(t) && t.Preview) {
+		a.moveCaretForContextMenu(t, mx, my)
+	}
 	a.openEditorContextMenu(t, mx, my)
 }
 

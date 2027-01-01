@@ -39,6 +39,16 @@ func (s *Screen) Put(x, y int, ch string, st tcell.Style) { s.scr.Put(x, y, ch, 
 // Show flushes buffered cell updates to the terminal.
 func (s *Screen) Show() { s.scr.Show() }
 
+// WriteRaw writes bytes directly to the terminal after Show, used for inline
+// graphics protocol payloads that live outside the cell grid.
+func (s *Screen) WriteRaw(b []byte) (int, error) {
+	tty, ok := s.scr.Tty()
+	if !ok || tty == nil {
+		return 0, nil
+	}
+	return tty.Write(b)
+}
+
 // Sync repaints every cell after a resize.
 func (s *Screen) Sync() { s.scr.Sync() }
 

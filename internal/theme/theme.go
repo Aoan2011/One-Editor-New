@@ -117,6 +117,22 @@ type Theme struct {
 	IndentGuideActive tcell.Style
 	SearchMatch       tcell.Style
 
+	// Markdown preview styles (T7-21).
+	MDHeading1   tcell.Style
+	MDHeading2   tcell.Style
+	MDHeading3   tcell.Style
+	MDCode       tcell.Style
+	MDCodeBlock  tcell.Style
+	MDLink       tcell.Style
+	MDQuote      tcell.Style
+	MDMarker     tcell.Style
+	MDHr         tcell.Style
+	MDImage      tcell.Style
+	MDDetails    tcell.Style
+	MDTableHead  tcell.Style
+	MDStrike     tcell.Style
+	MDCodeBorder tcell.Style
+
 	// Diagnostics.
 	DiagError tcell.Style
 	DiagWarn  tcell.Style
@@ -290,6 +306,22 @@ func Build(name string, p Palette) *Theme {
 	t.IndentGuide = fgbg(p.Surface0, p.Base)
 	t.IndentGuideActive = fgbg(p.Surface2, p.Base)
 	t.SearchMatch = fgbg(p.Base, p.Yellow).Bold(true)
+
+	codeBg := blendHex(p.Base, p.Surface0, 0.65)
+	t.MDHeading1 = fgbg(p.Blue, p.Base).Bold(true).Underline(true)
+	t.MDHeading2 = fgbg(p.Sapphire, p.Base).Bold(true)
+	t.MDHeading3 = fgbg(p.Lavender, p.Base).Bold(true)
+	t.MDCode = fgbg(p.Peach, p.Surface0)
+	t.MDCodeBlock = fgbg(p.Text, codeBg)
+	t.MDLink = fgbg(p.Blue, p.Base).Underline(true)
+	t.MDQuote = fgbg(p.Teal, p.Base).Italic(true)
+	t.MDMarker = fgbg(p.Overlay1, p.Base)
+	t.MDHr = fg(p.Surface2)
+	t.MDImage = fgbg(p.Mauve, p.Base).Bold(true)
+	t.MDDetails = fgbg(p.Yellow, p.Base).Bold(true)
+	t.MDTableHead = fgbg(p.Lavender, p.Base).Bold(true)
+	t.MDStrike = fg(p.Overlay0)
+	t.MDCodeBorder = fgbg(p.Surface2, codeBg)
 
 	t.DiagError = fg(p.Red)
 	t.DiagWarn = fg(p.Yellow)

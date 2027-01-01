@@ -186,6 +186,11 @@ func (a *App) cycleSetting(key string) {
 		case "autoIndent":
 			a.cfg.AutoIndent = &nv
 			a.applyAutoFlags()
+		case "markdownRememberViewState":
+			a.cfg.Markdown.RememberViewState = &nv
+			if nv {
+				a.mdViewMode = a.rememberedMDViewMode()
+			}
 		case "autoDedent":
 			a.cfg.AutoDedent = &nv
 			a.applyAutoFlags()
@@ -325,6 +330,8 @@ func (a *App) setIntSetting(key string, n int) {
 		a.cfg.ExplorerWidth = n
 	case "wordWrapColumn":
 		a.cfg.WordWrapColumn = n
+	case "markdownWrapWidth":
+		a.cfg.Markdown.WrapWidth = n
 	case "autoReloadMaxMB":
 		a.cfg.AutoReloadMaxMB = n
 	case "largeFileHighlightMB":

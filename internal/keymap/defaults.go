@@ -159,6 +159,7 @@ func vscodeBindings() []Binding {
 	bind(&t, "ctrl+shift+f12", "editor.goToTypeDefinition", ed)
 	bind(&t, "ctrl+shift+r", "editor.findReferences", ed)
 	bind(&t, "shift+alt+f", "editor.formatDocument", ed)
+	bind(&t, "ctrl+shift+v", "markdown.togglePreview", ed)
 	// Help.
 	bind(&t, "ctrl+k ctrl+p", "help.shortcuts", "")
 	return t
@@ -193,6 +194,7 @@ func tttBindings() []Binding {
 	bind(&t, "ctrl+c", "editor.copy", ed)
 	bind(&t, "ctrl+x", "editor.cut", ed)
 	bind(&t, "ctrl+v", "editor.paste", ed)
+	bind(&t, "ctrl+shift+v", "markdown.togglePreview", ed)
 	bind(&t, "ctrl+g", "editor.goToLine", ed)
 	bind(&t, "ctrl+/", "editor.toggleComment", ed)
 	bind(&t, "ctrl+enter", "editor.insertLineBelow", ed)

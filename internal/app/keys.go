@@ -282,6 +282,10 @@ func (a *App) readClipboard() string {
 
 func (a *App) copySelection() {
 	t := a.ActiveTab()
+	if t != nil && a.focus == focusEditor && tabIsMarkdown(t) && t.Preview {
+		a.copyPreviewSelection(t)
+		return
+	}
 	if t != nil && t.Merge != nil && a.focus == focusEditor {
 		b := t.Merge.resultBuf
 		if b != nil && b.HasSelection() {
@@ -300,6 +304,10 @@ func (a *App) copySelection() {
 
 func (a *App) cutSelection() {
 	t := a.ActiveTab()
+	if t != nil && a.focus == focusEditor && tabIsMarkdown(t) && t.Preview {
+		a.toast("Markdown preview is read-only — toggle to source to edit", toastWarn)
+		return
+	}
 	if t != nil && t.Merge != nil && a.focus == focusEditor {
 		m := t.Merge
 		if b := m.resultBuf; b != nil && b.HasSelection() {
@@ -322,6 +330,10 @@ func (a *App) cutSelection() {
 func (a *App) pasteClipboard() {
 	t := a.ActiveTab()
 	if t == nil || a.focus != focusEditor {
+		return
+	}
+	if tabIsMarkdown(t) && t.Preview {
+		a.toast("Markdown preview is read-only — toggle to source to edit", toastWarn)
 		return
 	}
 	text := a.readClipboard()
@@ -412,6 +424,10 @@ func (a *App) handleEditorKey(ev *tcell.EventKey) {
 	}
 	b := t.Buf
 	if t.Diff != nil && a.handleDiffKey(ev, t) {
+		return
+	}
+	if tabIsMarkdown(t) && t.Preview {
+		a.handleMarkdownPreviewKey(ev, t)
 		return
 	}
 	extend := ev.Modifiers()&tcell.ModShift != 0

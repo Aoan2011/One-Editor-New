@@ -297,6 +297,7 @@ func (a *App) openLanguageStatusMenu(mx, my int) {
 	items := []menuItem{
 		{Label: "Change Language Mode…", Run: func() { a.runCommand("editor.changeLanguageMode") }},
 		{Label: "Change Indentation…", Run: func() { a.runCommand("editor.changeIndentation") }},
+		{Label: "Change Line Ending…", Run: func() { a.runCommand("editor.changeLineEnding") }},
 		{Separator: true},
 		{Label: "Outline", Run: func() { a.runCommand("view.outline") }},
 		{Label: "Go to Symbol…", Run: func() { a.runCommand("outline.gotoSymbol") }},
@@ -311,6 +312,7 @@ func (a *App) openIndentStatusMenu(mx, my int) {
 	items := []menuItem{
 		{Label: "Change Indentation…", Run: func() { a.runCommand("editor.changeIndentation") }},
 		{Label: "Change Language Mode…", Run: func() { a.runCommand("editor.changeLanguageMode") }},
+		{Label: "Change Line Ending…", Run: func() { a.runCommand("editor.changeLineEnding") }},
 	}
 	a.openContextMenu("Indentation", items, mx, my)
 }
