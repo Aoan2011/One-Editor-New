@@ -105,7 +105,13 @@ $ make build && ./bin/oen .
     refreshes (`Ctrl+Shift+G`). In multi-root workspaces each repository is
     listed under its own folder header and the status-bar branch follows the
     active tab's repository.
-  - **Run and Debug** — placeholder with P7 debugger entry points.
+  - **Run and Debug** — launch targets from `.oen/launch.json` (falling back
+    to `.vscode/launch.json`), session state with Continue / Step Over / Step
+    Into / Step Out / Pause / Stop actions, *Start Debugging*
+    (`F5`), *Configure launch.json…* (creates a template when missing) and
+    *Debug Adapters*; keyboard/click rows plus row and pane right-click menus.
+    When no configuration exists it shows `No launch configurations.`
+    (`Ctrl+Shift+D`).
   - **Extensions** — installed plugins with state dots and versions; `Enter`
     or click enables/disables; `r` reloads; `Ctrl+Shift+X`.
 - **Editor** — hybrid line numbers, cursorline, indent guides, selection,
@@ -273,7 +279,12 @@ $ make build && ./bin/oen .
   findings for unopened files; closing a file clears its diagnostics. Hover
   shows diagnostics before multi-server documentation (markdown cleaned to
   wrapped text); pointer hover runs after `lspHoverDelay` (default 300ms) and
-  can be disabled with `lspHover: false`. Find All References merges servers,
+  can be disabled with `lspHover: false`. Pointer hovers dismiss automatically
+  as soon as the pointer moves off the anchor cell and the popup (moving onto
+  the popup keeps it readable; a 20s fallback deadline covers terminals without
+  pointer-leave events; keyboard hovers stay until `Esc`), and the hover popup
+  itself has a right-click menu (Copy Hover Text / Close Hover). Find All
+  References merges servers,
   dedupes locations, uses a shared 10s timeout and keeps successful results
   when another server fails. Completion debounce (150ms),
   auto-suggest, signature help and path completion are controlled by the
@@ -366,6 +377,21 @@ $ make build && ./bin/oen .
   encoding fidelity (`UTF-8` / `UTF-8 with BOM`). Changing line endings only
   changes serialization, preserves the BOM and text, marks the document dirty,
   and writes the chosen line ending on save.
+- **Debugger (P7, first batch)** — DAP client with stdio / TCP / named-pipe
+  transports, initialize capability negotiation, launch/attach,
+  configurationDone, breakpoints, continue/step/pause, threads, stack frames,
+  scopes, variables, evaluate and disconnect; `debug.adapters` settings with
+  nine catalog debug adapters (Delve, debugpy, CodeLLDB, lldb-dap, GDB,
+  NetCoreDbg, PHP, Bash, js-debug) enriched with launch templates and
+  enable/disable write-back in Language Tools → Debug; `.oen/launch.json`
+  parsing (JSONC, `${workspaceFolder}`/`${file}`/`${env:…}` variables and
+  `${command:pickProcess}` process picker), template creation and atomic
+  writes; Run & Debug sidebar driving sessions over a fake-DAP-tested client,
+  streaming adapter output to the `debug:<target>` Output channel. Editor
+  right-click menus gain a **Debug** submenu; Run menu entries and
+  F5/Shift+F5/F10/F11/Shift+F11 commands are wired. Breakpoints, Watch,
+  Variables/Call Stack UI, disassembly and integrated terminal consoles
+  remain for later P7 batches.
 - **Git** — branch pill (follows the active tab's folder in multi-root
   workspaces), per-file badges and added/modified/deleted gutter bars computed
   against `HEAD`, *Git: Clone Repository…*, GitHub permalinks (*GitHub: Copy
@@ -496,7 +522,9 @@ Keyboard Shortcuts* (`Ctrl+K ?`) shows the resolved binding table.
 | `Ctrl+D` / `Ctrl+K L` / `Ctrl+K U` | Add next occurrence / select all occurrences / undo cursor |
 | `Alt+Click` / `Alt+Shift+↑/↓` / `Alt+Shift+I` | Add cursor / add cursor above-below / split selection into lines |
 | `Ctrl+K [` / `Ctrl+K 0` / `Ctrl+K 9` | Toggle fold / fold all / unfold all |
-| Right-click tab / editor / sidebar rows | Tab/editor menus (LSP actions, Format/Transform submenus, caret placement), Explorer, Source Control, Outline and Language Tools row/pane menus |
+| Right-click tab / editor / sidebar rows | Tab/editor menus (LSP actions, Debug submenu, Markdown preview, Format/Transform submenus, caret placement), Explorer, Source Control, Outline, Language Tools and Run and Debug row/pane menus, hover popup (Copy/Close) |
+| `F5` / `Shift+F5` | Start or continue debugging / stop debugging |
+| `F10` / `F11` / `Shift+F11` | Debug Step Over / Step Into / Step Out (while paused) |
 | `Ctrl+hover` / `Ctrl+click` | Underline and open URLs and `path:line:col` references |
 | `Ctrl+F` / `Ctrl+R` / `Ctrl+H` | Find / replace (bar), `F3` / `Shift+F3` next-previous |
 | `Alt+C` / `Alt+R` / `Alt+X` (in find bar) | Toggle case-sensitive / regex |
@@ -901,11 +929,20 @@ truth (the numbered parity matrix lives in §12). Phases:
   `Change Line Ending…` palette/command/context menu, BOM-preserving saves)
   — all P6 items T7-01..T7-22 are now complete (T7-02 plugin
   install/uninstall cleanup follows with the plugin-system batch)
-- **P7** DAP debugger (T8): launch/attach, breakpoints, stepping, call stack,
-  variables/watch/evaluate, disassembly/registers
+- **P7** DAP debugger (T8): first batch landed — DAP client/launch.json
+  parsing and variable expansion, `debug.adapters` settings and catalog
+  metadata, Run & Debug sidebar with start/stop/step/pause and stack-frame
+  fetch, fake-DAP session tests, debug output channel and Debug context menus;
+  remaining batches: breakpoints, call stack/variables/watch/evaluate UI,
+  disassembly/registers, floating toolbar, integrated terminal console and
+  persistence
 - **P8** themes, appearance, welcome/help/update (T9): 22 bundled ttt themes +
   `lazyvim`, 78-theme pack, full token schema, icon overrides, Options toggles,
-  welcome page, in-app update
+  welcome page, in-app update; **glass / backdrop-blur UI scheduled for the
+  first P8 batch** — platform capability probe and safe fallback (Windows
+  Acrylic/Mica, macOS vibrancy, Linux compositor blur), translucent frosted
+  surface tokens for sidebar/panel/overlays/menus/palette/toast, and
+  `appearance.glassBlur` / intensity / opacity settings
 - **P9** plugin ecosystem parity (T10): full permission set, Lua API, 20+
   widgets, panels/drawers/editor tabs, language packs, TS→Lua SDK, plugin panel;
   AI extension points as an additive capability

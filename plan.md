@@ -1,6 +1,6 @@
 # one-editor-new 产品与开发计划（plan.md）
 
-> 更新日期：2026-12-25 ｜ 阶段：v0.2 插件优先（P0 原型 + P1 插件内核 + P2 工作台与核心编辑 + P3 工作区/资源管理器/搜索已完成；P4 终端、面板与外部应用进行中）｜ 功能目标：**与 ttt 一比一对齐**（§12）
+> 更新日期：2027-01-01 ｜ 阶段：v0.2 插件优先（P0 原型 + P1 插件内核 + P2–P6 已完成；P7 DAP 调试器首批进行中：Run & Debug 侧栏/launch.json/DAP 客户端/适配器目录；同时修复指针悬停自动消失并新增右键菜单，P8 排入毛玻璃/模糊 UI 议程）｜ 功能目标：**与 ttt 一比一对齐**（§12）
 > 仓库：`F:/one-editor-new` ｜ 远程：`origin` → `https://github.com/Aoan2011/One-Editor-New`（默认分支 `main`）｜ 技术栈：Go 1.26 + tcell v3 ｜ 二进制：`bin/oen`
 > 交互与视觉基调：**VS Code 式交互 + LazyVim 式视觉 + ttt 功能全集一比一对齐**
 
@@ -1801,6 +1801,23 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   Call Stack、Variables 分页、Watch（工作区持久化）、Evaluate Expression、变量 hover、Add to Watch、复制、Disassembly/
   Source+Disassembly、Registers、Flags、异常、`debug:<target>` 输出、integratedTerminal console。
 - 验收：Delve（Go）真实调试集成测试（不存在则 Skip）+ 测试内假 DAP 服务器覆盖全套 UI 流程；T8 编号勾选。
+- **P7 第一批已落地（2027-01-01）**：`internal/dap`（DAP 帧协议/Client/stdio·TCP·pipe 传输/launch/attach/initialize 能力协商/
+  SetBreakpoints/Continue·Next·StepIn·StepOut·Pause/Threads·StackTrace·Scopes·Variables·Evaluate/Disconnect 与反向请求；
+  `target.go` launch.json 加载、JSONC 去注释/尾逗号、`.oen` 优先回退 `.vscode`、变量替换 `${workspaceFolder}/${file}/...`
+  与 `${command:pickProcess}` 展开、`BuildLaunchConfiguration` 保留未知键/表单生成、原子写与已存在不覆盖）；`config.debug.adapters`
+  （command/transport/address/languages/markers/configurations/fileLaunch/overrides、provider/transport 默认值、深拷贝与
+  normalize、`Settings.DebugAdapter`）；`langtools` 9 个调试适配器补齐 AdapterType/ToDebugConfig/launch 模板；App
+  `debug.go`：Run & Debug 侧栏（无配置提示、会话状态/Continue/Step/Pause/Stop/Start/目标/Configure/Adapters 行、键盘与鼠标）、
+  F5/Shift+F5/F10/F11/Shift+F11 命令注册与菜单、Configure 生成并打开 `.oen/launch.json`、Language Tools Debug 页启用写回
+  `debug.adapters` 与 `Configure launch.json for <type>…` 右键入口、默认适配器启动（stdio/server 动态端口/listen 正则地址/tcp）、
+  握手与 initialized/stopped/continued/output/terminated/exited 事件处理、栈帧抓取、`debug:<target>` Output 通道、pickProcess
+  进程选择器及进程列表（Windows tasklist / Unix ps）；Run 侧栏行/空白右键菜单、编辑器右键 Debug 子菜单、Run 菜单实际命令、
+  Hover 弹窗右键菜单（Copy Hover Text/Close Hover）。`p7_debug_test.go` 假 DAP 服务器覆盖侧栏/生成 launch.json/完整会话
+  （initialize→launch→initialized→configurationDone→stopped→stackTrace→next→continue→disconnect）与右键/悬停菜单。
+  同时修复指针悬停自动消失（鼠标离开锚点/弹窗即关闭、移入弹窗保持、20s 超时兜底、Esc/键盘 hover 不受影响）。
+  余项：断点 T8-05、Restart/Detach/多线程 T8-06、Call Stack/Variables/Watch/Evaluate UI T8-07..T8-09、Disassembly/
+  Registers/Flags T8-10、浮动工具栏 T8-11、集成终端 console T8-12、调试持久化 T8-13；Configure 图形表单与真实 Delve
+  集成测试待后续批次。
 
 ### P8 主题、外观、欢迎页、帮助与更新（T9）
 
@@ -1813,6 +1830,11 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   所有开关即时生效并写回 settings；alt 菜单加速键、隐藏菜单条时仍可弹出。
 - 欢迎页（LazyVim 视觉 + ttt 结构：Logo、快捷菜单、Favorites/Recent、版本/链接）、关于对话框、Help 主题与
   changes/explorer/search 快捷键帮助面板、统一通知/Toast/确认框/抽屉视觉。
+- **毛玻璃 / 背景模糊 UI（2027-01-01 用户议程，排入 P8 首批与主题令牌/外观开关同批落地）**：
+  跨平台终端背景模糊/亚克力能力探测与安全降级（Windows Acrylic/Mica 层级、macOS vibrancy、Linux 合成器/KDE 模糊；
+  终端不支持时仅保留半透明/纯色回退）；主题新增半透磨砂表面令牌（侧栏、面板、浮层、context menu、hover/toast、
+  palette 背板）与边框高光/阴影；外观设置新增 `appearance.glassBlur` / 模糊强度 / 透明度 / 回退策略开关并即时生效、
+  写入 settings 与工作区 overlay；状态栏/欢迎页/浮层统一磨砂视觉并补齐快照测试与低能力终端回归。
 - 应用内更新（startupCheck、daily/everyLaunch、lastUpdateCheckAt 落 state.json、Check for Updates 对话框、
   显式安装与重启、失败静默）。
 - 验收：主题遍历快照测试（23 套内置 + 插件主题）；Options 每个开关有状态回写与生效测试；T9 编号勾选。
@@ -2053,10 +2075,10 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 
 | 编号 | ttt 功能 | 现状 | 阶段 | 验收要点 |
 | --- | --- | --- | --- | --- |
-| T8-01 | Debug 侧栏与入口：Show Debug、Debug File recipes（Delve/debugpy/PHP）、Run & Debug（F5）、Configure、目标列表、侧栏菜单 | 无 | P7 | 假 DAP 服务器驱动 UI 测试 |
-| T8-02 | 适配器目录：Language Tools 启用写 `debug.adapters`、手动 JSON 配置、内置目录（Delve/debugpy/CodeLLDB/GDB/lldb-dap/NetCoreDbg/PHP Debug/Bash Debug/js-debug 等）、command/languages/markers/configurations/fileLaunch/overrides、detected 分组与预选 | 无 | P7 | 目录条目校验；未安装 `Not found` |
-| T8-03 | launch.json：`.oen/launch.json` 优先回退 `.vscode/launch.json`、version/configurations、Configure 表单（Launch/Attach、program/args/cwd/env/console/stopOnEntry、额外键保留）、attach 字段、`${workspaceFolder}` 等变量替换、`${command:pickProcess}`、启动前保存源文件 | 无 | P7 | 表单生成 JSON 快照 |
-| T8-04 | DAP 客户端：stdio/TCP/pipe 传输、握手/能力协商、launch/attach、disconnect/terminate、事件（stopped/output/terminated/breakpoint/thread/module）、hooks、provider/restart 策略 | 无 | P7 | 假 DAP 服务器协议测试 |
+| T8-01 | Debug 侧栏与入口：Show Debug、Debug File recipes（Delve/debugpy/PHP）、Run & Debug（F5）、Configure、目标列表、侧栏菜单 | 部分（P7 第一批：Run & Debug 侧栏会话状态/控制行/目标列表/无配置提示、F5 start·continue、Shift+F5、F10/F11/Shift+F11/Pause、Configure、目标列表与侧栏行/空白右键菜单、标题动作、Run 菜单与编辑器 Debug 子菜单、Hover 右键菜单；Debug File recipes 待后续） | P7 | 假 DAP 服务器驱动 UI 测试 |
+| T8-02 | 适配器目录：Language Tools 启用写 `debug.adapters`、手动 JSON 配置、内置目录（Delve/debugpy/CodeLLDB/GDB/lldb-dap/NetCoreDbg/PHP Debug/Bash Debug/js-debug 等）、command/languages/markers/configurations/fileLaunch/overrides、detected 分组与预选 | 部分（P7 第一批：9 个调试适配器元数据/launch 模板/Validate/ToDebugConfig、`config.debug.adapters` 深拷贝与 normalize、Language Tools Debug 页启用/禁用写回与 Configure 入口、未配置适配器自动补写；detected 分组与预选、Configure 图形编辑待后续） | P7 | 目录条目校验；未安装 `Not found` |
+| T8-03 | launch.json：`.oen/launch.json` 优先回退 `.vscode/launch.json`、version/configurations、Configure 表单（Launch/Attach、program/args/cwd/env/console/stopOnEntry、额外键保留）、attach 字段、`${workspaceFolder}` 等变量替换、`${command:pickProcess}`、启动前保存源文件 | 部分（P7 第一批：`.oen` 优先回退 `.vscode`、JSONC 解析/校验、version/configurations、变量展开、`${command:pickProcess}` palette 进程选择器、`BuildLaunchConfiguration` 保留未知键/字段校验、原子写与已存在不覆盖、Configure 生成 `.oen/launch.json` 并打开；图形 Configure 表单与启动前保存源文件待后续） | P7 | 表单生成 JSON 快照 |
+| T8-04 | DAP 客户端：stdio/TCP/pipe 传输、握手/能力协商、launch/attach、disconnect/terminate、事件（stopped/output/terminated/breakpoint/thread/module）、hooks、provider/restart 策略 | 部分（P7 第一批：`internal/dap` Content-Length 帧/并发请求/ctx 取消/反向请求、stdio/server/listen/tcp/pipe 传输、Initialize 能力协商、Launch/Attach/ConfigurationDone、Threads/StackTrace/Scopes/Variables/Evaluate、SetBreakpoints/SetExceptionBreakpoints、Continue/Next/StepIn/StepOut/Pause、Disconnect/Terminate；App 握手与 initialized/stopped/continued/output/terminated/exited 事件、`debug:<target>` 输出；breakpoint/thread/module 事件细化、hooks、provider/restart 策略待后续） | P7 | 假 DAP 服务器协议测试 |
 | T8-05 | 断点：gutter 左半点击、Toggle Breakpoint、按工作区记忆、按适配器语言过滤、验证/adjusted/pending 标记、随未保存行编辑移动、删除行/外部重载确认、重叠逐次确认、保存映射、Breakpoints 区 | 无 | P7 | 编辑映射/确认流程测试 |
 | T8-06 | 会话控制：F5 start/continue、F10 stepOver、F11 stepIn、Shift+F11 stepOut、Shift+F5 stop、Pause、Detach、Restart（native/relaunch/reattach）、保存触发重生、多线程继续 | 无 | P7 | 快捷键与工具栏双路径 |
 | T8-07 | 检视：Call Stack 线程/帧切换、Variables 作用域/展开/子项、分页 Load more、复制名称/值、右键菜单、拖拽分隔与折叠 | 无 | P7 | 分页与帧切换夹具 |
@@ -2126,7 +2148,7 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 | T11-09 | 对齐验收门禁：§12 全部编号勾选、自动化测试优先、手工冒烟脚本编号化、未勾选不得发 v1.0 | 无 | P10 | 验收看板/清单 |
 | T11-10 | 文档与社区：README、截图/GIF、插件作者指南与 API 参考、快捷键帮助、ttt 对照文档 | 部分 | P10 | 文档站/README 完整 |
 
-### 12.12 当前已完成资产对照（P0–P6 第七批）
+### 12.12 当前已完成资产对照（P0–P7 第一批）
 
 - `已有`：`core`/`editor` 文档模型、撤销、选区、智能括号配对、CRLF/BOM 原子保存（T1-01/T1-02 等基础）；
   `internal/search`（rg + Go 回退）与工作区实时 grep 浮层（T4-01 原型）；`editor` 查找替换原语；
@@ -2230,6 +2252,18 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   `state.go` `markdownView`；`keymap/defaults.go` 两预设 Ctrl+Shift+V；`p7_markdown_test.go` 4 例（预览渲染/折叠/
   选择复制/源只读与状态保留、快捷键/跨重启记忆/搜索强制源/wrapWidth、鼠标滚轮/拖拽/Ctrl+点击/右键、EOL 状态栏
   palette/菜单/保存字节、图形协议与回退）。P6 计划内条目全部完成（T7-02 插件安装/卸载清理随插件系统批次）。
+- P7 第一批（T8-01..T8-04 部分完成，2027-01-01）：`internal/dap/{protocol,transport,client,target}.go` 与
+  `dap_test.go`（Content-Length 帧 DAP Client、stdio/ConnectNetwork 重试/ConnectPipe 命名管道、ReverseHandler、
+  Initialize/Launch/Attach/ConfigurationDone/SetBreakpoints/SetExceptionBreakpoints/Continue/Next/StepIn/StepOut/Pause/
+  Threads/StackTrace/Scopes/Variables/Evaluate/Terminate/Disconnect；launch.json 查找/JSONC/变量展开/pickProcess/
+  Encode·Write·Create/BuildLaunchConfiguration）；`config/debug.go`（`DebugSettings`/`DebugAdapterConfig`/provider 与
+  transport 默认值/深拷贝/normalize/`Settings.DebugAdapter`，schema excluded）；`langtools` 9 个调试适配器
+  AdapterType/ToDebugConfig/launch 模板；`app/debug.go` Run & Debug 侧栏（会话状态/Continue/Step/Pause/Stop/Start/
+  目标/Configure/Adapters、标题动作、键盘/鼠标/右键）、`debug.configure` 生成/打开 `.oen/launch.json`、Language Tools
+  Debug 页启用写 `debug.adapters` 与 Configure 入口、默认适配器启动与 DAP 事件/栈帧/`debug:<target>` 输出/pickProcess
+  进程选择器；`registry.go` 注册 `debug.*` 命令与 Run 菜单接入；编辑器右键 Debug 子菜单；`p7_debug_test.go` 假 DAP
+  服务器全套会话测试。附带修复：指针 hover 离开锚点/弹窗自动消失、移入弹窗保持、20s 超时兜底；Hover 弹窗右键
+  Copy Hover Text/Close Hover。P8 议程新增毛玻璃/背景模糊 UI（见 §8 P8）。
 - 迁移提示：P2 起把 `internal/app` 中硬编码的 LazyVim/Neovim 式交互（leader/which-key/grep 浮层等）替换为
   §6.3 默认键位 + `ttt` 键位预设；已提交的查找替换原语与搜索服务分别在 T1-13/T4 中复用；P1 夹具插件持续作为回归基线。
 
