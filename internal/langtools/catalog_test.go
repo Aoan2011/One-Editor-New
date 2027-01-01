@@ -118,4 +118,13 @@ func TestCatalogConversionAndLookups(t *testing.T) {
 	if len(Formatters()) < 5 || len(DebugAdapters()) < 5 {
 		t.Fatalf("tool catalog too small: formatters=%d debug=%d", len(Formatters()), len(DebugAdapters()))
 	}
+	for _, d := range DebugAdapters() {
+		if d.AdapterType == "" || len(d.Debug.Configurations) == 0 || len(d.Debug.Markers) == 0 {
+			t.Errorf("debug adapter %s missing metadata: type=%q markers=%v configs=%d", d.ID, d.AdapterType, d.Debug.Markers, len(d.Debug.Configurations))
+		}
+		c := d.ToDebugConfig()
+		if len(c.Command) == 0 || len(c.Languages) == 0 || c.Transport == "" {
+			t.Errorf("debug adapter %s ToDebugConfig incomplete: %+v", d.ID, c)
+		}
+	}
 }

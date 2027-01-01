@@ -47,6 +47,10 @@ type Tool struct {
 	Command     string
 	Languages   []string
 	InstallURL  string
+	// Debug catalog metadata (empty for formatter tools). AdapterType is the
+	// launch.json "type" used as the debug.adapters key.
+	AdapterType string
+	Debug       config.DebugAdapterConfig
 }
 
 // LanguageIDs returns the language ids served by s in catalog order.
@@ -123,6 +127,28 @@ func (t Tool) Executable() string {
 		return ""
 	}
 	return parts[0]
+}
+
+// ToDebugConfig converts a debug catalog entry into the debug.adapters entry
+// written when it is enabled.
+func (t Tool) ToDebugConfig() config.DebugAdapterConfig {
+	out := config.CloneDebugAdapterConfig(t.Debug)
+	key := t.AdapterType
+	if key == "" {
+		key = t.ID
+	}
+	if out.Command == nil && strings.TrimSpace(t.Command) != "" {
+		out.Command = strings.Fields(t.Command)
+	}
+	// The placeholder replacements below are tied to the launch type.
+	_ = key
+	if len(out.Languages) == 0 {
+		out.Languages = append([]string(nil), t.Languages...)
+	}
+	if out.Transport == "" {
+		out.Transport = "stdio"
+	}
+	return out
 }
 
 func cloneMap(in map[string]any) map[string]any {
@@ -516,19 +542,107 @@ func Formatters() []Tool {
 	}
 }
 
-// DebugAdapters returns the debug adapter catalog exposed by Language Tools
-// (the debugger runtime arrives in P7).
+// DebugAdapters returns the debug adapter catalog exposed by Language Tools.
+// AdapterType maps each entry to a launch.json type / debug.adapters key.
 func DebugAdapters() []Tool {
+	evalTrue := true
+	cfg := func(command []string, transport string, languages, markers []string, defs []map[string]any, extra func(*config.DebugAdapterConfig)) config.DebugAdapterConfig {
+		c := config.DebugAdapterConfig{
+			Command: command, Transport: transport, Languages: languages, Markers: markers, Configurations: defs,
+		}
+		if extra != nil {
+			extra(&c)
+		}
+		return c
+	}
 	return []Tool{
-		{ID: "delve", Name: "Delve", Description: "Go debug adapter", Command: "dlv dap", Languages: []string{"go"}, InstallURL: "https://github.com/go-delve/delve/tree/master/service/dap"},
-		{ID: "debugpy", Name: "debugpy", Description: "Python debug adapter", Command: "python -m debugpy.adapter", Languages: []string{"python"}, InstallURL: "https://github.com/microsoft/debugpy"},
-		{ID: "codelldb", Name: "CodeLLDB", Description: "Rust/C/C++ debug adapter", Command: "codelldb --port 0", Languages: []string{"rust", "c", "cpp"}, InstallURL: "https://github.com/vadimcn/codelldb"},
-		{ID: "lldb-dap", Name: "lldb-dap", Description: "LLDB debug adapter", Command: "lldb-dap", Languages: []string{"rust", "c", "cpp", "swift"}, InstallURL: "https://lldb.llvm.org/tools/lldb-dap/"},
-		{ID: "gdb", Name: "GDB", Description: "GNU debugger adapter", Command: "gdb --interpreter=dap", Languages: []string{"c", "cpp"}, InstallURL: "https://sourceware.org/gdb/"},
-		{ID: "netcoredbg", Name: "NetCoreDbg", Description: ".NET debug adapter", Command: "netcoredbg --interpreter=vscode", Languages: []string{"csharp"}, InstallURL: "https://github.com/Samsung/netcoredbg"},
-		{ID: "php-debug", Name: "PHP Debug", Description: "PHP Xdebug adapter", Command: "php-debug-adapter", Languages: []string{"php"}, InstallURL: "https://github.com/xdebug/vscode-php-debug"},
-		{ID: "bash-debug", Name: "Bash Debug", Description: "Bash debug adapter", Command: "bash-debug-adapter", Languages: []string{"shell"}, InstallURL: "https://github.com/rogalmic/vscode-bash-debug"},
-		{ID: "js-debug", Name: "js-debug", Description: "JavaScript/TypeScript debug adapter", Command: "js-debug-adapter", Languages: []string{"javascript", "typescript", "tsx", "jsx"}, InstallURL: "https://github.com/microsoft/vscode-js-debug"},
+		{
+			ID: "delve", Name: "Delve", Description: "Go debug adapter (delve)", Command: "dlv dap --listen=127.0.0.1:${port}",
+			Languages: []string{"go"}, InstallURL: "https://github.com/go-delve/delve/tree/master/service/dap", AdapterType: "go",
+			Debug: cfg([]string{"dlv", "dap", "--listen=127.0.0.1:${port}"}, "server", []string{"go"}, []string{"go.mod"},
+				[]map[string]any{
+					{"name": "Launch package", "request": "launch", "program": "${workspaceFolder}", "mode": "auto"},
+					{"name": "Debug tests", "request": "launch", "program": "${workspaceFolder}", "mode": "test"},
+				}, func(c *config.DebugAdapterConfig) {
+					c.Provider = "delve"
+					c.AddressPattern = `DAP server listening at: (.+)`
+					c.FileLaunch = map[string]any{"program": "${fileDirname}"}
+					c.FileLaunchOverrides = []config.DebugFileLaunchOverride{{
+						Pattern: "*_test.go", Arguments: map[string]any{"mode": "test"},
+					}}
+				}),
+		},
+		{
+			ID: "debugpy", Name: "debugpy", Description: "Python debug adapter", Command: "python -m debugpy.adapter",
+			Languages: []string{"python"}, InstallURL: "https://github.com/microsoft/debugpy", AdapterType: "debugpy",
+			Debug: cfg([]string{"python", "-m", "debugpy.adapter"}, "stdio", []string{"python"}, []string{"pyproject.toml", "requirements.txt", "setup.py"},
+				[]map[string]any{{"name": "Launch main.py", "request": "launch", "program": "${workspaceFolder}/main.py", "console": "internalConsole"}},
+				func(c *config.DebugAdapterConfig) {
+					c.Provider = "debugpy"
+					c.FileLaunch = map[string]any{"program": "${file}"}
+					c.Cwd = "${workspaceFolder}"
+				}),
+		},
+		{
+			ID: "codelldb", Name: "CodeLLDB", Description: "Rust/C/C++ debug adapter (CodeLLDB)", Command: "codelldb --port ${port}",
+			Languages: []string{"rust", "c", "cpp"}, InstallURL: "https://github.com/vadimcn/codelldb", AdapterType: "lldb",
+			Debug: cfg([]string{"codelldb", "--port", "${port}"}, "server", []string{"c", "cpp", "rust"}, []string{"Cargo.toml", "CMakeLists.txt", "Makefile"},
+				[]map[string]any{{"name": "Launch program", "request": "launch", "program": "${workspaceFolder}/example", "cwd": "${workspaceFolder}"}}, nil),
+		},
+		{
+			ID: "lldb-dap", Name: "LLDB-DAP", Description: "LLDB debug adapter (Swift/C/C++)", Command: "lldb-dap",
+			Languages: []string{"swift", "c", "cpp"}, InstallURL: "https://lldb.llvm.org/tools/lldb-dap/", AdapterType: "lldb-dap",
+			Debug: cfg([]string{"lldb-dap"}, "stdio", []string{"swift", "c", "cpp"}, []string{"Package.swift", "CMakeLists.txt", "Makefile"},
+				[]map[string]any{{"name": "Launch program", "request": "launch", "program": "${workspaceFolder}/example", "cwd": "${workspaceFolder}"}}, nil),
+		},
+		{
+			ID: "gdb", Name: "GDB", Description: "GNU debugger adapter", Command: "gdb -q -nx -i dap",
+			Languages: []string{"c", "cpp"}, InstallURL: "https://sourceware.org/gdb/", AdapterType: "gdb",
+			Debug: cfg([]string{"gdb", "-q", "-nx", "-i", "dap"}, "stdio", []string{"c", "cpp"}, []string{"CMakeLists.txt", "Makefile", "meson.build"},
+				[]map[string]any{
+					{"name": "Launch program", "request": "launch", "program": "${workspaceFolder}/example", "cwd": "${workspaceFolder}"},
+					{"name": "Attach to process", "request": "attach", "pid": "${command:pickProcess}"},
+				}, nil),
+		},
+		{
+			ID: "netcoredbg", Name: "NetCoreDbg", Description: ".NET debug adapter (C#)", Command: "netcoredbg --interpreter=vscode",
+			Languages: []string{"csharp"}, InstallURL: "https://github.com/Samsung/netcoredbg", AdapterType: "coreclr",
+			Debug: cfg([]string{"netcoredbg", "--interpreter=vscode"}, "stdio", []string{"csharp"}, []string{"*.csproj", "*.sln"},
+				[]map[string]any{
+					{"name": "Launch Example", "request": "launch", "program": "${workspaceFolder}/bin/Debug/net8.0/Example.dll", "cwd": "${workspaceFolder}"},
+					{"name": "Attach to process", "request": "attach", "processId": "${command:pickProcess}"},
+				}, func(c *config.DebugAdapterConfig) {
+					c.Overrides.EvaluateForHovers = &evalTrue
+				}),
+		},
+		{
+			ID: "php-debug", Name: "PHP Debug", Description: "PHP Xdebug adapter", Command: "php-debug-adapter",
+			Languages: []string{"php"}, InstallURL: "https://github.com/xdebug/vscode-php-debug", AdapterType: "php",
+			Debug: cfg([]string{"php-debug-adapter"}, "stdio", []string{"php"}, []string{"composer.json"},
+				[]map[string]any{{"name": "Listen for Xdebug", "request": "launch", "hostname": "127.0.0.1", "port": 9003}},
+				func(c *config.DebugAdapterConfig) {
+					c.FileLaunch = map[string]any{"program": "${file}", "cwd": "${workspaceFolder}", "hostname": "127.0.0.1", "port": 0}
+				}),
+		},
+		{
+			ID: "bash-debug", Name: "Bash Debug", Description: "Bash debug adapter", Command: "bash-debug-adapter",
+			Languages: []string{"shell"}, InstallURL: "https://github.com/rogalmic/vscode-bash-debug", AdapterType: "bash",
+			Debug: cfg([]string{"bash-debug-adapter"}, "stdio", []string{"bash", "shell"}, []string{"*.sh"},
+				[]map[string]any{{"name": "Launch Bash script", "request": "launch", "program": "${file}", "cwd": "${workspaceFolder}"}},
+				func(c *config.DebugAdapterConfig) {
+					c.FileLaunch = map[string]any{"program": "${file}", "cwd": "${workspaceFolder}"}
+				}),
+		},
+		{
+			ID: "js-debug", Name: "js-debug", Description: "JavaScript/TypeScript debug adapter", Command: "js-debug-adapter",
+			Languages: []string{"javascript", "typescript", "tsx", "jsx"}, InstallURL: "https://github.com/microsoft/vscode-js-debug", AdapterType: "pwa-node",
+			Debug: cfg([]string{"js-debug-adapter"}, "stdio", []string{"javascript", "typescript", "tsx", "jsx"}, []string{"package.json", "tsconfig.json"},
+				[]map[string]any{{"name": "Launch Program", "request": "launch", "program": "${workspaceFolder}/index.js", "cwd": "${workspaceFolder}"}},
+				func(c *config.DebugAdapterConfig) {
+					c.Provider = "jsdebug"
+					c.FileLaunch = map[string]any{"program": "${file}", "cwd": "${workspaceFolder}"}
+				}),
+		},
 	}
 }
 

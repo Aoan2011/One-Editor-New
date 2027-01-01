@@ -2,6 +2,7 @@ package app
 
 import (
 	"path/filepath"
+	"strings"
 
 	"github.com/gdamore/tcell/v3"
 
@@ -310,6 +311,19 @@ func (a *App) openEditorContextMenu(t *Tab, mx, my int) {
 		{Label: "Organize Imports", Run: cmd("editor.organizeImports")},
 		{Label: "Fix All", Run: cmd("editor.fixAll")},
 		{Separator: true},
+		{Label: "Debug", Submenu: []menuItem{
+			{Label: "Start Debugging", Hint: "F5", Run: cmd("debug.startOrContinue")},
+			{Label: "Stop Debugging", Hint: "Shift+F5", Run: cmd("debug.stop")},
+			{Separator: true},
+			{Label: "Step Over", Hint: "F10", Run: cmd("debug.stepOver")},
+			{Label: "Step Into", Hint: "F11", Run: cmd("debug.stepIn")},
+			{Label: "Step Out", Hint: "Shift+F11", Run: cmd("debug.stepOut")},
+			{Label: "Pause", Run: cmd("debug.pause")},
+			{Separator: true},
+			{Label: "Configure launch.json…", Run: cmd("debug.configure")},
+			{Label: "Show Run and Debug", Hint: "Ctrl+Shift+D", Run: cmd("sidebar.run")},
+		}},
+		{Separator: true},
 		{Label: "Format", Submenu: []menuItem{
 			{Label: "Format Document", Hint: "Shift+Alt+F", Run: cmd("editor.formatDocument")},
 			{Label: "Format Selection", Run: cmd("editor.formatSelection")},
@@ -344,6 +358,27 @@ func (a *App) openEditorContextMenu(t *Tab, mx, my int) {
 		items = append(preview, append([]menuItem{{Separator: true}}, items...)...)
 	}
 	a.openContextMenu(filepath.Base(tabName(t)), items, mx, my)
+}
+
+// openHoverMenu shows the context menu of an open hover popup.
+func (a *App) openHoverMenu(mx, my int) {
+	h := a.hover
+	if h == nil {
+		return
+	}
+	text := strings.Join(h.Lines, "\n")
+	items := []menuItem{
+		{Label: "Copy Hover Text", Run: func() {
+			a.setClipboard(text)
+			a.toast("Copied hover text", toastInfo)
+		}},
+		{Label: "Close Hover", Hint: "Esc", Run: func() {
+			a.hover = nil
+			a.mouseHover = nil
+			a.hoverSeq++
+		}},
+	}
+	a.openContextMenu("Hover", items, mx, my)
 }
 
 // handleMenuKey processes keys while the context menu is open. Up/Down move

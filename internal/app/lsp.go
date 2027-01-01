@@ -72,6 +72,7 @@ func (m *LSPManager) ensure() {
 
 // CloseLSP shuts down every language server.
 func (a *App) CloseLSP() {
+	a.CloseDebug()
 	a.lspMgr.ensure()
 	closed := map[*lsp.Client]bool{}
 	for _, byID := range a.lspMgr.instances {
@@ -874,16 +875,24 @@ func (a *App) requestHover() {
 
 // requestHoverAt requests hover content for a buffer position and anchors the
 // popup at screen coordinates x,y. Diagnostics take priority over server docs;
-// server answers are appended in provider order.
-func (a *App) requestHoverAt(t *Tab, line, col, x, y int) {
+// server answers are appended in provider order. The optional fromMouse flag
+// marks pointer-triggered popups so they dismiss when the pointer leaves.
+func (a *App) requestHoverAt(t *Tab, line, col, x, y int, fromMouse ...bool) {
 	if t == nil || t.Buf == nil {
 		return
+	}
+	mouse := len(fromMouse) > 0 && fromMouse[0]
+	setHover := func(lines []string) {
+		a.hover = &Hover{Lines: lines, X: x, Y: y, Mouse: mouse}
+		if mouse {
+			a.hover.HideAt = a.now().Add(20 * time.Second)
+		}
 	}
 	if tip, ok := a.inlayHintTooltipAt(t, x, y); ok {
 		a.mouseHover = nil
 		a.hoverSeq++
 		if lines := hoverLines(tip, 62, 10); len(lines) > 0 {
-			a.hover = &Hover{Lines: lines, X: x, Y: y}
+			setHover(lines)
 			a.comp = nil
 		}
 		return
@@ -895,7 +904,7 @@ func (a *App) requestHoverAt(t *Tab, line, col, x, y int) {
 			a.toast("No language server for "+t.Lang, toastInfo)
 			return
 		}
-		a.hover = &Hover{Lines: hoverLines(strings.Join(local, "\n"), 62, 10), X: x, Y: y}
+		setHover(hoverLines(strings.Join(local, "\n"), 62, 10))
 		a.comp = nil
 		return
 	}
@@ -905,7 +914,7 @@ func (a *App) requestHoverAt(t *Tab, line, col, x, y int) {
 			a.toast("No language server for "+t.Lang, toastInfo)
 			return
 		}
-		a.hover = &Hover{Lines: hoverLines(strings.Join(local, "\n"), 62, 10), X: x, Y: y}
+		setHover(hoverLines(strings.Join(local, "\n"), 62, 10))
 		a.comp = nil
 		return
 	}
@@ -957,7 +966,7 @@ func (a *App) requestHoverAt(t *Tab, line, col, x, y int) {
 				a.toast("No hover information", toastInfo)
 				return
 			}
-			a.hover = &Hover{Lines: lines, X: x, Y: y}
+			setHover(lines)
 			a.comp = nil
 		})
 	}()

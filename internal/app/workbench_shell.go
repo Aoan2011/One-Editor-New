@@ -122,6 +122,16 @@ func (a *App) sidebarActions() []sidebarAction {
 				a.openLangToolsPaneMenu(max(r.X, r.X+r.W-22), r.Y)
 			}},
 		}
+	case sidebarRun:
+		return []sidebarAction{
+			{"\uf04b", "Start Debugging", a.debugStartOrContinue},
+			{"\uf013", "Configure launch.json", a.debugConfigure},
+			{"⋮", "Run and Debug Menu", func() {
+				r := a.geom.sidebar
+				a.openRunPaneMenu(max(r.X, r.X+r.W-24), r.Y)
+			}},
+			{"\uf021", "Reload Launch Configurations", func() { a.refreshLaunchTargets(); a.toast("Launch configurations reloaded", toastInfo) }},
+		}
 	}
 	return nil
 }
@@ -240,6 +250,9 @@ func (a *App) showSidebarView(view string) {
 	}
 	if view == sidebarLanguageTools {
 		a.langToolsCatalogMode = a.langToolsMode()
+	}
+	if view == sidebarRun {
+		a.refreshLaunchTargets()
 	}
 	if view == sidebarSearch {
 		// Prefill a single-line selection from the active buffer.
@@ -378,6 +391,8 @@ func (a *App) sideCount() int {
 		return len(a.outlineVisibleRows())
 	case sidebarLanguageTools:
 		return a.langToolsCount()
+	case sidebarRun:
+		return len(a.runRows())
 	}
 	return 0
 }
@@ -425,7 +440,9 @@ func (a *App) activateSideRow(idx int) {
 		}
 		a.activateChangeRow(rows[idx])
 	case sidebarRun:
-		a.toast("Run and Debug arrives with the debugger milestone (P7)", toastInfo)
+		if rows := a.runRows(); idx >= 0 && idx < len(rows) {
+			a.activateRunRow(idx)
+		}
 	}
 }
 
@@ -474,6 +491,10 @@ func (a *App) handleSideViewKey(ev *tcell.EventKey) {
 	}
 	if a.sidebarView == sidebarLanguageTools {
 		a.handleLangToolsSideKey(ev)
+		return
+	}
+	if a.sidebarView == sidebarRun {
+		a.handleRunSideKey(ev)
 		return
 	}
 	gotoEditor := func() { a.focus = focusEditor }
@@ -612,40 +633,6 @@ func (a *App) drawExtensionsPane(c *ui.Canvas, r Rect) {
 	}
 	if r.H >= 2 {
 		c.PutRight(r.Y+r.H-1, r.X+r.W-2, " Enter enable/disable · r reload ", th.SidebarMuted.Background(bg))
-	}
-}
-
-// drawRunPane paints the Run and Debug placeholder view.
-func (a *App) drawRunPane(c *ui.Canvas, r Rect) {
-	th := a.th
-	bg := th.SidebarBg.GetBackground()
-	if r.H < 1 {
-		return
-	}
-	lines := []string{
-		"Run and Debug",
-		"",
-		"No launch configurations.",
-		"",
-		"Debug adapters and launch.json",
-		"land with the debugger milestone",
-		"(P7).",
-		"",
-		"F5  Start Debugging (P7)",
-	}
-	for i, line := range lines {
-		y := r.Y + 1 + i
-		if y >= r.Y+r.H {
-			break
-		}
-		st := th.SidebarText.Background(bg)
-		if i == 0 {
-			st = st.Bold(true)
-		}
-		if strings.HasPrefix(line, "F5") {
-			st = th.SidebarMuted.Background(bg)
-		}
-		c.Put(r.X+2, y, r.W-3, ui.Fit(line, r.W-3), st)
 	}
 }
 

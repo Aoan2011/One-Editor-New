@@ -112,6 +112,8 @@ type Settings struct {
 	// Markdown configures the Markdown preview (T7-21): rememberViewState
 	// defaults to true and wrapWidth 0 wraps at the viewport width.
 	Markdown MarkdownSettings `json:"markdown"`
+	// Debug mirrors ttt debug.*: adapters keyed by launch.json type.
+	Debug DebugSettings `json:"debug"`
 }
 
 // MarkdownSettings mirrors ttt markdown.* preview options.
@@ -457,6 +459,7 @@ func (s *Settings) normalize() {
 		s.Markdown.WrapWidth = 500
 	}
 	s.Applications = normalizeApps(s.Applications)
+	normalizeDebugSettings(&s.Debug)
 	normalizeAutocomplete(&s.Autocomplete)
 	defaultSCMBlocks(s)
 }

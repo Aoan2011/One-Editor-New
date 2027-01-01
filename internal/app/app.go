@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"github.com/one-editor-new/one-editor-new/internal/clipboard"
 	"github.com/one-editor-new/one-editor-new/internal/config"
 	"github.com/one-editor-new/one-editor-new/internal/core"
+	"github.com/one-editor-new/one-editor-new/internal/dap"
 	"github.com/one-editor-new/one-editor-new/internal/editor"
 	"github.com/one-editor-new/one-editor-new/internal/fileicons"
 	"github.com/one-editor-new/one-editor-new/internal/git"
@@ -297,6 +299,16 @@ type App struct {
 	langToolsCatalogMode string
 	langToolsDetected    map[string]bool
 	langToolsLookPath    func(string) (string, error)
+
+	// Debugger (P7): launch.json targets, active DAP session and injectable
+	// hooks for tests (adapter connection, process picker/list).
+	debugTargets     []dap.Target
+	debugLaunchPath  string
+	debugLaunchErr   string
+	debugSess        *debugSession
+	debugStartConn   func(ctx context.Context, target dap.Target, adapter config.DebugAdapterConfig, stderr func(string)) (io.ReadWriteCloser, error)
+	debugPickProcess func() (string, error)
+	debugProcessList func() []debugProcess
 
 	// Markdown preview (T7-21): remembered source/preview choice persisted in
 	// state.json, terminal graphics capability override and per-frame queue.
@@ -695,6 +707,7 @@ func (a *App) tick() {
 	a.tickSidebarSearch(now)
 	a.flushPendingGitDiff(now)
 	a.tickMouseHover(now)
+	a.tickHoverExpiry(now)
 }
 
 func (a *App) draw() {

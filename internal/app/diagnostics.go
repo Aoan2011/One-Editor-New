@@ -312,6 +312,10 @@ func (a *App) scheduleMouseHover(t *Tab, mx, my int) {
 		a.mouseHover = nil
 		return
 	}
+	if a.hover != nil && a.hover.Mouse && a.geom.hoverRect.W > 0 && a.geom.hoverRect.Contains(mx, my) {
+		a.mouseHover = nil
+		return
+	}
 	textX := a.geom.editorX + a.geom.gutterW
 	textW := a.geom.editorW - a.geom.gutterW
 	if textW <= 0 || mx < textX || mx >= textX+textW || my < a.geom.editorY || my >= a.geom.editorY+a.geom.editorH {
@@ -346,7 +350,40 @@ func (a *App) tickMouseHover(now time.Time) {
 	if mh.line < 0 || mh.line >= mh.tab.Buf.LineCount() {
 		return
 	}
-	a.requestHoverAt(mh.tab, mh.line, mh.col, mh.x, mh.y)
+	a.requestHoverAt(mh.tab, mh.line, mh.col, mh.x, mh.y, true)
+}
+
+// updateMouseHoverDismiss closes a pointer-driven hover popup once the pointer
+// moves off its anchor cell and the popup itself, or leaves the terminal.
+func (a *App) updateMouseHoverDismiss(mx, my int) {
+	h := a.hover
+	if h == nil || !h.Mouse {
+		return
+	}
+	// Keep the popup alive while the pointer is over it (text selection/reading)
+	// or on the exact cell that opened it.
+	if a.geom.hoverRect.W > 0 && a.geom.hoverRect.Contains(mx, my) {
+		a.mouseHover = nil
+		return
+	}
+	if mx == h.X && my == h.Y {
+		return
+	}
+	a.hover = nil
+	a.mouseHover = nil
+	a.hoverSeq++
+}
+
+// tickHoverExpiry auto-dismisses stale pointer hovers after their fallback
+// deadline (terminals that do not emit pointer leave events).
+func (a *App) tickHoverExpiry(now time.Time) {
+	h := a.hover
+	if h == nil || !h.Mouse || h.HideAt.IsZero() || now.Before(h.HideAt) {
+		return
+	}
+	a.hover = nil
+	a.mouseHover = nil
+	a.hoverSeq++
 }
 
 // problemGroupCounts counts per-severity diagnostics for one Problems file

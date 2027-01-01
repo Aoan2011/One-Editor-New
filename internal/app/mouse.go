@@ -11,6 +11,8 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 	btn := mev.Buttons()
 	if btn != tcell.ButtonNone {
 		a.mouseHover = nil
+	} else {
+		a.updateMouseHoverDismiss(mx, my)
 	}
 	if a.pendingApproval() != nil {
 		return
@@ -434,6 +436,26 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 			}
 			return
 		}
+		if a.sidebarView == sidebarRun {
+			for i, r := range a.geom.sideRowRects {
+				if !r.Contains(mx, my) {
+					continue
+				}
+				idx := a.sideScroll + i
+				if idx >= a.sideCount() {
+					return
+				}
+				dbl := idx == a.sideSel && a.now().Sub(a.lastClick) < 450*time.Millisecond &&
+					mx == a.lastClickX && my == a.lastClickY
+				a.sideSel = idx
+				a.lastClick, a.lastClickX, a.lastClickY = a.now(), mx, my
+				if dbl {
+					a.activateRunRow(idx)
+				}
+				return
+			}
+			return
+		}
 		if a.sidebarView == sidebarLanguageTools {
 			modes := []string{langToolsModeLSP, langToolsModeFormatters, langToolsModeDebug}
 			for i, tr := range a.geom.langToolsTabRects {
@@ -601,6 +623,30 @@ func (a *App) handleRightClick(mx, my int) {
 	}
 	if a.geom.statusEOLRect.W > 0 && a.geom.statusEOLRect.Contains(mx, my) {
 		a.openLineEndingStatusMenu(mx, my)
+		return
+	}
+	// Hover popup context menu (Copy Hover Text / Close Hover).
+	if a.hover != nil && a.geom.hoverRect.W > 0 && a.geom.hoverRect.Contains(mx, my) {
+		a.openHoverMenu(mx, my)
+		return
+	}
+	// Run and Debug sidebar row/pane context menu.
+	if a.sidebarVisible && a.geom.sidebar.Contains(mx, my) && a.sidebarView == sidebarRun {
+		a.focus = focusExplorer
+		rows := a.runRows()
+		for i, r := range a.geom.sideRowRects {
+			if !r.Contains(mx, my) {
+				continue
+			}
+			idx := a.sideScroll + i
+			if idx < 0 || idx >= len(rows) {
+				break
+			}
+			a.sideSel = idx
+			a.openRunRowMenu(rows[idx], mx, my)
+			return
+		}
+		a.openRunPaneMenu(mx, my)
 		return
 	}
 	if len(a.tabs) == 0 {

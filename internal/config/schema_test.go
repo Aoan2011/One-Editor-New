@@ -33,6 +33,7 @@ func TestSchemaCoversEverySettingsJSONField(t *testing.T) {
 		"scm":                    true, // structured source-control provider block
 		"autocomplete":           true, // structured autocomplete settings block
 		"markdown":               true, // structured markdown preview settings block
+		"debug":                  true, // structured debug adapter registry
 	}
 	// Schema keys that edit fields inside structured blocks rather than
 	// top-level Settings fields.

@@ -775,6 +775,13 @@ func (a *App) drawCompletion(c *ui.Canvas) {
 type Hover struct {
 	Lines []string
 	X, Y  int
+	// Mouse marks popups opened by pointer hover. They dismiss automatically
+	// when the pointer moves off the anchor cell and the popup, while explicit
+	// keyboard hovers (Ctrl+K I) stay until Escape or another action.
+	Mouse bool
+	// HideAt is the fallback auto-dismiss deadline for pointer hovers in
+	// terminals that do not report pointer motion outside the editor.
+	HideAt time.Time
 }
 
 func (a *App) drawHover(c *ui.Canvas) {

@@ -227,9 +227,18 @@ func (a *App) menuItemsFor(id string) []menuItem {
 	case "menu.run":
 		return []menuItem{
 			{Label: "Show Run and Debug", Hint: "Ctrl+Shift+D", Run: cmd("sidebar.run")},
-			{Label: "Start Debugging", Hint: "F5", Run: func() { a.toast("Run and Debug arrives with the debugger milestone (P7)", toastInfo) }},
-			{Label: "Run Without Debugging", Run: func() { a.toast("Run and Debug arrives with the debugger milestone (P7)", toastInfo) }},
-			{Label: "Open Session Launch Config…", Run: func() { a.toast("launch.json arrives with the debugger milestone (P7)", toastInfo) }},
+			{Label: "Start Debugging", Hint: "F5", Run: cmd("debug.startOrContinue")},
+			{Label: "Stop Debugging", Hint: "Shift+F5", Run: cmd("debug.stop"), Disabled: a.debugSess == nil},
+			{Separator: true},
+			{Label: "Continue", Hint: "F5", Run: cmd("debug.continue"), Disabled: a.debugSess == nil || a.debugSess.state != debugStateStopped},
+			{Label: "Step Over", Hint: "F10", Run: cmd("debug.stepOver"), Disabled: a.debugSess == nil || a.debugSess.state != debugStateStopped},
+			{Label: "Step Into", Hint: "F11", Run: cmd("debug.stepIn"), Disabled: a.debugSess == nil || a.debugSess.state != debugStateStopped},
+			{Label: "Step Out", Hint: "Shift+F11", Run: cmd("debug.stepOut"), Disabled: a.debugSess == nil || a.debugSess.state != debugStateStopped},
+			{Label: "Pause", Run: cmd("debug.pause"), Disabled: a.debugSess == nil || a.debugSess.state != debugStateRunning},
+			{Separator: true},
+			{Label: "Open Launch Configuration…", Run: cmd("debug.configure")},
+			{Label: "Debug Adapters", Run: cmd("langtools.showDebugAdapters")},
+			{Label: "Show Debug Output", Run: cmd("debug.showOutput")},
 		}
 	case "menu.terminal":
 		return []menuItem{

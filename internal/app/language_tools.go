@@ -8,6 +8,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 
+	"github.com/one-editor-new/one-editor-new/internal/config"
 	"github.com/one-editor-new/one-editor-new/internal/langtools"
 	"github.com/one-editor-new/one-editor-new/internal/ui"
 )
@@ -31,6 +32,8 @@ type langToolsRow struct {
 	RootMarkers []string
 	Enabled     bool
 	Detected    bool
+	AdapterType string
+	DebugConfig config.DebugAdapterConfig
 }
 
 // langToolsMode normalizes the active Language Tools catalog mode.
@@ -128,12 +131,19 @@ func (a *App) langToolsRows() []langToolsRow {
 		tools := langtools.DebugAdapters()
 		out := make([]langToolsRow, 0, len(tools))
 		for _, t := range tools {
-			out = append(out, langToolsRow{
+			cfg := t.ToDebugConfig()
+			row := langToolsRow{
 				Mode: langToolsModeDebug, ID: t.ID, Name: t.Name, Description: t.Description,
 				Command: t.Command, InstallURL: t.InstallURL,
-				Languages: append([]string(nil), t.Languages...),
-				Detected:  a.langToolDetected(t.Command),
-			})
+				Languages:   append([]string(nil), t.Languages...),
+				Detected:    a.langToolDetected(t.Command),
+				AdapterType: t.AdapterType, DebugConfig: cfg,
+			}
+			if row.AdapterType == "" {
+				row.AdapterType = t.ID
+			}
+			row.Enabled = a.debugAdapterEnabledKey(row.AdapterType)
+			out = append(out, row)
 		}
 		return out
 	default:
@@ -288,6 +298,9 @@ func (a *App) activateLangToolsRow(idx int) bool {
 	if row.Mode == langToolsModeLSP {
 		return a.toggleLanguageToolServer(row.ID)
 	}
+	if row.Mode == langToolsModeDebug {
+		return a.toggleDebugAdapter(row.ID)
+	}
 	if row.Command != "" {
 		a.setClipboard(row.Command)
 		a.toast(row.Name+": copied command", toastInfo)
@@ -422,6 +435,17 @@ func (a *App) drawLanguageToolsPane(c *ui.Canvas, r Rect) {
 			default:
 				dot, color, status = "○", "red", "Off"
 			}
+		case langToolsModeDebug:
+			switch {
+			case row.Enabled && row.Detected:
+				dot, color, status = "●", "green", "On"
+			case row.Enabled && !row.Detected:
+				dot, color, status = "◌", "yellow", "On"
+			case !row.Enabled && row.Detected:
+				dot, color, status = "○", "blue", "Off"
+			default:
+				dot, color, status = "○", "red", "Off"
+			}
 		default:
 			if row.Detected {
 				dot, color, status = "●", "green", "Found"
@@ -450,7 +474,7 @@ func (a *App) drawLanguageToolsPane(c *ui.Canvas, r Rect) {
 			} else {
 				detail += " · Not found"
 			}
-			if row.Mode == langToolsModeLSP {
+			if row.Mode == langToolsModeLSP || row.Mode == langToolsModeDebug {
 				if row.Enabled {
 					detail += " · enabled"
 				} else {
@@ -559,6 +583,16 @@ func (a *App) openLangToolsRowMenu(row langToolsRow, mx, my int) {
 		}
 		items = append(items, menuItem{Label: toggle, Run: func() { a.toggleLanguageToolServer(row.ID) }})
 		items = append(items, menuItem{Separator: true})
+	} else if row.Mode == langToolsModeDebug {
+		toggle := "Enable Adapter"
+		if row.Enabled {
+			toggle = "Disable Adapter"
+		}
+		items = append(items,
+			menuItem{Label: toggle, Run: func() { a.toggleDebugAdapter(row.ID) }},
+			menuItem{Label: "Configure launch.json for " + row.AdapterType + "…", Run: func() { a.configureLaunchWithAdapterID(row.ID) }},
+			menuItem{Separator: true},
+		)
 	}
 	items = append(items,
 		menuItem{Label: "Copy Command", Run: func() { a.copyLangToolsCommand(row) }},
