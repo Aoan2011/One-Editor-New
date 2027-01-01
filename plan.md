@@ -1442,7 +1442,21 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   三页签与右键菜单；T7-20 Outline 侧栏：`textDocument/documentSymbol` 同时兼容层级 DocumentSymbol 与扁平
   SymbolInformation，多服务器合并去重/父子/源码排序、缓存/300ms 编辑防抖刷新/3s 超时、折叠与键盘导航、点击/Enter
   跳转（UTF-16→rune）、Go to Symbol palette、Outline 行/空白右键菜单；状态栏 LSP/语言/缩进右键菜单、View/Go 菜单与
-  侧栏命令）。T7-21..T7-22 待后续批次。另附输入卡顿性能修复（git 基线缓存、gutter diff 防抖、MetadataStamp 免
+  侧栏命令）。第七批已落地（T7-21 Markdown 预览：`internal/markdown` 块/行内解析器覆盖标题/Setext、粗斜体/
+  删除线/行内代码/转义/链接/自动链接/图片、fenced code、引用、嵌套与任务列表、表格、分割线及
+  `<details [open]>/<summary>` 嵌套折叠（缺省 summary 补 Details）；`markdown_preview.go` 同标签源/预览切换
+  （Ctrl+Shift+V、`markdown.togglePreview`、View 菜单与编辑器右键菜单）、按 Doc.Version/视口宽度/wrapWidth/
+  折叠态缓存的居中自动换行布局、未保存编辑实时渲染、预览滚动（滚轮/键鼠）、键盘与鼠标选区及复制、只读保护
+  （预览下 cut/paste 被拦截并提示）、details 标记点击/Enter/Space 折叠、链接 Ctrl+点击或 Enter/o（http/https/
+  mailto/相对路径＋锚点）、`markdownRememberViewState` 默认开启写入 state.json 跨重启恢复默认视图、
+  `markdownWrapWidth`（0..500）居中限宽、源视图光标/滚动/选区/撤销保留、搜索/大纲跳转强制源视图且不改记忆；
+  `markdown_graphics.go` 按环境探测 kitty/iTerm2 图形协议并将本地图片以 cols/rows 序列绘制，无协议、远程 URL 或
+  解码失败回退 `[image: alt]`＋源路径；T7-22 状态栏/命令扩展：`lineending.go` 状态栏 EOL 项（LF/CRLF）左键
+  LF/CRLF palette（`editor.changeLineEnding` / Change Line Ending…）、右键 LF/CRLF 单选与编码保真信息
+  （UTF-8 / UTF-8 with BOM）、切换 EOL 仅改序列化字节（保留 BOM 与内容、变更时标脏、保存字节与状态栏一致），
+  语言/缩进状态菜单与 View 菜单加入 Change Line Ending…，主题新增 Markdown 预览样式，schema 新增
+  `markdownRememberViewState`/`markdownWrapWidth` 与 normalize）。P6 计划内 T7-01..T7-22 全部完成（T7-02 的
+  插件安装/卸载清理随插件系统批次）。另附输入卡顿性能修复（git 基线缓存、gutter diff 防抖、MetadataStamp 免
   spawn git）。
 
 #### P6 第一批：语法注册表、语言模式选择器与 LSP 协议层
@@ -2032,8 +2046,8 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 | T7-18 | 服务器运维：LSP: Restart Server、Show Server Log、LSP 指示、notifyAvailability/notifyMissingServer、lsp.enabled、崩溃/断连恢复、lsp.hover/providerGracePeriod/hoverDelay/saveOnRename/codeActionsOnSave 设置 | 完成（P6 第四批：`lspHover`/`lspHoverDelay` 设置、`lspProviderGracePeriod`/LSP 指示/日志通道；第五批：`lspEnabled`、`lspSaveOnRename`、`lspCodeActionsOnSave`；第六批：`lsp.restartServer` palette、`lsp.showServerLog`/Output `lsp` 通道、缺失服务器一次性 toast+安装提示、OnExit 崩溃/断连自动重启最多 3 次与耗尽 failed、`Settings` 经 `workspace/didChangeConfiguration` 投递与 `workspace/configuration` 默认取值、catalog init/settings 合并、状态栏 LSP 右键菜单；`lsp_ops.go` 假服务器崩溃/重启/缺失测试） | P6 | 重启后功能恢复测试 |
 | T7-19 | Language Tools 目录：23+ LSP 服务器配置与启用、detected/Not found/安装链接、languages 扩展名映射、rootMarkers、initializationOptions/settings、inlayHints、overrides；formatter/debug adapter 目录入口 | 完成（P6 第六批：`internal/langtools/catalog.go` 30 个 LSP 服务器 + 8 formatter + 9 debug adapter，`Validate()` 数据校验，`ToConfig`/每语言 override/安装链接；`internal/app/language_tools.go` Language Tools 侧栏三页签、PATH 检测/缓存/rescan、Not found 安装提示、启用/禁用写回 settings（完整 lspServers 字段并清匹配 legacy）并重启该语言服务器；行/空白右键菜单、Copy Command/Install、Open Install Page；目录与启用写 settings 测试） | P6 | 目录数据校验 + 启用写 settings |
 | T7-20 | Outline 侧栏：多服务器 documentSymbol 合并去重、父子与源码排序、点击跳转、刷新、与命令面板联动 | 完成（P6 第六批：`lsp.DocumentSymbols` 兼容层级 `DocumentSymbol` 与扁平 `SymbolInformation`；`outline.go` 多服务器 `queryLSPClients` 合并去重/父子/源码排序、缓存与 300ms 编辑防抖刷新/3s 超时、侧栏渲染与折叠/键盘/鼠标跳转、Go to Symbol palette（缓存不足异步请求）、标题动作与行/空白右键菜单；`view.outline` 打开侧栏；双假服务器符号树与扁平模式测试） | P6 | 假服务器符号树测试 |
-| T7-21 | Markdown 预览：同标签切换、未保存内容实时渲染、滚动/选择/复制/折叠 details、rememberViewState 跨重启默认、wrapWidth、源视图光标/滚动/选区/撤销保留、搜索跳转强制源视图且不改记忆、图片按终端图形协议支持 | 无 | P6 | 预览/源切换状态测试 |
-| T7-22 | 状态栏/命令：changeLanguageMode、changeIndentation、changeLineEnding（LF/CRLF）、编码保真、文件类型显示 | 部分（EOL 保真已有） | P2/P6 | 命令与状态栏 picker 测试 |
+| T7-21 | Markdown 预览：同标签切换、未保存内容实时渲染、滚动/选择/复制/折叠 details、rememberViewState 跨重启默认、wrapWidth、源视图光标/滚动/选区/撤销保留、搜索跳转强制源视图且不改记忆、图片按终端图形协议支持 | 完成（P6 第七批：`internal/markdown` 解析器含行内/块/表格/任务列表/嵌套 details；同标签源/预览切换 Ctrl+Shift+V 与命令/右键/View 菜单；缓存布局+居中 wrapWidth+未保存实时渲染；滚轮与键鼠滚动/选区/复制；预览只读拦截 cut/paste；details 折叠标记/Enter/Space；链接打开与锚点；rememberViewState 写入 state.json 跨重启默认且搜索/大纲跳转强制源视图不改记忆；源光标/滚动/选区保留；图片 kitty/iTerm2 协议检测与序列 + 文本回退） | P6 | 预览/源切换状态测试 |
+| T7-22 | 状态栏/命令：changeLanguageMode、changeIndentation、changeLineEnding（LF/CRLF）、编码保真、文件类型显示 | 完成（P6 第七批：已有 changeLanguageMode/changeIndentation；新增状态栏 EOL 项（LF/CRLF）左键 palette 与右键 LF/CRLF 单选+编码保真信息、Change Line Ending… 命令与 View/语言/缩进菜单入口、仅改序列化 EOL 并保留 BOM/内容与脏标记/保存字节一致；语言项显示文件类型） | P2/P6 | 命令与状态栏 picker 测试 |
 
 ### 12.8 T8 调试器 DAP（→ P7）
 
@@ -2112,7 +2126,7 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 | T11-09 | 对齐验收门禁：§12 全部编号勾选、自动化测试优先、手工冒烟脚本编号化、未勾选不得发 v1.0 | 无 | P10 | 验收看板/清单 |
 | T11-10 | 文档与社区：README、截图/GIF、插件作者指南与 API 参考、快捷键帮助、ttt 对照文档 | 部分 | P10 | 文档站/README 完整 |
 
-### 12.12 当前已完成资产对照（P0–P6 第六批）
+### 12.12 当前已完成资产对照（P0–P6 第七批）
 
 - `已有`：`core`/`editor` 文档模型、撤销、选区、智能括号配对、CRLF/BOM 原子保存（T1-01/T1-02 等基础）；
   `internal/search`（rg + Go 回退）与工作区实时 grep 浮层（T4-01 原型）；`editor` 查找替换原语；
@@ -2204,6 +2218,18 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   `langtools.show*`/`outline.gotoSymbol`/`lsp.restartServer`/`lsp.showServerLog` 命令；`internal/langtools/catalog_test.go`
   与 `p6_outline_langtools_test.go`、`TestHelperAppLSPProcess` 新协议分支。余项：T7-21 Markdown 预览、T7-22
   状态栏/命令扩展仍待后续批次。
+- P6 第七批（T7-21/T7-22 完成）：`internal/markdown/markdown.go` + `markdown_test.go` 块/行内解析、表格、
+  任务列表与嵌套 `<details [open]>/<summary>` 折叠模型（默认闭合，缺 summary 自动补 Details）；`markdown_preview.go`
+  同标签源/预览切换（Ctrl+Shift+V、`markdown.togglePreview`、View/菜单/编辑器右键）、缓存换行布局（居中、
+  wrapWidth、粗斜/删除线/代码/引用/列表/表格/分割线/图片占位样式）、未保存实时渲染、键盘与鼠标滚动/选区/复制、
+  预览只读 cut/paste 拦截、details 折叠点击/键盘、链接打开与锚点、rememberViewState 持久化与搜索/大纲跳转强制源视图、
+  源状态保留；`markdown_graphics.go` kitty/iTerm2 协议探测、本地图片尺寸/序列（PNG base64 分块/OSC1337）与文本回退，
+  `term.Screen.WriteRaw`；`lineending.go` 状态栏 EOL pill、LF/CRLF palette、右键单选+编码信息、EOL 切换/脏标记/BOM 保真、
+  `editor.changeLineEnding` 命令与 View/语言/缩进菜单入口；`config` `MarkdownSettings`
+  （`rememberViewState` 默认 true/`wrapWidth` 0..500）与 schema/GetSetting/normalize；`theme` Markdown 样式；
+  `state.go` `markdownView`；`keymap/defaults.go` 两预设 Ctrl+Shift+V；`p7_markdown_test.go` 4 例（预览渲染/折叠/
+  选择复制/源只读与状态保留、快捷键/跨重启记忆/搜索强制源/wrapWidth、鼠标滚轮/拖拽/Ctrl+点击/右键、EOL 状态栏
+  palette/菜单/保存字节、图形协议与回退）。P6 计划内条目全部完成（T7-02 插件安装/卸载清理随插件系统批次）。
 - 迁移提示：P2 起把 `internal/app` 中硬编码的 LazyVim/Neovim 式交互（leader/which-key/grep 浮层等）替换为
   §6.3 默认键位 + `ttt` 键位预设；已提交的查找替换原语与搜索服务分别在 T1-13/T4 中复用；P1 夹具插件持续作为回归基线。
 

@@ -339,11 +339,33 @@ $ make build && ./bin/oen .
   right-click menus (Go to Symbol, Collapse/Expand Children, Copy Symbol Name,
   Refresh Outline, Collapse/Expand All). Status bar LSP, language and
   indentation items now have their own right-click menus (show/restart server,
-  hover-hints toggle, Outline/symbol entries, language mode, indentation),
-  and the View/Go menus expose Outline, Language Tools, Formatters, Debug
-  Adapters, Restart Language Server…, Show Language Server Log and Go to
-  Symbol in Editor…. Markdown preview and the remaining status/command
-  extensions land in the next P6 batches.
+  hover-hints toggle, Outline/symbol entries, language mode, indentation and
+  line-ending entries), and the View/Go menus expose Outline, Language Tools,
+  Formatters, Debug Adapters, Restart Language Server…, Show Language Server
+  Log, Go to Symbol in Editor…, Markdown: Toggle Preview and Change Line
+  Ending…; the editor right-click menu also carries the Markdown preview
+  actions. **Markdown preview** (`markdown.togglePreview`, `Ctrl+Shift+V`)
+  renders the active Markdown tab in place without touching the source buffer
+  (cursor, scroll, selections and undo history are preserved), including live
+  unsaved edits, headings, emphasis, strikethrough, inline code, fenced code,
+  blockquotes, nested/task lists, tables, horizontal rules, links and
+  collapsible `<details open>/<summary>` blocks (click the marker or press
+  Enter/Space). Preview supports keyboard and mouse selection/copy (cut and
+  paste are blocked with a read-only notice), wheel/key scrolling, link
+  activation via Enter/`o`/Ctrl+click (external URLs, relative files and
+  `#anchors`), wheel scrolling independent of the source view, a centered
+  column limited by `markdownWrapWidth`, and `markdownRememberViewState`
+  (default on) which persists the last source/preview choice in `state.json`
+  so new windows open Markdown in the remembered view; search/outline/location
+  jumps force the source view without changing that memory. Images in local
+  Markdown files are drawn with the kitty or iTerm2 graphics protocol when the
+  environment advertises one, and fall back to an `[image: alt]` plus source
+  path block otherwise (remote URLs always use the text fallback). The status
+  bar shows the active line ending (`LF`/`CRLF`): click it (or run *Change Line
+  Ending…*) to pick LF/CRLF, and right-click for a radio menu plus the current
+  encoding fidelity (`UTF-8` / `UTF-8 with BOM`). Changing line endings only
+  changes serialization, preserves the BOM and text, marks the document dirty,
+  and writes the chosen line ending on save.
 - **Git** — branch pill (follows the active tab's folder in multi-root
   workspaces), per-file badges and added/modified/deleted gutter bars computed
   against `HEAD`, *Git: Clone Repository…*, GitHub permalinks (*GitHub: Copy
@@ -460,8 +482,10 @@ Keyboard Shortcuts* (`Ctrl+K ?`) shows the resolved binding table.
 | `Ctrl+\` | Split editor right (`Split: Split Down`, `Close Split`, `Equalize Sizes` in the palette) |
 | Click *Spaces: N* / *Tabs: N* in the status bar | Indentation selector (converts the buffer; one undo step) |
 | Click the language item in the status bar / *Change Language Mode…* | Per-tab language mode (Auto Detect, Plain Text, any grammar) |
+| Click the `LF` / `CRLF` status item / *Change Line Ending…* | Pick LF or CRLF for the active buffer (BOM/content preserved, dirty flagged) |
+| `Ctrl+Shift+V` (editor focus) | Toggle Markdown Preview for the active Markdown tab (source state preserved) |
 | Click the LSP indicator in the status bar | Open Output on the `lsp` channel |
-| Right-click the LSP / language / indentation status items | Server log/restart, hover hints, outline/symbol, language mode and indentation menus |
+| Right-click the LSP / language / indentation / EOL status items | Server log/restart, hover hints, outline/symbol, language mode, indentation, line ending (LF/CRLF + encoding) menus |
 | *Outline* sidebar / *Go to Symbol…* | Live symbol tree (Enter/click jump, arrows fold, `r` refresh); fuzzy symbol palette over all servers |
 | `Ctrl+K Ctrl+S` / `Ctrl+K ?` | Keybinding editor (Enter edit · Delete remove) |
 | `Ctrl+Shift+K` (VS Code) / `Ctrl+K K` (ttt) | Delete line |
@@ -564,6 +588,10 @@ are accepted). Every key is optional.
   ],
   "inlayHints": false,          // global default off
   "inlayHintsByLanguage": {"go": true}, // per-language override
+  "markdown": {
+    "rememberViewState": true, // reopen Markdown in last source/preview view
+    "wrapWidth": 0             // preview max column width, 0 = fit pane (0..500)
+  },
   "autocomplete": {
     "autoSuggest": true,     // pop completion automatically after identifiers
     "signatureHelp": true,   // show signature help on "(" / ","
@@ -706,6 +734,9 @@ internal/lsp     JSON-RPC framing over stdio, LSP lifecycle and capabilities, fu
                  method set (completion/resolve, signature help, navigation, references,
                  rename, formatting, code actions, inlay hints, document symbols, pull
                  diagnostics)
+internal/markdown Markdown block/inline parser for preview: headings, emphasis,
+                 strikethrough, code spans/blocks, quotes, nested/task lists, tables,
+                 rules, links/images and nested <details [open]>/<summary> folding
 internal/langtools bundled language-tool catalog (30 LSP servers with languages,
                  root markers, init options, settings, inlay hints and install links,
                  8 formatters, 9 debug adapters, validation)
@@ -860,8 +891,16 @@ truth (the numbered parity matrix lives in §12). Phases:
   palette and row/pane context menus, plus status-bar LSP/language/indent
   menus. T7-07/T7-08 completed; T7-09/T7-11/T7-10/T7-12/T7-17 complete;
   T7-13..T7-16 complete; T7-18 complete; T7-19/T7-20 complete;
-  T7-01..T7-06 signed off; remaining: Markdown preview and status/command
-  extensions
+  T7-01..T7-06 signed off; seventh batch completed Markdown preview (in-tab
+  source/preview toggle with `Ctrl+Shift+V`, cached wrapped render layout,
+  live unsaved edits, keyboard/mouse selection and copy, read-only cut/paste
+  guard, collapsible details, link/anchor opening, `markdown.rememberViewState`
+  persistence, `markdown.wrapWidth`, source-view state preservation, forced
+  source on search/outline jumps, and kitty/iTerm2 image drawing with text
+  fallback) and line-ending support (status-bar `LF`/`CRLF` pill,
+  `Change Line Ending…` palette/command/context menu, BOM-preserving saves)
+  — all P6 items T7-01..T7-22 are now complete (T7-02 plugin
+  install/uninstall cleanup follows with the plugin-system batch)
 - **P7** DAP debugger (T8): launch/attach, breakpoints, stepping, call stack,
   variables/watch/evaluate, disassembly/registers
 - **P8** themes, appearance, welcome/help/update (T9): 22 bundled ttt themes +
