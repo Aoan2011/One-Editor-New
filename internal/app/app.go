@@ -269,12 +269,32 @@ type App struct {
 	sigSeq          int
 	signatureHelpFn func(t *Tab, trigger string) (*lsp.SignatureHelp, error)
 
+	// Outline sidebar (T7-20): merged document symbols of the active tab.
+	outlineNodes          []*outlineNode
+	outlineTab            *Tab
+	outlinePath           string
+	outlineLoading        bool
+	outlineLoaded         bool
+	outlineErr            string
+	outlineSeq            int
+	outlineRefreshSeq     int
+	outlinePalettePending bool
+	outlineCollapsed      map[string]bool
+	outlineRefreshDelay   time.Duration // edit refresh debounce; zero uses 300ms
+	outlineTimeout        time.Duration // documentSymbol request timeout; zero uses 3s
+
+	// Language Tools sidebar (T7-19): catalog mode and PATH detection cache.
+	langToolsCatalogMode string
+	langToolsDetected    map[string]bool
+	langToolsLookPath    func(string) (string, error)
+
 	// LSP edit tools (T7-13..T7-16): rename, code actions, formatting and
 	// inlay hints.
 	renameSeq        int
 	codeActionSeq    int
 	formatSeq        int
 	formatterTimeout time.Duration // zero uses the 5s default
+	lspRestartDelay  time.Duration // auto-restart backoff after crash; zero uses 250ms
 
 	// Multi-result navigation picker (T7-11).
 	locPicker  *LocationPicker
@@ -483,6 +503,7 @@ type geometry struct {
 	searchInputRects   []Rect
 	searchInputIDs     []int
 	sidebarActionRects []Rect
+	langToolsTabRects  []Rect
 	groupRects         []Rect
 	dividerRects       []Rect
 	menuRect           Rect
@@ -945,6 +966,7 @@ func (a *App) noteActiveFileTab() {
 	if t := a.ActiveTab(); t != nil && t.Term == nil && t.Buf != nil && t.Buf.Doc.Path != "" {
 		a.lastFileTab = t
 	}
+	a.refreshOutlineIfVisible()
 }
 
 // closeAllTabs is used by tests; it stops any terminal sessions hosted by

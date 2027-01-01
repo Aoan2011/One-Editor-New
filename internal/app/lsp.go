@@ -26,6 +26,12 @@ type LSPManager struct {
 	clientKey    map[*lsp.Client]string
 	clientLang   map[*lsp.Client]string
 	clientID     map[*lsp.Client]string
+
+	// Crash/restart bookkeeping (T7-18). crashes counts unexpected exits per
+	// lang\x00id key until a manual restart resets it; notifiedMissing avoids
+	// repeating the "binary not found" toast on every open.
+	crashes         map[string]int
+	notifiedMissing map[string]bool
 }
 
 func (m *LSPManager) ensure() {
@@ -55,6 +61,12 @@ func (m *LSPManager) ensure() {
 	}
 	if m.clientID == nil {
 		m.clientID = map[*lsp.Client]string{}
+	}
+	if m.crashes == nil {
+		m.crashes = map[string]int{}
+	}
+	if m.notifiedMissing == nil {
+		m.notifiedMissing = map[string]bool{}
 	}
 }
 
@@ -258,7 +270,7 @@ func (a *App) lspOpen(t *Tab) {
 		bin := parts[0]
 		label := lspServerLabel(lang, spec.ID)
 		if _, err := exec.LookPath(bin); err != nil {
-			a.logOutput(outputChannelLSP, "warn", label+" "+bin+" not found: "+err.Error())
+			a.notifyMissingLSPServer(lang, spec, label, bin, err)
 			a.lspMgr.failedKeys[key] = true
 			if spec.Primary {
 				a.lspMgr.failed[lang] = true
@@ -329,9 +341,15 @@ func (a *App) lspOpen(t *Tab) {
 						a.Post(func() { a.requestWorkspaceDiagnosticsForLang(lang) })
 					case "inlayHint":
 						a.Post(func() { a.refreshInlayHintsForLang(lang) })
+					case "documentSymbol":
+						a.Post(func() { a.refreshOutlineIfVisible() })
 					}
 				},
+				OnExit: func(exitErr error) {
+					a.Post(func() { a.handleLSPServerExit(lang, serverID, key, label, exitErr) })
+				},
 			}
+			effectiveSettings := a.effectiveLSPSettings(spec)
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			cl, err := lsp.StartWithOptions(ctx, lsp.StartOptions{
 				Command:               bin,
@@ -339,7 +357,8 @@ func (a *App) lspOpen(t *Tab) {
 				Root:                  root,
 				Hooks:                 hooks,
 				Env:                   spec.Env,
-				InitializationOptions: spec.InitializationOptions,
+				InitializationOptions: a.effectiveLSPInitializationOptions(spec, lang),
+				Settings:              effectiveSettings,
 			})
 			cancel()
 			a.Post(func() {
@@ -363,6 +382,10 @@ func (a *App) lspOpen(t *Tab) {
 					byID = map[string]*lsp.Client{}
 					a.lspMgr.instances[lang] = byID
 				}
+				delete(a.lspMgr.failedKeys, key)
+				if ownsEdits {
+					delete(a.lspMgr.failed, lang)
+				}
 				byID[serverID] = cl
 				a.lspMgr.clientKey[cl] = key
 				a.lspMgr.clientLang[cl] = lang
@@ -377,6 +400,7 @@ func (a *App) lspOpen(t *Tab) {
 						a.requestInlayHints(tab)
 					}
 				}
+				a.refreshOutlineIfVisible()
 				if cl.Capabilities().DiagnosticWorkspace() {
 					a.requestWorkspaceDiagnostics(key, cl)
 				}
@@ -543,6 +567,7 @@ func (a *App) lspFlushEdit(t *Tab, seq int) {
 	}
 	t.lspVersion = ver
 	a.requestInlayHints(t)
+	a.scheduleOutlineRefresh()
 
 	cur := t.Buf.Cursor
 	line := []rune(t.Buf.Line(cur.Line))

@@ -40,6 +40,10 @@ type Hooks struct {
 	OnApplyEdit func(edit *WorkspaceEdit) bool
 	// OnConfiguration answers one item of a workspace/configuration request.
 	OnConfiguration func(item ConfigurationItem) any
+	// OnExit is invoked once when the server connection closes unexpectedly
+	// (the process crashed or stdout/stderr reached EOF) while the client was
+	// not closed by its owner. Intentional Close calls never fire it.
+	OnExit func(err error)
 }
 
 // Client is one running language server process (or a connection-only client
@@ -55,6 +59,7 @@ type Client struct {
 	caps          ServerCapabilities
 	serverInfo    ServerInfo
 	initResultRaw json.RawMessage
+	settings      any
 }
 
 // StartOptions configures StartWithOptions.
@@ -65,6 +70,10 @@ type StartOptions struct {
 	Hooks                 Hooks
 	Env                   []string // extra environment entries appended to os.Environ()
 	InitializationOptions any
+	// Settings, when non-nil, is sent as workspace/didChangeConfiguration right
+	// after the initialize handshake and also answers workspace/configuration
+	// requests when no OnConfiguration hook is installed.
+	Settings any
 }
 
 // Start launches command (with args) in root and performs the initialize
@@ -97,8 +106,10 @@ func StartWithOptions(ctx context.Context, opts StartOptions) (*Client, error) {
 	}
 	c := newConnClient(NewConn(stdout, stdin), opts.Root, opts.Hooks)
 	c.cmd = cmd
+	c.settings = opts.Settings
 	go c.logStderr(stderr)
 	c.conn.Start()
+	go c.watchExit()
 
 	initCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
@@ -113,10 +124,30 @@ func StartWithOptions(ctx context.Context, opts StartOptions) (*Client, error) {
 		c.Close()
 		return nil, err
 	}
+	if opts.Settings != nil {
+		_ = c.conn.Notify("workspace/didChangeConfiguration", map[string]any{"settings": opts.Settings})
+	}
 	if c.hooks.OnState != nil {
 		c.hooks.OnState("ready")
 	}
 	return c, nil
+}
+
+// watchExit invokes Hooks.OnExit when the connection drops without an explicit
+// Close from the owner. The exit callback runs on a separate goroutine.
+func (c *Client) watchExit() {
+	<-c.conn.Done()
+	c.mu.Lock()
+	closed := c.closed
+	c.mu.Unlock()
+	if closed || c.hooks.OnExit == nil {
+		return
+	}
+	err := c.conn.Err()
+	if err == nil {
+		err = fmt.Errorf("connection closed")
+	}
+	c.hooks.OnExit(err)
 }
 
 // newConnClient builds a Client over an existing Conn without spawning a
@@ -207,10 +238,15 @@ func clientCapabilities() map[string]any {
 					"activeParameterSupport": true,
 				},
 			},
-			"definition":      map[string]any{"linkSupport": true},
-			"implementation":  map[string]any{"linkSupport": true},
-			"typeDefinition":  map[string]any{"linkSupport": true},
-			"references":      map[string]any{},
+			"definition":     map[string]any{"linkSupport": true},
+			"implementation": map[string]any{"linkSupport": true},
+			"typeDefinition": map[string]any{"linkSupport": true},
+			"references":     map[string]any{},
+			"documentSymbol": map[string]any{
+				"dynamicRegistration":               false,
+				"hierarchicalDocumentSymbolSupport": true,
+				"symbolKind":                        map[string]any{"valueSet": []int{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26}},
+			},
 			"rename":          map[string]any{"prepareSupport": false},
 			"formatting":      map[string]any{"dynamicRegistration": false},
 			"rangeFormatting": map[string]any{"dynamicRegistration": false},
@@ -312,9 +348,11 @@ func (c *Client) handleRequest(method string, params json.RawMessage) any {
 		}
 		_ = json.Unmarshal(params, &p)
 		out := make([]any, len(p.Items))
-		if c.hooks.OnConfiguration != nil {
-			for i, it := range p.Items {
+		for i, it := range p.Items {
+			if c.hooks.OnConfiguration != nil {
 				out[i] = c.hooks.OnConfiguration(it)
+			} else if c.settings != nil {
+				out[i] = settingsSection(c.settings, it.Section)
 			}
 		}
 		return out
@@ -354,6 +392,36 @@ func (c *Client) handleRequest(method string, params json.RawMessage) any {
 	default:
 		return nil
 	}
+}
+
+// settingsSection resolves a dotted LSP configuration section against a
+// settings object. An empty section returns the whole object; a missing path
+// returns nil.
+func settingsSection(settings any, section string) any {
+	if section == "" {
+		return settings
+	}
+	data, err := json.Marshal(settings)
+	if err != nil {
+		return nil
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(data, &obj); err != nil {
+		return nil
+	}
+	var cur any = obj
+	for _, part := range strings.Split(section, ".") {
+		m, ok := cur.(map[string]any)
+		if !ok {
+			return nil
+		}
+		v, ok := m[part]
+		if !ok {
+			return nil
+		}
+		cur = v
+	}
+	return cur
 }
 
 func (c *Client) fireRefresh(kind string) {

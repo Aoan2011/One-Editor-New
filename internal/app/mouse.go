@@ -395,6 +395,61 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 			a.handleChangesMouse(mx, my, btn)
 			return
 		}
+		if a.sidebarView == sidebarOutline {
+			for i, r := range a.geom.sideRowRects {
+				if !r.Contains(mx, my) {
+					continue
+				}
+				idx := a.sideScroll + i
+				rows := a.outlineVisibleRows()
+				if idx < 0 || idx >= len(rows) {
+					return
+				}
+				a.sideSel = idx
+				row := rows[idx]
+				depth := row.Depth
+				if depth > 6 {
+					depth = 6
+				}
+				chevX := r.X + 2 + depth*2
+				if row.HasChildren && mx >= chevX && mx < chevX+2 {
+					a.toggleOutlineRow(idx)
+				} else {
+					a.activateOutlineRow(idx)
+				}
+				return
+			}
+			return
+		}
+		if a.sidebarView == sidebarLanguageTools {
+			modes := []string{langToolsModeLSP, langToolsModeFormatters, langToolsModeDebug}
+			for i, tr := range a.geom.langToolsTabRects {
+				if tr.Contains(mx, my) {
+					if i < len(modes) {
+						a.setLangToolsMode(modes[i])
+					}
+					return
+				}
+			}
+			for i, r := range a.geom.sideRowRects {
+				if !r.Contains(mx, my) {
+					continue
+				}
+				idx := a.sideScroll + i
+				if idx >= a.langToolsCount() {
+					return
+				}
+				dbl := idx == a.sideSel && a.now().Sub(a.lastClick) < 450*time.Millisecond &&
+					mx == a.lastClickX && my == a.lastClickY
+				a.sideSel = idx
+				a.lastClick, a.lastClickX, a.lastClickY = a.now(), mx, my
+				if dbl {
+					a.activateLangToolsRow(idx)
+				}
+				return
+			}
+			return
+		}
 		for i, r := range a.geom.sideRowRects {
 			if !r.Contains(mx, my) {
 				continue
@@ -507,6 +562,19 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 
 // handleRightClick opens the context menu for a tab or the editor area.
 func (a *App) handleRightClick(mx, my int) {
+	// Status bar items keep their context menus even on the dashboard.
+	if a.geom.statusLSPRect.W > 0 && a.geom.statusLSPRect.Contains(mx, my) {
+		a.openLSPStatusMenu(mx, my)
+		return
+	}
+	if a.geom.statusLangRect.W > 0 && a.geom.statusLangRect.Contains(mx, my) {
+		a.openLanguageStatusMenu(mx, my)
+		return
+	}
+	if a.geom.statusIndentRect.W > 0 && a.geom.statusIndentRect.Contains(mx, my) {
+		a.openIndentStatusMenu(mx, my)
+		return
+	}
 	if len(a.tabs) == 0 {
 		return
 	}
@@ -550,6 +618,44 @@ func (a *App) handleRightClick(mx, my int) {
 			a.openAppsRowMenu(idx, mx, my)
 			return
 		}
+		return
+	}
+	// Outline sidebar row/pane context menu.
+	if a.sidebarVisible && a.geom.sidebar.Contains(mx, my) && a.sidebarView == sidebarOutline {
+		a.focus = focusExplorer
+		rows := a.outlineVisibleRows()
+		for i, r := range a.geom.sideRowRects {
+			if !r.Contains(mx, my) {
+				continue
+			}
+			idx := a.sideScroll + i
+			if idx < 0 || idx >= len(rows) {
+				break
+			}
+			a.sideSel = idx
+			a.openOutlineRowMenu(rows[idx], mx, my)
+			return
+		}
+		a.openOutlinePaneMenu(mx, my)
+		return
+	}
+	// Language Tools sidebar row/pane context menu.
+	if a.sidebarVisible && a.geom.sidebar.Contains(mx, my) && a.sidebarView == sidebarLanguageTools {
+		a.focus = focusExplorer
+		rows := a.langToolsRows()
+		for i, r := range a.geom.sideRowRects {
+			if !r.Contains(mx, my) {
+				continue
+			}
+			idx := a.sideScroll + i
+			if idx < 0 || idx >= len(rows) {
+				break
+			}
+			a.sideSel = idx
+			a.openLangToolsRowMenu(rows[idx], mx, my)
+			return
+		}
+		a.openLangToolsPaneMenu(mx, my)
 		return
 	}
 	// Explorer tree context menu.

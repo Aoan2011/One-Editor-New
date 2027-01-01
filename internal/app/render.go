@@ -31,6 +31,7 @@ func (a *App) Render(c *ui.Canvas) {
 		a.geom.activityRects = a.geom.activityRects[:0]
 		a.geom.auxRect = Rect{}
 		a.geom.sideRowRects = a.geom.sideRowRects[:0]
+		a.geom.langToolsTabRects = a.geom.langToolsTabRects[:0]
 		a.geom.appsAddRect = Rect{}
 		a.geom.appsSearchRect = Rect{}
 		a.geom.statusIndentRect = Rect{}
@@ -72,6 +73,7 @@ func (a *App) Render(c *ui.Canvas) {
 	a.geom.activityRects = a.geom.activityRects[:0]
 	a.geom.auxRect = Rect{}
 	a.geom.sideRowRects = a.geom.sideRowRects[:0]
+	a.geom.langToolsTabRects = a.geom.langToolsTabRects[:0]
 	a.geom.panelTabRects = a.geom.panelTabRects[:0]
 	a.geom.panelRowRects = a.geom.panelRowRects[:0]
 	if !a.menuVisible {
@@ -100,6 +102,7 @@ func (a *App) Render(c *ui.Canvas) {
 		a.geom.sidebar = Rect{}
 		a.geom.treeRowRects = a.geom.treeRowRects[:0]
 		a.geom.sideRowRects = a.geom.sideRowRects[:0]
+		a.geom.langToolsTabRects = a.geom.langToolsTabRects[:0]
 		a.geom.appsAddRect = Rect{}
 		a.geom.appsSearchRect = Rect{}
 	}

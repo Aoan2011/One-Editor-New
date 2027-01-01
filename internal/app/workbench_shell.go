@@ -11,12 +11,14 @@ import (
 
 // Sidebar view identifiers shown by the activity bar.
 const (
-	sidebarExplorer   = "explorer"
-	sidebarSearch     = "search"
-	sidebarChanges    = "changes"
-	sidebarRun        = "run"
-	sidebarExtensions = "extensions"
-	sidebarApps       = "apps"
+	sidebarExplorer      = "explorer"
+	sidebarSearch        = "search"
+	sidebarChanges       = "changes"
+	sidebarRun           = "run"
+	sidebarExtensions    = "extensions"
+	sidebarApps          = "apps"
+	sidebarOutline       = "outline"
+	sidebarLanguageTools = "languageTools"
 )
 
 const activityBarWidth = 4
@@ -34,6 +36,10 @@ func (a *App) sidebarTitle() string {
 		return "Extensions"
 	case sidebarApps:
 		return "Apps"
+	case sidebarOutline:
+		return "Outline"
+	case sidebarLanguageTools:
+		return "Language Tools"
 	default:
 		return "Explorer"
 	}
@@ -53,6 +59,10 @@ func (a *App) sidebarViewGlyph() string {
 		return "\uf12e"
 	case sidebarApps:
 		return glyphApps
+	case sidebarOutline:
+		return "\uf03a"
+	case sidebarLanguageTools:
+		return "\uf0ad"
 	default:
 		return "\ue5ff"
 	}
@@ -96,6 +106,21 @@ func (a *App) sidebarActions() []sidebarAction {
 		return []sidebarAction{
 			{"\uf067", "Add App", a.openAddAppDialog},
 			{"\uf05c", "Remove App", a.removeSelectedApp},
+		}
+	case sidebarOutline:
+		return []sidebarAction{
+			{"\uf021", "Refresh Outline", func() { a.requestOutline(a.ActiveTab(), true) }},
+			{"\uf002", "Go to Symbol", a.openOutlinePalette},
+			{"\uf066", "Collapse All", a.collapseOutlineAll},
+		}
+	case sidebarLanguageTools:
+		return []sidebarAction{
+			{"\uf021", "Rescan PATH", a.rescanLanguageTools},
+			{"⋮", "Language Tools Menu", func() {
+				// Anchor the menu under the sidebar title's right edge.
+				r := a.geom.sidebar
+				a.openLangToolsPaneMenu(max(r.X, r.X+r.W-22), r.Y)
+			}},
 		}
 	}
 	return nil
@@ -209,6 +234,12 @@ func (a *App) showSidebarView(view string) {
 	a.hover = nil
 	if view == sidebarChanges {
 		a.refreshGit()
+	}
+	if view == sidebarOutline {
+		a.requestOutline(a.ActiveTab(), true)
+	}
+	if view == sidebarLanguageTools {
+		a.langToolsCatalogMode = a.langToolsMode()
 	}
 	if view == sidebarSearch {
 		// Prefill a single-line selection from the active buffer.
@@ -340,6 +371,13 @@ func (a *App) sideCount() int {
 		return a.extensionCount()
 	case sidebarApps:
 		return len(a.filteredApps())
+	case sidebarOutline:
+		if a.outlineTab != a.ActiveTab() {
+			return 0
+		}
+		return len(a.outlineVisibleRows())
+	case sidebarLanguageTools:
+		return a.langToolsCount()
 	}
 	return 0
 }
@@ -428,6 +466,14 @@ func (a *App) handleSideViewKey(ev *tcell.EventKey) {
 	}
 	if a.sidebarView == sidebarChanges {
 		a.handleChangesKey(ev)
+		return
+	}
+	if a.sidebarView == sidebarOutline {
+		a.handleOutlineSideKey(ev)
+		return
+	}
+	if a.sidebarView == sidebarLanguageTools {
+		a.handleLangToolsSideKey(ev)
 		return
 	}
 	gotoEditor := func() { a.focus = focusEditor }

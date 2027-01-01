@@ -379,6 +379,165 @@ func (c *Client) SignatureHelp(ctx context.Context, path string, line, runeCol i
 	return out, nil
 }
 
+// DocumentSymbols requests the symbol tree of path
+// (textDocument/documentSymbol). Both the hierarchical DocumentSymbol[] and
+// the flat SymbolInformation[] result shapes are normalized into a tree.
+func (c *Client) DocumentSymbols(ctx context.Context, path string) ([]DocumentSymbol, error) {
+	params := map[string]any{"textDocument": map[string]any{"uri": PathToURI(path)}}
+	var raw json.RawMessage
+	if err := c.conn.Call(ctx, "textDocument/documentSymbol", params, &raw); err != nil {
+		return nil, err
+	}
+	return parseDocumentSymbols(raw), nil
+}
+
+type wireDocumentSymbol struct {
+	Name           string               `json:"name"`
+	Detail         string               `json:"detail"`
+	Kind           int                  `json:"kind"`
+	Tags           []int                `json:"tags"`
+	Deprecated     bool                 `json:"deprecated"`
+	Range          Range                `json:"range"`
+	SelectionRange Range                `json:"selectionRange"`
+	Children       []wireDocumentSymbol `json:"children"`
+}
+
+type wireSymbolInformation struct {
+	Name          string       `json:"name"`
+	Kind          int          `json:"kind"`
+	Deprecated    bool         `json:"deprecated"`
+	Location      wireLocation `json:"location"`
+	ContainerName string       `json:"containerName"`
+}
+
+func parseDocumentSymbols(raw json.RawMessage) []DocumentSymbol {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return nil
+	}
+	var items []json.RawMessage
+	if err := json.Unmarshal(raw, &items); err != nil {
+		return nil
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	// Distinguish the two shapes by probing the first item: DocumentSymbol has
+	// selectionRange/children, SymbolInformation has location/containerName.
+	var probe struct {
+		SelectionRange *Range          `json:"selectionRange"`
+		Children       json.RawMessage `json:"children"`
+		Location       *wireLocation   `json:"location"`
+	}
+	_ = json.Unmarshal(items[0], &probe)
+	if probe.Location != nil && probe.SelectionRange == nil {
+		var flat []wireSymbolInformation
+		if err := json.Unmarshal(raw, &flat); err != nil {
+			return nil
+		}
+		return symbolsFromFlat(flat)
+	}
+	var wire []wireDocumentSymbol
+	if err := json.Unmarshal(raw, &wire); err != nil {
+		return nil
+	}
+	out := make([]DocumentSymbol, 0, len(wire))
+	for _, w := range wire {
+		out = append(out, documentSymbolFromWire(w))
+	}
+	return out
+}
+
+func documentSymbolFromWire(w wireDocumentSymbol) DocumentSymbol {
+	out := DocumentSymbol{
+		Name:           w.Name,
+		Detail:         w.Detail,
+		Kind:           w.Kind,
+		Tags:           append([]int(nil), w.Tags...),
+		Deprecated:     w.Deprecated,
+		Range:          w.Range,
+		SelectionRange: w.SelectionRange,
+	}
+	if out.SelectionRange.IsZero() && !out.Range.IsZero() {
+		out.SelectionRange = out.Range
+	}
+	if out.Range.IsZero() && !out.SelectionRange.IsZero() {
+		out.Range = out.SelectionRange
+	}
+	if len(w.Children) > 0 {
+		out.Children = make([]DocumentSymbol, 0, len(w.Children))
+		for _, ch := range w.Children {
+			out.Children = append(out.Children, documentSymbolFromWire(ch))
+		}
+	}
+	return out
+}
+
+// symbolsFromFlat converts flat SymbolInformation results into a tree. Symbols
+// whose containerName matches an earlier symbol are nested under the most
+// recent matching container; the rest stay at the top level.
+func symbolsFromFlat(flat []wireSymbolInformation) []DocumentSymbol {
+	nodes := make([]*DocumentSymbol, 0, len(flat))
+	containers := make([]string, 0, len(flat))
+	for _, w := range flat {
+		nodes = append(nodes, &DocumentSymbol{
+			Name:           w.Name,
+			Kind:           w.Kind,
+			Deprecated:     w.Deprecated,
+			Range:          w.Location.Range,
+			SelectionRange: w.Location.Range,
+		})
+		containers = append(containers, w.ContainerName)
+	}
+	order := make([]int, len(nodes))
+	for i := range order {
+		order[i] = i
+	}
+	sort.SliceStable(order, func(i, j int) bool {
+		a, b := nodes[order[i]], nodes[order[j]]
+		if a.Range.Start.Line != b.Range.Start.Line {
+			return a.Range.Start.Line < b.Range.Start.Line
+		}
+		if a.Range.Start.Character != b.Range.Start.Character {
+			return a.Range.Start.Character < b.Range.Start.Character
+		}
+		return a.Name < b.Name
+	})
+	children := map[*DocumentSymbol][]*DocumentSymbol{}
+	byName := map[string][]int{}
+	var roots []*DocumentSymbol
+	for _, idx := range order {
+		n := nodes[idx]
+		parentIdx := -1
+		if name := containers[idx]; name != "" {
+			if stack := byName[name]; len(stack) > 0 {
+				parentIdx = stack[len(stack)-1]
+			}
+		}
+		if parentIdx >= 0 {
+			p := nodes[parentIdx]
+			children[p] = append(children[p], n)
+		} else {
+			roots = append(roots, n)
+		}
+		byName[n.Name] = append(byName[n.Name], idx)
+	}
+	var convert func(n *DocumentSymbol) DocumentSymbol
+	convert = func(n *DocumentSymbol) DocumentSymbol {
+		out := *n
+		out.Children = nil
+		for _, ch := range children[n] {
+			out.Children = append(out.Children, convert(ch))
+		}
+		return out
+	}
+	out := make([]DocumentSymbol, 0, len(roots))
+	for _, r := range roots {
+		out = append(out, convert(r))
+	}
+	return out
+}
+
 // CodeAction requests code actions for rng with the given diagnostics. only
 // optionally restricts the action kinds; triggerKind is 0 (unspecified),
 // 1 (invoked) or 2 (automatic).

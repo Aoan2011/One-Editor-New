@@ -85,7 +85,7 @@ func (a *App) loadState() {
 		}
 	}
 	switch st.SidebarView {
-	case sidebarExplorer, sidebarSearch, sidebarChanges, sidebarRun, sidebarExtensions, sidebarApps:
+	case sidebarExplorer, sidebarSearch, sidebarChanges, sidebarRun, sidebarExtensions, sidebarApps, sidebarOutline, sidebarLanguageTools:
 		a.sidebarView = st.SidebarView
 	}
 	switch st.SidebarTitleStyle {

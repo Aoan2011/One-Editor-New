@@ -409,6 +409,10 @@ func (a *App) drawSidebar(c *ui.Canvas, rect Rect) {
 		a.drawExtensionsPane(c, body)
 	case sidebarApps:
 		a.drawAppsPane(c, body)
+	case sidebarOutline:
+		a.drawOutlinePane(c, body)
+	case sidebarLanguageTools:
+		a.drawLanguageToolsPane(c, body)
 	default:
 		a.drawExplorerTree(c, body)
 	}

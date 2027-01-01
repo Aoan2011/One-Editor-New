@@ -32,7 +32,10 @@ type LSPServerConfig struct {
 	Primary               bool           `json:"primary,omitempty"`
 	RootMarkers           []string       `json:"rootMarkers,omitempty"`
 	InitializationOptions map[string]any `json:"initializationOptions,omitempty"`
-	Env                   []string       `json:"env,omitempty"`
+	// Settings is sent via workspace/didChangeConfiguration after initialize
+	// and returned for matching workspace/configuration sections.
+	Settings map[string]any `json:"settings,omitempty"`
+	Env      []string       `json:"env,omitempty"`
 	// InlayHints overrides the global/per-language inlay hint switch for this
 	// server when non-nil.
 	InlayHints *bool `json:"inlayHints,omitempty"`
@@ -51,16 +54,44 @@ func CloneLSPServerConfig(c LSPServerConfig) LSPServerConfig {
 		out.Env = append([]string(nil), c.Env...)
 	}
 	if c.InitializationOptions != nil {
-		out.InitializationOptions = make(map[string]any, len(c.InitializationOptions))
-		for k, v := range c.InitializationOptions {
-			out.InitializationOptions[k] = v
-		}
+		out.InitializationOptions = cloneAnyMap(c.InitializationOptions)
+	}
+	if c.Settings != nil {
+		out.Settings = cloneAnyMap(c.Settings)
 	}
 	if c.InlayHints != nil {
 		v := *c.InlayHints
 		out.InlayHints = &v
 	}
 	return out
+}
+
+// cloneAnyMap copies a JSON-like map deeply enough that workspace/save diffs
+// and server start options cannot alias nested maps or slices.
+func cloneAnyMap(in map[string]any) map[string]any {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]any, len(in))
+	for k, v := range in {
+		out[k] = cloneAny(v)
+	}
+	return out
+}
+
+func cloneAny(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		return cloneAnyMap(x)
+	case []any:
+		out := make([]any, len(x))
+		for i, item := range x {
+			out[i] = cloneAny(item)
+		}
+		return out
+	default:
+		return v
+	}
 }
 
 func cloneLSPServers(in []LSPServerConfig) []LSPServerConfig {

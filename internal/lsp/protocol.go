@@ -326,6 +326,33 @@ type InlayHint struct {
 	Data         json.RawMessage
 }
 
+// DocumentSymbol is one hierarchical document symbol returned by
+// textDocument/documentSymbol. Kind uses the LSP SymbolKind numbering
+// (1 File, 2 Module, 3 Namespace, ..., 12 Function, 13 Variable, 23 Struct,
+// ...). Line/Character values are zero-based UTF-16 positions; SelectionRange
+// is the identifier span used for navigation.
+type DocumentSymbol struct {
+	Name           string
+	Detail         string
+	Kind           int
+	Tags           []int
+	Deprecated     bool
+	Range          Range
+	SelectionRange Range
+	Children       []DocumentSymbol
+}
+
+// SymbolInformation is the flat legacy shape of textDocument/documentSymbol,
+// normalized into DocumentSymbol with no children and SelectionRange set to
+// the symbol's location range.
+type SymbolInformation struct {
+	Name          string
+	Kind          int
+	Deprecated    bool
+	Location      Location
+	ContainerName string
+}
+
 // DocumentDiagnosticReport is the pull diagnostics result for one document.
 type DocumentDiagnosticReport struct {
 	Kind     string // "full" or "unchanged"
@@ -493,6 +520,13 @@ func (s ServerCapabilities) DiagnosticWorkspace() bool {
 		return false
 	}
 	return obj.WorkspaceDiagnostics
+}
+
+// DocumentSymbolHierarchy reports whether document symbols support the
+// hierarchical DocumentSymbol shape; the client always advertises it, so
+// servers that only implement the flat SymbolInformation shape still work.
+func (s ServerCapabilities) DocumentSymbolHierarchy() bool {
+	return capabilityEnabled(s.DocumentSymbolProvider)
 }
 
 // CodeActionResolve reports whether the server supports codeAction/resolve.

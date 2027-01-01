@@ -931,8 +931,13 @@ func TestOpenFileAtStdinTextAndOutline(t *testing.T) {
 	if tb := a.ActiveTab(); tb == nil || tb.Buf.Doc.Dirty || tb.Buf.LineCount() != 1 {
 		t.Fatalf("empty stdin tab = %+v", tb)
 	}
-	// Outline entry opens a placeholder palette.
+	// Outline entry opens the Outline sidebar view.
 	a.runCommand("view.outline")
+	if !a.sidebarVisible || a.sidebarView != sidebarOutline {
+		t.Fatalf("outline sidebar = visible %v view %q", a.sidebarVisible, a.sidebarView)
+	}
+	// Go to Symbol on an unsaved buffer still opens the palette with a hint.
+	a.runCommand("outline.gotoSymbol")
 	if a.palette == nil || a.palette.Kind != "outline" || len(a.palette.Items) != 1 {
 		t.Fatalf("outline palette = %+v", a.palette)
 	}
@@ -942,7 +947,8 @@ func TestOpenFileAtStdinTextAndOutline(t *testing.T) {
 		"workspace.addFolder", "workspace.removeFolder", "workspace.saveAs", "workspace.openWorkspace",
 		"git.clone", "explorer.reveal", "explorer.toggleHidden", "explorer.toggleCompactFolders",
 		"explorer.toggleAutoReveal", "explorer.favorite", "search.clear", "search.collapseAll",
-		"search.expandAll", "search.help", "view.outline",
+		"search.expandAll", "search.help", "view.outline", "outline.gotoSymbol",
+		"sidebar.languageTools", "lsp.restartServer", "lsp.showServerLog",
 	} {
 		if _, ok := a.findCommand(id); !ok {
 			t.Errorf("command %q missing from registry", id)

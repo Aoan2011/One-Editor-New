@@ -94,6 +94,7 @@ func (a *App) switchGroup(i int) {
 		a.closeFindBar()
 	}
 	a.autoRevealActive()
+	a.refreshOutlineIfVisible()
 }
 
 // groupOf returns the group containing tab, if any.

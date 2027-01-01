@@ -278,19 +278,8 @@ func (a *App) openKeymapPalette() {
 	a.openPalette("Keymaps ("+a.cfg.KeymapPreset+" preset) — Enter edit · Del remove", "keymaps", items)
 }
 
-// openOutlinePalette lists document symbols for the active tab. Symbol data
-// comes from language servers (P6); until then it explains the placeholder so
-// the Outline entry point is discoverable.
-func (a *App) openOutlinePalette() {
-	t := a.ActiveTab()
-	var items []PaletteItem
-	if t == nil {
-		items = []PaletteItem{{Label: "No active file", Detail: "open a file to see its outline", Icon: "\uf121", IconColor: "blue"}}
-	} else {
-		name := tabName(t)
-		items = []PaletteItem{{Label: "No symbols available", Detail: name + " — Outline is populated by language servers (P6)", Icon: "\uf121", IconColor: "blue", Run: func() {
-			a.toast("Outline: symbol data arrives with language servers (P6)", toastInfo)
-		}}}
-	}
-	a.openPalette("Outline", "outline", items)
+// showOutlineSidebar opens the Outline sidebar for the active tab.
+func (a *App) showOutlineSidebar() {
+	a.showSidebarView(sidebarOutline)
+	a.focus = focusExplorer
 }

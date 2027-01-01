@@ -183,6 +183,13 @@ func (a *App) menuItemsFor(id string) []menuItem {
 			{Label: "Run and Debug", Hint: "Ctrl+Shift+D", Run: cmd("sidebar.run")},
 			{Label: "Extensions", Hint: "Ctrl+Shift+X", Run: cmd("sidebar.extensions")},
 			{Label: "Apps", Run: cmd("sidebar.apps")},
+			{Label: "Outline", Run: cmd("sidebar.outline")},
+			{Label: "Language Tools", Run: cmd("sidebar.languageTools")},
+			{Label: "Language Tools: Formatters", Run: cmd("langtools.showFormatters")},
+			{Label: "Language Tools: Debug Adapters", Run: cmd("langtools.showDebugAdapters")},
+			{Label: "Restart Language Server…", Run: cmd("lsp.restartServer")},
+			{Label: "Show Language Server Log", Run: cmd("lsp.showServerLog")},
+			{Separator: true},
 			{Label: "Add App…", Run: cmd("apps.add")},
 			{Label: "Toggle Primary Side Bar", Hint: "Ctrl+B", Run: cmd("sidebar.toggle")},
 			{Label: "Toggle Secondary Side Bar", Hint: "Ctrl+Alt+B", Run: cmd("view.toggleAux")},
@@ -200,6 +207,7 @@ func (a *App) menuItemsFor(id string) []menuItem {
 	case "menu.go":
 		return []menuItem{
 			{Label: "Go to Line…", Hint: "Ctrl+G", Run: cmd("editor.goToLine")},
+			{Label: "Go to Symbol in Editor…", Run: cmd("outline.gotoSymbol")},
 			{Label: "Go to Definition", Hint: "F12", Run: cmd("editor.goToDefinition")},
 			{Label: "Find All References", Hint: "Ctrl+Shift+R", Run: cmd("editor.findReferences")},
 			{Label: "Go to Matching Bracket", Hint: "Ctrl+K M", Run: cmd("editor.goToMatchingBracket")},

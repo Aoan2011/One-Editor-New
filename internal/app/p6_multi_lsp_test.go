@@ -35,6 +35,18 @@ func TestHelperAppLSPProcess(t *testing.T) {
 	failRename := os.Getenv("OEN_APP_LSP_HELPER_FAIL_RENAME") == "1"
 	refreshInlay := os.Getenv("OEN_APP_LSP_HELPER_REFRESH_INLAY") == "1"
 	refreshInlayOnSave := os.Getenv("OEN_APP_LSP_HELPER_REFRESH_ON_SAVE") == "1"
+	symbolsMode := os.Getenv("OEN_APP_LSP_HELPER_SYMBOLS")
+	crashOn := os.Getenv("OEN_APP_LSP_HELPER_CRASH_ON")
+	crashMarker := os.Getenv("OEN_APP_LSP_HELPER_CRASH_MARKER")
+	settingsLog := os.Getenv("OEN_APP_LSP_HELPER_SETTINGS_LOG")
+	startLog := os.Getenv("OEN_APP_LSP_HELPER_START_LOG")
+	if startLog != "" {
+		f, err := os.OpenFile(startLog, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
+		if err == nil {
+			fmt.Fprintf(f, "start pid=%d\n", os.Getpid())
+			_ = f.Close()
+		}
+	}
 	refreshedInlay := false
 	lastCodeActionURI := ""
 	r := bufio.NewReader(os.Stdin)
@@ -109,6 +121,12 @@ func TestHelperAppLSPProcess(t *testing.T) {
 		if method == "exit" {
 			os.Exit(0)
 		}
+		if crashOn != "" && method == crashOn && crashMarker != "" {
+			if f, err := os.OpenFile(crashMarker, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0644); err == nil {
+				_ = f.Close()
+				os.Exit(1)
+			}
+		}
 		switch method {
 		case "initialize":
 			caps := map[string]any{
@@ -127,7 +145,8 @@ func TestHelperAppLSPProcess(t *testing.T) {
 					"codeActionKinds": []string{"quickfix", "source.organizeImports", "source.fixAll"},
 					"resolveProvider": true,
 				},
-				"inlayHintProvider": map[string]any{"resolveProvider": true},
+				"inlayHintProvider":      map[string]any{"resolveProvider": true},
+				"documentSymbolProvider": true,
 			}
 			if wsDiagnostics {
 				caps["diagnosticProvider"] = map[string]any{"workspaceDiagnostics": true, "interFileDependencies": false}
@@ -138,6 +157,10 @@ func TestHelperAppLSPProcess(t *testing.T) {
 			})
 		case "initialized", "$/cancelRequest":
 			// notifications
+		case "workspace/didChangeConfiguration":
+			if settingsLog != "" {
+				_ = os.WriteFile(settingsLog, []byte(string(m["params"])), 0644)
+			}
 		case "shutdown":
 			respond(id, nil)
 		case "textDocument/didOpen":
@@ -432,6 +455,52 @@ func TestHelperAppLSPProcess(t *testing.T) {
 		case "workspace/executeCommand":
 			_ = os.WriteFile(filepath.Join(root, "helper-cmd.txt"), []byte(name+":"+string(m["params"])), 0644)
 			respond(id, nil)
+		case "textDocument/documentSymbol":
+			if delay > 0 {
+				time.Sleep(delay)
+			}
+			uri := lsp.PathToURI(targetPath)
+			symRange := func(sl, sc, el, ec int) map[string]any {
+				return map[string]any{
+					"start": map[string]any{"line": sl, "character": sc},
+					"end":   map[string]any{"line": el, "character": ec},
+				}
+			}
+			mkSym := func(name string, kind, sl, sc, el int, children ...map[string]any) map[string]any {
+				m := map[string]any{
+					"name":           name,
+					"kind":           kind,
+					"range":          symRange(sl, sc, el, 0),
+					"selectionRange": symRange(sl, sc, sl, sc+1),
+				}
+				if len(children) > 0 {
+					m["children"] = children
+				}
+				return m
+			}
+			if symbolsMode == "flat" {
+				respond(id, []any{
+					map[string]any{"name": "main", "kind": 12, "location": map[string]any{"uri": uri, "range": symRange(6, 5, 8, 0)}},
+					map[string]any{"name": "extra", "kind": 12, "containerName": "main", "location": map[string]any{"uri": uri, "range": symRange(7, 2, 7, 8)}},
+					map[string]any{"name": "Foo", "kind": 23, "location": map[string]any{"uri": uri, "range": symRange(2, 5, 4, 0)}},
+					map[string]any{"name": "Bar", "kind": 8, "containerName": "Foo", "location": map[string]any{"uri": uri, "range": symRange(3, 2, 3, 5)}},
+					map[string]any{"name": "shared", "kind": 12, "location": map[string]any{"uri": uri, "range": symRange(10, 5, 10, 11)}},
+				})
+				break
+			}
+			if name == "s" {
+				respond(id, []any{
+					mkSym("main", 12, 6, 5, 8, mkSym("extra", 12, 7, 2, 8)),
+					mkSym("Foo", 23, 2, 5, 4),
+					mkSym("shared", 12, 10, 5, 10),
+				})
+				break
+			}
+			respond(id, []any{
+				mkSym("main", 12, 6, 5, 8),
+				mkSym("Foo", 23, 2, 5, 4, mkSym("Bar", 8, 3, 2, 3)),
+				mkSym("shared", 12, 10, 5, 10),
+			})
 		case "textDocument/inlayHint":
 			if delay > 0 {
 				time.Sleep(delay)
