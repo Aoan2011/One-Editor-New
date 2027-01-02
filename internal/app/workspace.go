@@ -318,8 +318,11 @@ func (a *App) SetWorkspaceFolders(paths []string, names []string) {
 	a.applySavedExpanded()
 	a.filesLoaded = false
 	a.treeSel, a.treeScroll = 0, 0
-	a.reloadTree()
-	a.refreshGit()
+	a.treeGen++
+	if !a.fastStartup {
+		a.reloadTree()
+		a.refreshGit()
+	}
 }
 
 // addWorkspaceFolder adds path as an additional workspace root. Duplicate
@@ -370,6 +373,7 @@ func (a *App) addWorkspaceFolder(path string) (added bool, err error) {
 		a.root = abs
 	}
 	a.setExpanded(len(a.roots)-1, "", true)
+	a.treeGen++
 	a.filesLoaded = false
 	a.reloadTree()
 	a.refreshGit()
@@ -419,6 +423,7 @@ func (a *App) removeWorkspaceFolder(i int) error {
 	if a.gitByRoot != nil {
 		delete(a.gitByRoot, removed)
 	}
+	a.treeGen++
 	a.filesLoaded = false
 	a.treeSel, a.treeScroll = 0, 0
 	a.reloadTree()
@@ -594,10 +599,13 @@ func (a *App) SetSingleFileFiles(paths []string) {
 		a.root = dir
 	}
 	a.expanded = map[string]bool{"": true}
+	a.treeGen++
 	a.filesLoaded = false
 	a.treeSel, a.treeScroll = 0, 0
-	a.reloadTree()
-	a.refreshGit()
+	if !a.fastStartup {
+		a.reloadTree()
+		a.refreshGit()
+	}
 }
 
 // workspaceSessionKey identifies the workspace for session files. Single-root

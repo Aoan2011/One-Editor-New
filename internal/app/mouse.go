@@ -231,7 +231,9 @@ func (a *App) handleMouse(mev *tcell.EventMouse) {
 		}
 		return
 	}
-	if btn&tcell.Button3 != 0 {
+	// tcell v3 maps Button2 to the right/secondary mouse button and Button3
+	// to the middle button; only the right button opens context menus.
+	if btn&tcell.Button2 != 0 {
 		a.handleRightClick(mx, my)
 		return
 	}

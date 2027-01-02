@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gdamore/tcell/v3"
 
@@ -424,10 +425,12 @@ func TestReferencesPanelNavigationAndLSPLogChannel(t *testing.T) {
 	if err := la.OpenPath(lfile); err != nil {
 		t.Fatal(err)
 	}
-	lines := la.outputStore().Channel("lsp")
-	if len(lines) == 0 {
+	if !pump(la, 10*time.Second, func() bool {
+		return len(la.outputStore().Channel("lsp")) > 0
+	}) {
 		t.Fatalf("lsp channel empty; channels=%v", la.outputStore().Channels())
 	}
+	lines := la.outputStore().Channel("lsp")
 	joined := ""
 	for _, l := range lines {
 		joined += l.Text + "\n"
@@ -465,7 +468,7 @@ func TestPluginPanelTabAndPanelContextMenu(t *testing.T) {
 	}
 	tr := a.geom.panelTabRects[idx]
 	clickAt(a, tr.X+1, tr.Y)
-	a.handleMouse(tcell.NewEventMouse(tr.X+1, tr.Y, tcell.Button3, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(tr.X+1, tr.Y, tcell.Button2, tcell.ModNone))
 	if a.menu == nil {
 		t.Fatal("right click on panel tab did not open a menu")
 	}

@@ -141,11 +141,16 @@ func TestTTTKeymapPresetBehaviour(t *testing.T) {
 	if tb.Buf.LineCount() != 4 {
 		t.Fatalf("ctrl+u changed lines: %#v", tb.Buf.Doc.Lines)
 	}
-	// Unimplemented ttt commands report a toast instead of crashing.
+	// The P7 debug command is wired and reports the missing launch
+	// configuration; unknown commands still show a warning toast rather than
+	// crashing.
 	a.runCommand("debug.startOrContinue")
-	rows := renderRows(a, 120, 30)
-	if !strings.Contains(dump(rows), "not available") {
-		t.Fatalf("expected unavailable notice\n%s", dump(rows))
+	if !strings.Contains(a.toastText, "No launch configurations") {
+		t.Fatalf("expected no-launch-configurations notice, got %q", a.toastText)
+	}
+	a.runCommand("debug.unknownCommand")
+	if !strings.Contains(a.toastText, "not available") {
+		t.Fatalf("expected unavailable notice, got %q", a.toastText)
 	}
 }
 

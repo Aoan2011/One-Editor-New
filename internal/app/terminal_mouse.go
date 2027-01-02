@@ -152,9 +152,11 @@ func (a *App) handleTerminalMouse(mx, my int, btn tcell.ButtonMask, mods tcell.M
 	case btn&tcell.Button1 != 0:
 		button = terminal.MouseLeft
 	case btn&tcell.Button2 != 0:
-		button = terminal.MouseMiddle
-	default:
+		// tcell Button2 is the right/secondary button.
 		button = terminal.MouseRight
+	default:
+		// tcell Button3 is the middle button.
+		button = terminal.MouseMiddle
 	}
 	col, row := terminalMouseCell(tt, mx, my)
 	if tt.sess.SendMouse(col, row, button, terminal.MousePress, mods) {

@@ -39,6 +39,38 @@ func TestWorkspacePath(t *testing.T) {
 	}
 }
 
+func TestLoadScopedFromMatchesLoadScopedStatus(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("OEN_CONFIG_DIR", dir)
+	writeUserSettings(t, dir, `{"theme":"midnight","tabSize":2,"lsp":{"go":"gopls"}}`)
+	root := t.TempDir()
+	writeWorkspaceSettings(t, root, `{
+		// workspace overrides
+		"theme": "daylight",
+		"lsp": {"go": "", "python": "pyright"},
+	}`)
+	base := Load()
+	got, status := LoadScopedFrom(base, root)
+	want, wantStatus := LoadScopedStatus(root)
+	if !reflect.DeepEqual(got, want) || status != wantStatus {
+		t.Fatalf("LoadScopedFrom mismatch:\n got  %+v %+v\n want %+v %+v", got, status, want, wantStatus)
+	}
+	if got.Theme != "daylight" || got.TabSize != 2 || got.LSP["python"] != "pyright" {
+		t.Fatalf("overlay not applied: theme=%q tab=%d lsp=%v", got.Theme, got.TabSize, got.LSP)
+	}
+	if _, exists := got.LSP["go"]; exists {
+		t.Fatalf("empty workspace lsp value should delete inherited key: %v", got.LSP)
+	}
+	// Empty root and missing workspace file return the base untouched.
+	if same, st := LoadScopedFrom(base, ""); !reflect.DeepEqual(same, base) || st.Exists || st.Corrupt {
+		t.Fatalf("empty root = %+v %+v", same, st)
+	}
+	empty := t.TempDir()
+	if same, st := LoadScopedFrom(base, empty); !reflect.DeepEqual(same, base) || st.Exists || st.Path == "" {
+		t.Fatalf("missing workspace = %+v %+v", same, st)
+	}
+}
+
 func TestLoadScopedMergesPartialOverlay(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("OEN_CONFIG_DIR", dir)

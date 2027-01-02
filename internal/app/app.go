@@ -184,6 +184,9 @@ type App struct {
 	expanded       map[string]bool
 	files          []string
 	filesLoaded    bool
+	// treeGen increments whenever the workspace roots or single-file set
+	// changes, so a deferred tree snapshot computed for old roots is discarded.
+	treeGen uint64
 	// Multi-root Explorer extras: workspace-wide file list, per-root trees,
 	// display toggles, inline filter and tree display options.
 	workspaceFiles    []fileEntry
@@ -349,7 +352,17 @@ type App struct {
 
 	// Plugin host (P1 plugin kernel) and the shared Output panel store.
 	plugins *plugin.Manager
-	outputs *plugin.OutputStore
+
+	// Startup pipeline: SyntaxProgress splash/HUD and deferred heavy boot
+	// tasks (tree scan, SCM, plugins) used by FastStartup.
+	startup           *StartupProgress
+	fastStartup       bool
+	deferredStarted   bool
+	restoredPanelDone bool
+	startupReadyToast bool
+	firstFrameDrawn   bool
+	firstFrameShown   bool
+	outputs           *plugin.OutputStore
 
 	// Editor groups (splits). tabs/active mirror groups[activeGroup].
 	groups      []*Group
@@ -568,6 +581,12 @@ type Options struct {
 	// SettingsNotice is shown as a warning toast on startup (for example when
 	// settings.json was corrupt and got backed up).
 	SettingsNotice string
+	// Startup receives startup-stage progress updates for the splash screen.
+	Startup *StartupProgress
+	// FastStartup defers workspace scanning, SCM commands, plugin discovery
+	// and panel restoration until after the first editor frame, so the
+	// syntax-highlighted buffer paints immediately.
+	FastStartup bool
 }
 
 // New builds an App for root (absolute path). The screen may be nil for
@@ -623,16 +642,41 @@ func NewWithOptions(scr *term.Screen, cfg config.Settings, root string, opts Opt
 	if a.panelDock != "right" {
 		a.panelDock = "bottom"
 	}
+	fast := opts.FastStartup || opts.Startup != nil
+	a.startup = opts.Startup
+	a.fastStartup = fast
+	if a.startup != nil {
+		a.startup.Start("theme")
+		a.startup.Done("theme")
+	}
+	// Visual priority: build the grammar registry first so the very first
+	// editor frame already renders syntax-highlighted text.
+	if a.startup != nil {
+		a.startup.Start("syntax")
+	}
 	a.syntaxReg = a.buildSyntaxRegistry()
+	if a.startup != nil {
+		a.startup.Done("syntax")
+		a.startup.Start("state")
+	}
 	a.loadState()
 	a.keyres = a.loadKeymap()
+	if a.startup != nil {
+		a.startup.Done("state")
+	}
 	if opts.SettingsNotice != "" {
 		a.toastAsync(opts.SettingsNotice)
 	}
-	a.initPlugins(opts)
-	a.applyRestoredPanel()
-	a.reloadTree()
-	a.refreshGit()
+	if fast {
+		// Create the manager object (cheap) but defer Refresh, tree walk and
+		// git history to the deferred startup phase after the first frame.
+		a.plugins = a.newPluginManager(opts)
+	} else {
+		a.initPlugins(opts)
+		a.applyRestoredPanel()
+		a.reloadTree()
+		a.refreshGit()
+	}
 	return a
 }
 
@@ -663,8 +707,12 @@ func (a *App) Run() error {
 	defer a.ClosePlugins()
 	defer a.closeAllTerminalSessions()
 	defer a.saveSession()
+	a.deferredStarted = false
 	for !a.quit {
 		a.draw()
+		if a.fastStartup && !a.deferredStarted {
+			a.startDeferredStartup()
+		}
 		var timer <-chan time.Time
 		if a.needsTimer() {
 			timer = time.After(120 * time.Millisecond)
@@ -685,7 +733,7 @@ func (a *App) Run() error {
 }
 
 func (a *App) needsTimer() bool {
-	return a.toastText != "" || a.comp != nil || a.hover != nil || a.mouseHover != nil || a.sigHelp != nil || a.locPicker != nil || a.palette != nil || a.findBar != nil || a.tabAutoPending || a.searchView.debouncePending || len(a.gitDiffPending) > 0
+	return a.toastText != "" || a.comp != nil || a.hover != nil || a.mouseHover != nil || a.sigHelp != nil || a.locPicker != nil || a.palette != nil || a.findBar != nil || a.tabAutoPending || a.searchView.debouncePending || len(a.gitDiffPending) > 0 || (a.startup != nil && a.startup.BackgroundPending() > 0)
 }
 
 // tick expires transient state and asks the LSP layer for pending work.
@@ -708,9 +756,16 @@ func (a *App) tick() {
 	a.flushPendingGitDiff(now)
 	a.tickMouseHover(now)
 	a.tickHoverExpiry(now)
+	if a.startup != nil && a.startup.BackgroundPending() > 0 {
+		a.startup.Tick()
+	}
 }
 
 func (a *App) draw() {
+	if !a.firstFrameDrawn {
+		a.firstFrameDrawn = true
+		TraceStartup("first-frame-draw-start")
+	}
 	w, h := a.scr.Size()
 	if a.w != w || a.h != h {
 		a.w, a.h = w, h
@@ -721,6 +776,10 @@ func (a *App) draw() {
 	a.positionCursor()
 	a.scr.Show()
 	a.flushPreviewGraphics()
+	if a.firstFrameDrawn && !a.firstFrameShown {
+		a.firstFrameShown = true
+		TraceStartup("first-frame-shown")
+	}
 }
 
 // positionCursor shows the terminal cursor on the editor caret, or hides it
@@ -1278,8 +1337,15 @@ func (a *App) rootGit(root string) *rootGitState {
 
 // refreshGitAsync runs the git commands off the UI goroutine.
 func (a *App) refreshGitAsync() {
+	a.refreshGitAsyncDone(nil)
+}
+
+func (a *App) refreshGitAsyncDone(done func()) {
 	roots := a.workspaceRoots()
 	if len(roots) == 0 || a.root == "" || !scm.AnyAvailable(a.cfg.SCM.Providers) {
+		if done != nil {
+			done()
+		}
 		return
 	}
 	prevs := make(map[string]*rootGitState, len(roots))
@@ -1322,6 +1388,9 @@ func (a *App) refreshGitAsync() {
 				for _, t := range a.tabs {
 					a.updateGitDiff(t)
 				}
+			}
+			if done != nil {
+				done()
 			}
 		})
 	}()

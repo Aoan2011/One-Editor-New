@@ -300,6 +300,31 @@ func (a *App) reloadTree() {
 	a.refreshTree()
 }
 
+// rebuildTreeRows flattens the cached per-root trees without touching the
+// filesystem. It is used after expansion/filter changes when the tree snapshot
+// is already complete (notably fast startup).
+func (a *App) rebuildTreeRows() {
+	if len(a.rootsTree) == 0 {
+		a.tree = nil
+		return
+	}
+	if a.treeFilter != "" {
+		a.rebuildFilteredTree()
+	} else if a.singleFileWindow {
+		a.tree = flattenTree(a.rootsTree[0], a.expanded, a.expandedKey, false)
+	} else {
+		multi := len(a.workspaceRoots()) > 1
+		var rows []TreeRow
+		for _, node := range a.rootsTree {
+			rows = append(rows, flattenTree(node, a.expanded, a.expandedKey, multi)...)
+		}
+		a.tree = rows
+	}
+	if a.treeSel >= len(a.tree) {
+		a.treeSel = max(0, len(a.tree)-1)
+	}
+}
+
 // revealInTree expands ancestors of abs and selects it.
 func (a *App) revealInTree(abs string) {
 	idx, rel, ok := a.rootForPath(abs)
@@ -307,7 +332,9 @@ func (a *App) revealInTree(abs string) {
 		return
 	}
 	if rel == "." || rel == "" {
-		a.selectTreeRow(idx, "")
+		if !a.fastStartup || a.filesLoaded {
+			a.selectTreeRow(idx, "")
+		}
 		return
 	}
 	parts := strings.Split(rel, "/")
@@ -315,7 +342,16 @@ func (a *App) revealInTree(abs string) {
 	for i := 1; i < len(parts); i++ {
 		a.setExpanded(idx, strings.Join(parts[:i], "/"), true)
 	}
-	a.refreshTree()
+	if a.fastStartup && !a.filesLoaded {
+		// The deferred snapshot will honour the expanded map when it lands;
+		// never trigger a synchronous workspace walk on the startup path.
+		return
+	}
+	if a.fastStartup && len(a.rootsTree) > 0 {
+		a.rebuildTreeRows()
+	} else {
+		a.refreshTree()
+	}
 	a.selectTreeRow(idx, rel)
 }
 

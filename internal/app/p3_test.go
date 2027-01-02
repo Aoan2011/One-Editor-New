@@ -169,7 +169,7 @@ func TestExplorerCRUDAndContextMenu(t *testing.T) {
 	// Find the row rect for README.md (treeRowRects are indexed from treeScroll).
 	ri := rowIdx - a.treeScroll
 	rr := a.geom.treeRowRects[ri]
-	a.handleMouse(tcell.NewEventMouse(rr.X+3, rr.Y, tcell.Button3, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(rr.X+3, rr.Y, tcell.Button2, tcell.ModNone))
 	if a.menu == nil || a.menu.Title != "README.md" {
 		t.Fatalf("explorer context menu = %+v", a.menu)
 	}
@@ -188,7 +188,7 @@ func TestExplorerCRUDAndContextMenu(t *testing.T) {
 	a.treeSel = 0
 	renderRows(a, 150, 42)
 	rr = a.geom.treeRowRects[0]
-	a.handleMouse(tcell.NewEventMouse(rr.X+3, rr.Y, tcell.Button3, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(rr.X+3, rr.Y, tcell.Button2, tcell.ModNone))
 	if a.menu == nil {
 		t.Fatal("root context menu did not open")
 	}

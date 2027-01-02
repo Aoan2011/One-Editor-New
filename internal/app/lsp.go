@@ -270,22 +270,35 @@ func (a *App) lspOpen(t *Tab) {
 		}
 		bin := parts[0]
 		label := lspServerLabel(lang, spec.ID)
-		if _, err := exec.LookPath(bin); err != nil {
-			a.notifyMissingLSPServer(lang, spec, label, bin, err)
-			a.lspMgr.failedKeys[key] = true
-			if spec.Primary {
-				a.lspMgr.failed[lang] = true
-			}
-			continue
-		}
+		// Binary lookup (LookPath) scans PATH and can take hundreds of
+		// milliseconds on Windows; keep it off the UI goroutine so opening the
+		// first file/displaying the first frame never blocks on LSP discovery.
 		a.lspMgr.startingKeys[key] = true
 		if spec.Primary {
 			a.lspMgr.starting[lang] = true
 		}
 		args := append([]string(nil), parts[1:]...)
-		go func(spec config.LSPServerConfig, key, label string, bin string, args []string) {
+		effectiveSettings := a.effectiveLSPSettings(spec)
+		initOptions := a.effectiveLSPInitializationOptions(spec, lang)
+		go func(spec config.LSPServerConfig, key, label string, bin string, args []string, effectiveSettings, initOptions any) {
 			ownsEdits := spec.Primary
 			serverID := spec.ID
+			resolved, lookErr := exec.LookPath(bin)
+			if lookErr != nil {
+				a.Post(func() {
+					a.lspMgr.ensure()
+					delete(a.lspMgr.startingKeys, key)
+					if ownsEdits {
+						delete(a.lspMgr.starting, lang)
+					}
+					a.lspMgr.failedKeys[key] = true
+					if ownsEdits {
+						a.lspMgr.failed[lang] = true
+					}
+					a.notifyMissingLSPServer(lang, spec, label, bin, lookErr)
+				})
+				return
+			}
 			hooks := lsp.Hooks{
 				OnDiagnostics: func(path string, diags []lsp.Diagnostic) {
 					a.Post(func() { a.applyServerDiagnostics(key, path, diags) })
@@ -350,15 +363,14 @@ func (a *App) lspOpen(t *Tab) {
 					a.Post(func() { a.handleLSPServerExit(lang, serverID, key, label, exitErr) })
 				},
 			}
-			effectiveSettings := a.effectiveLSPSettings(spec)
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			cl, err := lsp.StartWithOptions(ctx, lsp.StartOptions{
-				Command:               bin,
+				Command:               resolved,
 				Args:                  args,
 				Root:                  root,
 				Hooks:                 hooks,
 				Env:                   spec.Env,
-				InitializationOptions: a.effectiveLSPInitializationOptions(spec, lang),
+				InitializationOptions: initOptions,
 				Settings:              effectiveSettings,
 			})
 			cancel()
@@ -406,7 +418,7 @@ func (a *App) lspOpen(t *Tab) {
 					a.requestWorkspaceDiagnostics(key, cl)
 				}
 			})
-		}(spec, key, label, bin, args)
+		}(spec, key, label, bin, args, effectiveSettings, initOptions)
 	}
 }
 

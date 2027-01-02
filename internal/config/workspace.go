@@ -170,7 +170,13 @@ func LoadScoped(root string) Settings {
 // Malformed JSONC or read errors in the workspace file never fail the load:
 // the user settings are returned and the problem is reported in the status.
 func LoadScopedStatus(root string) (Settings, WorkspaceStatus) {
-	base := Load()
+	return LoadScopedFrom(Load(), root)
+}
+
+// LoadScopedFrom applies the workspace overlay at root on top of an already
+// loaded user configuration. Startup uses this to avoid reading and parsing
+// settings.json twice.
+func LoadScopedFrom(base Settings, root string) (Settings, WorkspaceStatus) {
 	if root == "" {
 		return base, WorkspaceStatus{}
 	}

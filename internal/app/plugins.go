@@ -14,10 +14,17 @@ import (
 // from the user config dir, the workspace (when trusted) and an optional
 // builtin filesystem; pending permission approvals are surfaced as a modal.
 func (a *App) initPlugins(opts Options) {
+	a.plugins = a.newPluginManager(opts)
+	a.plugins.Refresh()
+}
+
+// newPluginManager constructs the manager without discovery/loading; callers
+// run Refresh on the UI goroutine during synchronous or deferred startup.
+func (a *App) newPluginManager(opts Options) *plugin.Manager {
 	if a.outputs == nil {
 		a.outputs = plugin.NewOutputStore(5000)
 	}
-	m := plugin.NewManager(plugin.ManagerOptions{
+	return plugin.NewManager(plugin.ManagerOptions{
 		ConfigDir:      theme.Dir(),
 		Workspace:      a.root,
 		SystemDir:      opts.SystemDir,
@@ -28,8 +35,6 @@ func (a *App) initPlugins(opts Options) {
 		ExecuteCommand: a.executeCommandByID,
 		Output:         a.outputs,
 	})
-	a.plugins = m
-	m.Refresh()
 }
 
 // pluginNotify turns manager notifications into editor toasts.

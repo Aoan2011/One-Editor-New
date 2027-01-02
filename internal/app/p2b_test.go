@@ -257,7 +257,7 @@ func TestContextMenusTabAndEditor(t *testing.T) {
 		t.Fatalf("tab rects = %d", len(a.geom.tabRects))
 	}
 	r := a.geom.tabRects[0]
-	a.handleMouse(tcell.NewEventMouse(r.X+r.W/2, r.Y, tcell.Button3, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(r.X+r.W/2, r.Y, tcell.Button2, tcell.ModNone))
 	if a.menu == nil {
 		t.Fatal("right click on tab should open the context menu")
 	}
@@ -301,7 +301,7 @@ func TestContextMenusTabAndEditor(t *testing.T) {
 	// Mouse click on a menu row runs that item (Close Tab).
 	renderRows(a, 120, 34)
 	r = a.geom.tabRects[1]
-	a.handleMouse(tcell.NewEventMouse(r.X+r.W/2, r.Y, tcell.Button3, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(r.X+r.W/2, r.Y, tcell.Button2, tcell.ModNone))
 	if a.menu == nil {
 		t.Fatal("menu did not reopen")
 	}
@@ -324,7 +324,7 @@ func TestContextMenusTabAndEditor(t *testing.T) {
 	renderRows(a, 120, 34)
 	ex := a.geom.editorX + a.geom.gutterW + 3
 	ey := a.geom.editorY + 1
-	a.handleMouse(tcell.NewEventMouse(ex, ey, tcell.Button3, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(ex, ey, tcell.Button2, tcell.ModNone))
 	if a.menu == nil {
 		t.Fatal("editor context menu did not open")
 	}
@@ -345,7 +345,7 @@ func TestContextMenusTabAndEditor(t *testing.T) {
 		t.Fatal("Escape should dismiss the menu")
 	}
 	// Clicking outside dismisses it too.
-	a.handleMouse(tcell.NewEventMouse(ex, ey, tcell.Button3, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(ex, ey, tcell.Button2, tcell.ModNone))
 	a.handleMouse(tcell.NewEventMouse(1, a.h-1, tcell.Button1, tcell.ModNone))
 	if a.menu != nil {
 		t.Fatal("outside click should dismiss the menu")

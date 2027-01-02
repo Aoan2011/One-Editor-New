@@ -1392,7 +1392,7 @@ func (a *App) handleChangesMouse(mx, my int, btn tcell.ButtonMask) {
 			mx == a.lastClickX && my == a.lastClickY
 		a.sideSel = idx
 		a.lastClick, a.lastClickX, a.lastClickY = a.now(), mx, my
-		if btn&tcell.Button3 != 0 {
+		if btn&tcell.Button2 != 0 {
 			a.openChangeRowMenu(row, mx, my)
 			return
 		}

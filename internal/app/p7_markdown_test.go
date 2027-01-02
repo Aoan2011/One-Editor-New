@@ -319,7 +319,7 @@ func TestMarkdownPreviewMouseContextAndWheel(t *testing.T) {
 	// source caret.
 	tb.Buf.MoveTo(2, 3, false)
 	srcLine, srcCol := tb.Buf.Cursor.Line, tb.Buf.Cursor.Col
-	a.handleMouse(tcell.NewEventMouse(r.X+6, r.Y+2, tcell.Button3, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(r.X+6, r.Y+2, tcell.Button2, tcell.ModNone))
 	if a.menu == nil {
 		t.Fatal("right click did not open context menu")
 	}
@@ -388,7 +388,7 @@ func TestStatusBarLineEndingPaletteMenuAndSave(t *testing.T) {
 
 	// Right-click status EOL opens the line-ending menu with radio choices.
 	er := a.geom.statusEOLRect
-	a.handleMouse(tcell.NewEventMouse(er.X+1, er.Y, tcell.Button3, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(er.X+1, er.Y, tcell.Button2, tcell.ModNone))
 	if a.menu == nil || a.menu.Title != "Line Endings" {
 		t.Fatalf("EOL right-click menu = %+v", a.menu)
 	}
@@ -474,7 +474,7 @@ func TestStatusBarLineEndingPaletteMenuAndSave(t *testing.T) {
 	// Language / indentation status menu entries open the same palette.
 	renderRows(a, 120, 30)
 	lr := a.geom.statusLangRect
-	a.handleMouse(tcell.NewEventMouse(lr.X+1, lr.Y, tcell.Button3, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(lr.X+1, lr.Y, tcell.Button2, tcell.ModNone))
 	if a.menu == nil || a.menu.Title != "Language" {
 		t.Fatalf("language menu = %+v", a.menu)
 	}

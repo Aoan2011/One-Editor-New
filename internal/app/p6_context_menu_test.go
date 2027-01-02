@@ -23,7 +23,7 @@ func TestEditorContextMenuLSPActionsCaretPlacementAndSubmenus(t *testing.T) {
 
 	// Right-click on line 3, column 4 places the caret there before opening.
 	x, y := a.bufferScreenPos(tab, core.Pos{Line: 3, Col: 4})
-	a.handleMouse(tcell.NewEventMouse(x, y, tcell.Button3, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(x, y, tcell.Button2, tcell.ModNone))
 	if a.menu == nil {
 		t.Fatal("editor context menu did not open")
 	}
@@ -123,14 +123,14 @@ func TestEditorContextMenuLSPActionsCaretPlacementAndSubmenus(t *testing.T) {
 	}
 	_ = renderCanvas(a, 120, 34)
 	sx, sy := a.bufferScreenPos(tab, core.Pos{Line: 3, Col: 5})
-	a.handleMouse(tcell.NewEventMouse(sx, sy, tcell.Button3, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(sx, sy, tcell.Button2, tcell.ModNone))
 	if !tab.Buf.HasSelection() {
 		t.Fatal("right-click inside selection collapsed it")
 	}
 	a.handleKey(key(tcell.KeyEscape, 0))
 	_ = renderCanvas(a, 120, 34)
 	ox, oy := a.bufferScreenPos(tab, core.Pos{Line: 0, Col: 0})
-	a.handleMouse(tcell.NewEventMouse(ox, oy, tcell.Button3, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(ox, oy, tcell.Button2, tcell.ModNone))
 	if tab.Buf.HasSelection() {
 		t.Fatal("right-click outside selection should collapse it")
 	}

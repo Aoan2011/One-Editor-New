@@ -74,7 +74,7 @@ func TestLanguageToolsCatalogSidebarDetectionAndSettings(t *testing.T) {
 		t.Fatal("no Language Tools row hit rects")
 	}
 	r0 := a.geom.sideRowRects[0]
-	a.handleMouse(tcell.NewEventMouse(r0.X+4, r0.Y, tcell.Button3, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(r0.X+4, r0.Y, tcell.Button2, tcell.ModNone))
 	if a.menu == nil {
 		t.Fatal("Language Tools row context menu did not open")
 	}
@@ -166,7 +166,7 @@ func TestLanguageToolsCatalogSidebarDetectionAndSettings(t *testing.T) {
 	a.showLanguageTools(langToolsModeFormatters)
 	renderCanvas(a, 120, 34)
 	r0 = a.geom.sideRowRects[0]
-	a.handleMouse(tcell.NewEventMouse(r0.X+4, r0.Y, tcell.Button3, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(r0.X+4, r0.Y, tcell.Button2, tcell.ModNone))
 	if a.menu == nil || !strings.Contains(a.menu.Title, "Language Tools") {
 		t.Fatalf("formatter row menu = %+v", a.menu)
 	}
@@ -292,7 +292,7 @@ func TestLSPCrashRecoveryRestartAndNotifications(t *testing.T) {
 }
 
 func TestMissingLSPServerNotification(t *testing.T) {
-	a, root := newTestApp(t)
+	_, root := newTestApp(t)
 	cfg := config.Default()
 	cfg.LSP = map[string]string{"go": "oen-definitely-missing-lsp-binary"}
 	cfg.LSPServers = nil
@@ -301,7 +301,7 @@ func TestMissingLSPServerNotification(t *testing.T) {
 	if err := b.OpenPath(filepath.Join(root, "main.go")); err != nil {
 		t.Fatal(err)
 	}
-	if !pump(a, 5*time.Second, func() bool {
+	if !pump(b, 5*time.Second, func() bool {
 		return strings.Contains(b.toastText, "not found") && strings.Contains(b.toastText, "Language Tools")
 	}) {
 		t.Fatalf("missing server toast = %q", b.toastText)
@@ -455,7 +455,7 @@ func TestOutlineMultiServerMergeClickFoldPaletteContextMenu(t *testing.T) {
 	// Outline row right-click menu.
 	renderCanvas(a, 130, 34)
 	rect = a.geom.sideRowRects[mainRow]
-	a.handleMouse(tcell.NewEventMouse(rect.X+10, rect.Y, tcell.Button3, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(rect.X+10, rect.Y, tcell.Button2, tcell.ModNone))
 	if a.menu == nil || !strings.HasPrefix(a.menu.Title, "Outline") {
 		t.Fatalf("outline row menu = %+v", a.menu)
 	}
@@ -476,7 +476,7 @@ func TestOutlineMultiServerMergeClickFoldPaletteContextMenu(t *testing.T) {
 	if a.geom.statusLSPRect.W <= 0 {
 		t.Fatal("status LSP rect is empty with running servers")
 	}
-	click := tcell.NewEventMouse(a.geom.statusLSPRect.X+1, a.geom.statusLSPRect.Y, tcell.Button3, tcell.ModNone)
+	click := tcell.NewEventMouse(a.geom.statusLSPRect.X+1, a.geom.statusLSPRect.Y, tcell.Button2, tcell.ModNone)
 	a.handleMouse(click)
 	if a.menu == nil || a.menu.Title != "LSP" {
 		t.Fatalf("status LSP menu = %+v", a.menu)
@@ -494,12 +494,12 @@ func TestOutlineMultiServerMergeClickFoldPaletteContextMenu(t *testing.T) {
 	}
 	a.handleKey(key(tcell.KeyEscape, 0))
 	// Status language and indentation menus exist too.
-	a.handleMouse(tcell.NewEventMouse(a.geom.statusLangRect.X+1, a.geom.statusLangRect.Y, tcell.Button3, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(a.geom.statusLangRect.X+1, a.geom.statusLangRect.Y, tcell.Button2, tcell.ModNone))
 	if a.menu == nil || a.menu.Title != "Language" {
 		t.Fatalf("status language menu = %+v", a.menu)
 	}
 	a.handleKey(key(tcell.KeyEscape, 0))
-	a.handleMouse(tcell.NewEventMouse(a.geom.statusIndentRect.X+1, a.geom.statusIndentRect.Y, tcell.Button3, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(a.geom.statusIndentRect.X+1, a.geom.statusIndentRect.Y, tcell.Button2, tcell.ModNone))
 	if a.menu == nil || a.menu.Title != "Indentation" {
 		t.Fatalf("status indentation menu = %+v", a.menu)
 	}
@@ -507,7 +507,7 @@ func TestOutlineMultiServerMergeClickFoldPaletteContextMenu(t *testing.T) {
 	// Outline pane background right-click menu.
 	renderCanvas(a, 130, 34)
 	sb := a.geom.sidebar
-	a.handleMouse(tcell.NewEventMouse(sb.X+2, sb.Y, tcell.Button3, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(sb.X+2, sb.Y, tcell.Button2, tcell.ModNone))
 	if a.menu == nil || a.menu.Title != "Outline" {
 		t.Fatalf("outline pane menu = %+v", a.menu)
 	}

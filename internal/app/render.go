@@ -584,6 +584,17 @@ func (a *App) drawStatusline(c *ui.Canvas) {
 			x++
 		}
 	}
+	// Deferred startup pill: spinner + active task + completed/total count.
+	if a.startup != nil {
+		if text, _, pending := a.startup.HUD(); pending {
+			pill := " " + a.startup.Spin() + " " + text + " "
+			pw := ui.Width(pill)
+			if x+pw < c.W-30 {
+				x = c.Put(x, y, pw, pill, th.StatusBranch.Background(th.Mantle))
+				x++
+			}
+		}
+	}
 
 	t := a.ActiveTab()
 	if t != nil && t.Term != nil && x < c.W-20 {

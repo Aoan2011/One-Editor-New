@@ -269,7 +269,7 @@ func TestAppsSidebarAddRunFocusRemoveAndPersistence(t *testing.T) {
 	// Right-click row menu removes the app; running terminals stay open.
 	renderRows(a, 140, 40)
 	row := a.geom.sideRowRects[0]
-	a.handleMouse(tcell.NewEventMouse(row.X+2, row.Y, tcell.Button3, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(row.X+2, row.Y, tcell.Button2, tcell.ModNone))
 	if a.menu == nil {
 		t.Fatal("apps row right click did not open a menu")
 	}
@@ -419,7 +419,7 @@ func TestAppsPlaceholdersCwdPanelLocationAndOpenWith(t *testing.T) {
 	tr := a.geom.treeRowRects[rowIdx]
 	// Expand the tree scroll if needed: the row rect list starts at the
 	// visible scroll window; main.go is near the top of the fixture tree.
-	a.handleMouse(tcell.NewEventMouse(tr.X+2, tr.Y, tcell.Button3, tcell.ModNone))
+	a.handleMouse(tcell.NewEventMouse(tr.X+2, tr.Y, tcell.Button2, tcell.ModNone))
 	if a.menu == nil {
 		t.Fatal("explorer context menu did not open")
 	}
@@ -492,7 +492,7 @@ func TestAppsPlaceholdersCwdPanelLocationAndOpenWith(t *testing.T) {
 	}
 	if folderRow >= 0 && folderRow < len(a.geom.treeRowRects) {
 		fr := a.geom.treeRowRects[folderRow]
-		a.handleMouse(tcell.NewEventMouse(fr.X+2, fr.Y, tcell.Button3, tcell.ModNone))
+		a.handleMouse(tcell.NewEventMouse(fr.X+2, fr.Y, tcell.Button2, tcell.ModNone))
 		if a.menu != nil {
 			for i, it := range a.menu.Items {
 				if it.Label == "Open with" {

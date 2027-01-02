@@ -23,6 +23,7 @@ func usage() {
 }
 
 func main() {
+	app.TraceStartup("main-enter")
 	cwd, err := os.Getwd()
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "oen:", err)
@@ -46,13 +47,16 @@ func main() {
 	cfg, settingsStatus := config.LoadWithStatus()
 	// Workspace settings (.oen/settings.json) override user settings for the
 	// keys they define. Multi-root workspaces scope them to the first folder.
+	// Apply the overlay on top of the already parsed user settings instead of
+	// reading settings.json a second time on the startup path.
 	scopedRoot := cwd
 	if len(spec.Folders) > 0 {
 		scopedRoot = spec.Folders[0].Path
 	} else if len(spec.Files) > 0 {
 		scopedRoot = filepath.Dir(spec.Files[0].Path)
 	}
-	cfg = config.LoadScoped(scopedRoot)
+	cfg, _ = config.LoadScopedFrom(cfg, scopedRoot)
+	app.TraceStartup("config-loaded")
 	notice := ""
 	if settingsStatus.Corrupt {
 		notice = "settings.json is invalid — backed up to " + filepath.Base(settingsStatus.Backup) + "; using defaults"
@@ -74,8 +78,20 @@ func main() {
 		os.Exit(1)
 	}
 	defer scr.Close()
+	app.TraceStartup("term-open")
 
-	a := app.NewWithOptions(scr, cfg, root, app.Options{SafeMode: spec.SafeMode, SettingsNotice: notice})
+	// Direct single-file opens skip the full-screen splash so the highlighted
+	// editor is the very first thing painted. StartupProgress still tracks the
+	// deferred background work and surfaces it as the status-bar progress pill.
+	progressScreen := scr
+	if singleFileMode {
+		progressScreen = nil
+	}
+	progress := app.NewStartupProgress(progressScreen, cfg, root)
+	app.TraceStartup("progress-init")
+	a := app.NewWithOptions(scr, cfg, root, app.Options{SafeMode: spec.SafeMode, SettingsNotice: notice, FastStartup: true, Startup: progress})
+	app.TraceStartup("app-constructed")
+	progress.Start("workspace")
 	if spec.WorkspaceFile != "" {
 		if err := a.OpenWorkspaceFile(spec.WorkspaceFile); err != nil {
 			fmt.Fprintln(os.Stderr, "oen:", err)
@@ -119,6 +135,9 @@ func main() {
 			}
 		}
 	}
+	progress.Done("workspace")
+	progress.ReleaseScreen()
+	app.TraceStartup("workspace-ready")
 	if err := a.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, "oen:", err)
 		os.Exit(1)
