@@ -1,6 +1,6 @@
 # one-editor-new 产品与开发计划（plan.md）
 
-> 更新日期：2027-01-01 ｜ 阶段：v0.2 插件优先（P0 原型 + P1 插件内核 + P2–P6 已完成；P7 DAP 调试器首批进行中：Run & Debug 侧栏/launch.json/DAP 客户端/适配器目录；同时修复指针悬停自动消失并新增右键菜单，P8 排入毛玻璃/模糊 UI 议程）｜ 功能目标：**与 ttt 一比一对齐**（§12）
+> 更新日期：2027-01-01 ｜ 阶段：v0.2 插件优先（P0 原型 + P1 插件内核 + P2–P6 已完成；P7 DAP 调试器首批进行中：Run & Debug 侧栏/launch.json/DAP 客户端/适配器目录；修复指针悬停自动消失、右键菜单改用真实右键键位并完成冷启动性能/启动进度界面优化，冷启动到主界面预算 ≤500ms；P8 排入毛玻璃/模糊 UI 议程）｜ 功能目标：**与 ttt 一比一对齐**（§12）
 > 仓库：`F:/one-editor-new` ｜ 远程：`origin` → `https://github.com/Aoan2011/One-Editor-New`（默认分支 `main`）｜ 技术栈：Go 1.26 + tcell v3 ｜ 二进制：`bin/oen`
 > 交互与视觉基调：**VS Code 式交互 + LazyVim 式视觉 + ttt 功能全集一比一对齐**
 
@@ -1818,6 +1818,28 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   余项：断点 T8-05、Restart/Detach/多线程 T8-06、Call Stack/Variables/Watch/Evaluate UI T8-07..T8-09、Disassembly/
   Registers/Flags T8-10、浮动工具栏 T8-11、集成终端 console T8-12、调试持久化 T8-13；Configure 图形表单与真实 Delve
   集成测试待后续批次。
+- **冷启动性能、启动进度界面与真实右键修复（2027-01-01 追加）**：
+  * 右键键位修复：tcell v3 中 `Button2` 是右键/次键、`Button3` 是中键；`mouse.go` 编辑器/全局右键、
+    `changes.go` 变更行右键统一改为 `Button2`，`mouse.go` 忽略中键；`terminal_mouse.go` SGR 转发改为
+    `Button1→MouseLeft`、`Button2→MouseRight`、`Button3→MouseMiddle`；7 个既有测试 Button3→Button2，
+    新增 `TestRightClickUsesSecondaryButtonNotMiddle`（中键不弹菜单、右键弹编辑器/Hover 菜单）。
+  * 启动快路径：`NewWithOptions` 在 `FastStartup`/`Startup` 下同步优先构建语法注册表（`buildSyntaxRegistry`），
+    使首个编辑帧即带语法高亮；`loadState`/`loadKeymap` 之后不再同步执行插件 Refresh、面板恢复、工作区树扫描与
+    Git/SCM 刷新。`Options.FastStartup` 将工作区树索引（`startup_bg.go` 快照 goroutine + UI 应用）、SCM 状态
+    （`refreshGitAsyncDone`）与插件/面板（UI Post 队列）延迟到首帧后，状态栏显示后台进度胶囊。
+  * 消除启动与开文件同步阻塞：`explorer.go` 新增 `rebuildTreeRows` 无磁盘扁平化；`revealInTree` 在快启动且树
+    尚未加载时只记录展开状态不触发同步 walk，在快照已加载后也只重构行；`lsp.go` 将 `exec.LookPath` 移入
+    工作 goroutine（Windows PATH 扫描可达数百 ms），缺失服务器通知/失败状态回到 UI 队列；`config.LoadScopedFrom`
+    复用已加载 Settings，`cmd/oen` 不再重复解析 settings.json；`StartupProgress` 全屏启动进度（Logo/渐变/圆角阶段
+    卡片：Syntax highlighting 优先标记、主题、状态、工作区，及后台 explorer/SCM/plugins、耗时、渐变进度条、
+    syntax-first 提示）重绘按 25ms 节流，单文件直开跳过全屏 splash 以尽快呈现主界面，工作区启动保留 splash 与
+    状态栏 HUD；`OEN_STARTUP_TRACE` 可选输出启动里程碑（不设置时零开销）。
+  * 验收与实测：新增 `p8_startup_test.go` 覆盖右键/中键判别、启动阶段与 HUD 渲染、FastStartup 语法优先与延迟
+    树/插件/SCM、`OpenPath` 不触发同步 walk、缺失 LSP 不阻塞打开、`LoadScopedFrom` 等价性，以及
+    `TestColdStartupSingleFileFirstFrameBudget`（headless 单文件首帧 <500ms）；真实 TUI trace（release 构建
+    `bin/oen.exe cmd/oen/main.go`，5 次采样）main→first-frame-shown 为 111–187ms（中位数约 138ms），进程启动
+    到 main 约 103–147ms，合计约 214–334ms <500ms；旧版同步树/SCM/插件/LSP 查找导致的约 3s 冷启动已消除。
+    Windows 发布构建应使用 `make build`/`-ldflags="-s -w"`（去符号后进程加载显著更快）。
 
 ### P8 主题、外观、欢迎页、帮助与更新（T9）
 
@@ -1879,7 +1901,7 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
 - **架构守卫**：AST 导入测试强制 §2.1 依赖禁令与"workbench 不导入具体功能包"。
 - **渲染快照**：`ui.Canvas` 帧文本/样式断言覆盖工作台各区域与浮层；保留 `OEN_DUMP=1` 目测工具。
 - **集成测试（可选依赖自动 Skip）**：`gopls`、`git`、`rg`、PTY；AI 用假提供者；不依赖网络。
-- **性能基准**：冷启动、按键延迟、万行文件滚动/高亮、搜索取消、终端吞吐、插件懒激活；P10 发布门禁起强制通过。
+- **性能基准**：冷启动（到首个可交互/语法高亮主界面帧的预算 ≤500ms，单文件直开与工作区启动均纳入回归）、按键延迟、万行文件滚动/高亮、搜索取消、终端吞吐、插件懒激活；P10 发布门禁起强制通过。
 - **对齐验收套件**：T1–T11 每项至少一个自动化测试或带编号手工冒烟步骤（记录在对应阶段的验收清单）；功能行为以 ttt 文档/实现为基准做对照回归（只读引用，不运行 ttt 代码）。
 - **手工冒烟**：`bin/oen.exe .` → 打开 Go 文件 → 多光标/查找替换 → `Ctrl+Shift+P` 运行任务 → `Ctrl+Shift+X` 安装本地插件 → 主题切换 → `Ctrl+Q`。
 - **质量门禁**：`gofmt -l cmd internal` 干净、`go vet ./...`、`go test ./...` 全绿；无网络环境下可构建与测试。
@@ -2264,6 +2286,16 @@ git 状态颜色与 dim staged、筛选 `/`/Search in Folders、侧边栏布局�
   进程选择器；`registry.go` 注册 `debug.*` 命令与 Run 菜单接入；编辑器右键 Debug 子菜单；`p7_debug_test.go` 假 DAP
   服务器全套会话测试。附带修复：指针 hover 离开锚点/弹窗自动消失、移入弹窗保持、20s 超时兜底；Hover 弹窗右键
   Copy Hover Text/Close Hover。P8 议程新增毛玻璃/背景模糊 UI（见 §8 P8）。
+- 冷启动性能/启动进度/右键修复追加（2027-01-01）：`cmd/oen/main.go` 接入 `StartupProgress` 与 `FastStartup`
+  （单文件直开跳过全屏 splash、工作区显示阶段进度与状态栏后台 HUD；`OEN_STARTUP_TRACE` 可选里程碑）；新增
+  `internal/app/startup.go`（启动进度 UI/阶段/HUD/spinner/渐变进度条）、`startup_bg.go`（后台树快照/延迟 SCM/
+  插件/面板）、`startup_trace.go`（opt-in trace）、`p8_startup_test.go`；`internal/config/workspace.go`
+  `LoadScopedFrom` 去重读取；`internal/app/app.go` `Options.Startup/FastStartup`、快路径语法优先、首帧后延迟任务、
+  `needsTimer` 后台 spinner；`explorer.go` `rebuildTreeRows` + fast `revealInTree` 不触发同步 walk；`lsp.go`
+  `exec.LookPath` 异步化；`workspace.go` 快路径跳过同步树/SCM 并加 `treeGen` 防陈旧快照；`plugins.go`
+  `newPluginManager`；`render.go` 状态栏后台启动进度胶囊；右键修复 `mouse.go`/`changes.go`/`terminal_mouse.go`
+  （Button2 右/次键、Button3 中键）与相关测试更新。`TestColdStartupSingleFileFirstFrameBudget` 门禁 500ms，
+  真实 trace main→首帧 111–187ms（中位数约 138ms，5 次采样；详见 §8 P7 追加记录）。
 - 迁移提示：P2 起把 `internal/app` 中硬编码的 LazyVim/Neovim 式交互（leader/which-key/grep 浮层等）替换为
   §6.3 默认键位 + `ttt` 键位预设；已提交的查找替换原语与搜索服务分别在 T1-13/T4 中复用；P1 夹具插件持续作为回归基线。
 

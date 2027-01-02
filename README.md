@@ -27,6 +27,17 @@ $ make build && ./bin/oen .
 
 - **Dashboard** — gradient block logo, centred action menu, workspace and
   branch footer. Opens when no file is open.
+- **Fast startup** — syntax highlighting is prepared before the first frame;
+  workspace tree indexing, SCM status, plugin loading and panel restoration are
+  deferred until after the editor is on screen. Direct single-file opens paint
+  the highlighted editor immediately (no splash flash), while workspace boot
+  shows a staged progress splash (syntax-first / theme / state / workspace plus
+  background explorer/SCM/plugins) and a status-bar progress pill. Cold start
+  to the first editor frame is guarded by a **≤500ms** budget test; optional
+  `OEN_STARTUP_TRACE=<file>` records startup milestones.
+- **Accurate mouse buttons** — context menus open on the real right/secondary
+  button (tcell v3 `Button2`); the middle button (`Button3`) is ignored for
+  menus and forwarded correctly inside terminal mouse reporting.
 - **Bufferline & splits** — one-row tab strip per editor group with Nerd Font
   file icons, dirty dots, pins, close buttons and a directory pill. Styles:
   `extended` (three rows: active tab box, label row, baseline), `hidden`
@@ -724,6 +735,9 @@ cd F:\one-editor-new
 - To run `oen` from any folder, add `F:\one-editor-new\bin` to `PATH` and use
   `oen.exe .` there.
 - `bin\oen.exe --version` prints the version without starting the TUI.
+- Build with `make build` (or the `-ldflags="-s -w"` command below) for the
+  fast release binary; an unstripped debug binary is larger and can be slower
+  to launch on Windows due to on-access scanning.
 
 ## Build and test
 
@@ -933,6 +947,10 @@ truth (the numbered parity matrix lives in §12). Phases:
   parsing and variable expansion, `debug.adapters` settings and catalog
   metadata, Run & Debug sidebar with start/stop/step/pause and stack-frame
   fetch, fake-DAP session tests, debug output channel and Debug context menus;
+  startup latency work (syntax-first first frame, deferred workspace tree/SCM/
+  plugins/panels, staged `StartupProgress` splash + status-bar HUD, off-UI LSP
+  binary lookup, ≤500ms single-file first-frame budget test) and true
+  right-button context menus (secondary `Button2`, middle `Button3` ignored);
   remaining batches: breakpoints, call stack/variables/watch/evaluate UI,
   disassembly/registers, floating toolbar, integrated terminal console and
   persistence
